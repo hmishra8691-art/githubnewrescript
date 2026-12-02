@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { forgetColumns } from "../columns.js";
 import assert from "node:assert/strict";
 import { buildDataset } from "../dataset.js";
 import { runAnalysis } from "./index.js";
@@ -236,6 +237,8 @@ test("S-1: letters are adjusted for the pairs compared in a row, so null data ra
   let rowsTested = 0, rowsWithLetter = 0, rawRowsWithLetter = 0;
   for (let rep = 0; rep < 150; rep++) {
     for (const c of dsb.cases) { c.vars.COUNTRY = String(1 + Math.floor(R() * 8)); c.vars.SAT = String(1 + Math.floor(R() * 5)); }
+    /* the values were rewritten in place, which no code of the platform does: the column store is told (M1) */
+    forgetColumns(dsb);
     const adj = letterCount(runAnalysis(XT({ rows: ["SAT"], columns: ["COUNTRY"] }), dsb));
     const raw = letterCount(runAnalysis(XT({ rows: ["SAT"], columns: ["COUNTRY"] }, { correction: "none" }), dsb));
     rowsTested += adj.length; rowsWithLetter += adj.filter((n) => n > 0).length; rawRowsWithLetter += raw.filter((n) => n > 0).length;
@@ -268,6 +271,8 @@ test("Phase 7: '+/−' against the rest of the sample is adjusted for the column
   let cells = 0, adjMarks = 0, rawMarks = 0;
   for (let rep = 0; rep < 120; rep++) {
     for (const c of dsb.cases) { c.vars.COUNTRY = String(1 + Math.floor(R() * 8)); c.vars.SAT = String(1 + Math.floor(R() * 5)); }
+    /* the values were rewritten in place, which no code of the platform does: the column store is told (M1) */
+    forgetColumns(dsb);
     const adj = runAnalysis(XT({ rows: ["SAT"], columns: ["COUNTRY"] }, { sigVsTotal: true }), dsb);
     const raw = runAnalysis(XT({ rows: ["SAT"], columns: ["COUNTRY"] }, { sigVsTotal: true, correction: "none" }), dsb);
     cells += 5 * 8; adjMarks += vsCount(adj); rawMarks += vsCount(raw);

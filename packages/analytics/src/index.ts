@@ -1,5 +1,6 @@
 export * from "./types.js";
 export * from "./dataset.js";
+export { forgetColumns, storedColumns } from "./columns.js";
 export * from "./stats/index.js";
 export * from "./analyses/index.js";
 export * from "./conjoint/index.js";

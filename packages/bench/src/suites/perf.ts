@@ -132,12 +132,18 @@ export const analyticsPerf: Suite = {
     let result: ReturnType<typeof runAnalysis> | null = null;
     const tab = timed(() => { result = runAnalysis(xt, ds); }, 3);
     const base = (result as unknown as { n?: number } | null)?.n ?? 0;
+    /* M1: a tab book's worth of tables on one banner — the column store encodes each variable once and keeps each layer's counts */
+    const stubs = ["SAT", "AWARE", "REGION", "SAT", "AWARE"];
+    const t1 = performance.now();
+    for (let k = 0; k < 20; k++) runAnalysis({ ...xt, name: `t${k}`, rows: [stubs[k % stubs.length]] }, ds);
+    const book = Math.round(performance.now() - t1);
     return {
       status: "measured",
-      caveat: `measured at ${N.toLocaleString("en-US")} responses by 4 variables, not the roadmap's 1,000,000 by 2,000: the present engine holds every response in memory as an object, which is what the columnar store (M1) replaces. The figure scaled to a million is an estimate, not a measurement.`,
+      caveat: `measured at ${N.toLocaleString("en-US")} responses by 4 variables, not the roadmap's 1,000,000 by 2,000. The column store (M1, columns.ts) removes the repeated work over the responses once they are in memory; it does not yet keep them on disk by column, so the responses still arrive as rows and become one object each — a million responses by 2,000 variables does not fit that way. The figure scaled to a million is an estimate, not a measurement.`,
       metrics: [
         { id: "crosstab_ms", label: `Crosstab with a two-variable banner, ${N.toLocaleString("en-US")} responses`, value: tab, unit: "ms", better: "lower", target: 400, machineDependent: true, note: "400 ms here is the 2-second target scaled to a fifth of the rows" },
         { id: "crosstab_1m_estimate_ms", label: "The same, scaled linearly to 1,000,000", value: Math.round(tab * (1_000_000 / N)), unit: "ms", better: "lower", target: 2000, machineDependent: true, note: "estimate" },
+        { id: "tab_book_ms", label: `20 tables on one banner (a tab book), ${N.toLocaleString("en-US")} responses`, value: book, unit: "ms", better: "lower", target: 8000, machineDependent: true, note: "the 400 ms per table above, twenty times; 6.6 to 6.9 s before the column store on the machine it was built on" },
         { id: "dataset_build_ms", label: "Build the dataset from stored responses", value: build, unit: "ms", better: "lower", target: 5000, machineDependent: true, informational: true },
       ],
       cases: [{ id: "all_rows_counted", pass: base === N || ds.cases.length === N, detail: `${ds.cases.length.toLocaleString("en-US")} cases in the dataset` }],

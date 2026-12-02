@@ -11,6 +11,7 @@
  * `Condition`s evaluated by the survey engine itself (`matchesResponseCondition`),
  * so a filter can never disagree with the logic that produced the data.
  */
+import { categoricalValues, numericValues } from "./columns.js";
 import type { Condition, SurveyDefinition, Question, VariableDef } from "@rescript/schema";
 import { buildVariableDictionary, flattenVariables, matchesResponseCondition, rowToState, type ResponseRow } from "@rescript/engine";
 import type { DatasetSpec, SegmentDef, WeightingSpec } from "./types.js";
@@ -443,23 +444,12 @@ export function segmentDatasets(ds: Dataset, segments: SegmentDef[] | undefined)
 /* ------------------------------------------------------------ columns */
 
 export function numericColumn(ds: Dataset, name: string): (number | null)[] {
-  return ds.cases.map((c) => {
-    const v = c.vars[name];
-    if (v == null || v === "") return null;
-    if (Array.isArray(v)) return v.length ? Number(v[0]) : null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  });
+  /* M1: read through the column store (columns.ts) — encoded once per dataset, a fresh array per call */
+  return numericValues(ds, name);
 }
 
 export function categoricalColumn(ds: Dataset, name: string): (string | string[] | null)[] {
-  return ds.cases.map((c) => {
-    const v = c.vars[name];
-    if (v == null || v === "") return null;
-    if (Array.isArray(v)) return v.map(String);
-    if (typeof v === "object") return null;
-    return String(v);
-  });
+  return categoricalValues(ds, name);
 }
 
 export function textColumn(ds: Dataset, name: string): (string | null)[] {

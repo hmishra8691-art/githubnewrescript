@@ -130,6 +130,30 @@ baseline exists.
 | One edit on the 501-question survey at about 440 ms | **About 75 ms (27 November, 0308); the 100 ms target is met in Node.** Each edit no longer re-judges the survey it was given; zod rebuilt every recursive schema on every parse (now built once); the schema parse covers only the questions the edit changed; the quality check derives the variable dictionary once. Not yet measured in the editor in a browser |
 | How many of the 131 failing import scenarios are the scenario builder's fault | **Examined (27 November, 0310 and 0311).** Most were the builder's or the walker's; one was an engine bug that moved real respondents past pages (fixed in 0310). 58.3% → 84.8%; see “I2, examined” below |
 
+### M1, the column store (2 December)
+
+**What was built (0319).** `packages/analytics/src/columns.ts`: each variable of a dataset is encoded once, on first
+use: codes as integers against a dictionary (a multi-select as an offset list, keeping order and repeats), numbers in
+a `Float64Array` with a presence mask, weights in one array. `numericColumn` and `categoricalColumn`, which every
+analysis reads through, are served from it (a fresh array per call, so no caller can change the store). The crosstab
+counts its category cells with a typed-array kernel over those columns instead of per-respondent maps keyed by
+strings, and keeps each layer's counts as **pre-aggregates** with the dataset, so a repeated table counts nothing
+again. The data advice that runs after every table (missing shares, scale ends, groups, contingency) reads the
+encoded columns instead of building arrays.
+
+**Results are unchanged.** `crosstabColumnar.test.ts` runs 19 table shapes (banners, multi-selects both ways, nets on
+rows and columns, the "all" base, nested rows and columns, layers, minimum bases, sorting, significance against the
+total, NPS, means) with the kernel and with the loop it replaced, unweighted and rim-weighted, and requires the same
+result whole, including from the pre-aggregates. Analytics 964 tests pass.
+
+**Measured (200,000 responses, one machine).** A 20-table tab book on one banner: 6.6 to 6.9 s on main before, 0.89 s
+now (0.70 s repeated). The bench suite now tracks it (`tab_book_ms`).
+
+**Not done.** The store is in memory. Responses still arrive as rows and become one object each, so the roadmap's
+1,000,000 responses by 2,000 variables does not fit; that needs the responses kept on disk by column (and read
+column by column), which is the next step of M1. The store assumes a dataset's values do not change after it is
+built (every writer in the platform writes to a fresh copy; `forgetColumns` exists for code that does not).
+
 ### I2, examined: the 131 failing import scenarios (27 November)
 
 Each failing scenario on the ten-file corpus was traced to its cause. Before: 183 passed, 131 failed (58.3%). After:
@@ -738,7 +762,7 @@ Done means built and tested as described above, not that its Level 5 threshold i
 | --- | --- | --- | --- |
 | AI design agents (8) | A3, A5, A6, A7, A15 | A2 (about 90 of 850 cases), A4 (loop built, no model), A8 (reasons in plans, not on screen) | |
 | Programming (6) | P2, P3 | P1 (edit target met in Node, 0308; browser not measured), P5 (engine, route and screen, 0309; route not called over HTTP) | P4, P11 |
-| Analytics (6) | M2, M3, M4 (screens tested against a fake backend), M5, M10 | M1 (measured only) | |
+| Analytics (6) | M2, M3, M4 (screens tested against a fake backend), M5, M10 | M1 (column store, kernel and pre-aggregates in memory, 0319; not yet on disk) | |
 | Import (6) | I3, I5, I6 | I1 (10 of 300 files), I2 (examined: 84.8%; 40 of 46 failures need the Decipher quota sheet, 6 unexplained), I4 (stored and billed at $0.002 a response, 0302, migration 0116) | |
 | Reporting (6) | R1, R2, R3, R4, R5 (with republish), R6 (not run against a database) | | |
 | Qualitative (6) | Q3 (no real model or speech run), Q4, Q6, Q7 | Q5 (AI interviews; live groups wait on Q2) | Q2 |

@@ -1,6 +1,7 @@
 import type { Dataset } from "./dataset.js";
-import { categoricalColumn, categoriesOf, numericColumn, labelOf, scaleCodes } from "./dataset.js";
+import { categoriesOf, labelOf, scaleCodes } from "./dataset.js";
 import { MIN_BASE } from "./analyses/common.js";
+import { encodedCategorical, encodedNumeric, LIST, NO_ANSWER, ONE } from "./columns.js";
 import type { AnalysisDefinition } from "./types.js";
 
 /**
@@ -59,34 +60,53 @@ const MISSING = 0.2;       // a fifth of the base missing on a variable is worth
 const GROUP = 30;          // per group, for a t-test / ANOVA to be read with confidence
 const PER_PREDICTOR = 10;  // cases per predictor for a regression
 
+/*
+ * M1 (2026-12-02): these checks run after every table and test, and each used to build whole columns as arrays just
+ * to count or group them. They read the dataset's encoded columns (columns.ts) instead; what they find is the same.
+ */
+
+/** the numbers a variable has, in case order (numericColumn without its nulls) */
+function presentNumbers(ds: Dataset, v: string): number[] {
+  const { x, has } = encodedNumeric(ds, v);
+  const out: number[] = [];
+  for (let i = 0; i < x.length; i++) if (has[i]) out.push(x[i]);
+  return out;
+}
+
 function groupsOf(ds: Dataset, y: string, g: string): { label: string; xs: number[] }[] {
   const cats = categoriesOf(ds, g);
-  const yv = numericColumn(ds, y), gv = categoricalColumn(ds, g);
+  const { x, has } = encodedNumeric(ds, y);
+  const gc = encodedCategorical(ds, g);
   const by = new Map<string, number[]>(cats.map((c) => [c.code, []]));
-  yv.forEach((v, i) => { const c = gv[i]; if (v == null || c == null || Array.isArray(c)) return; by.get(c)?.push(v); });
+  /* a respondent in one group (a list of groups, or none, is left out) with a value */
+  for (let i = 0; i < x.length; i++) { if (!has[i] || gc.state[i] !== ONE) continue; by.get(gc.dict[gc.values[gc.offsets[i]]])?.push(x[i]); }
   return cats.map((c) => ({ label: c.label, xs: by.get(c.code) ?? [] })).filter((g) => g.xs.length > 0);
 }
 
 function contingency(ds: Dataset, a: string, b: string): { table: number[][]; rows: string[]; cols: string[]; n: number } {
   const ca = categoriesOf(ds, a), cb = categoriesOf(ds, b);
-  const av = categoricalColumn(ds, a), bv = categoricalColumn(ds, b);
+  const A = encodedCategorical(ds, a), B = encodedCategorical(ds, b);
+  /* dictionary index → category index (the first category with that code, as findIndex gave) */
+  const firstIndex = (cats: { code: string }[], code: string) => cats.findIndex((c) => c.code === code);
+  const ra = Int32Array.from(A.dict, (code) => firstIndex(ca, code)), rb = Int32Array.from(B.dict, (code) => firstIndex(cb, code));
   const table = ca.map(() => cb.map(() => 0));
   let n = 0;
-  av.forEach((x, i) => {
-    const y = bv[i]; if (x == null || y == null) return;
-    const xs = Array.isArray(x) ? x : [x], ys = Array.isArray(y) ? y : [y];
+  for (let i = 0; i < A.state.length; i++) {
+    if (A.state[i] === NO_ANSWER || B.state[i] === NO_ANSWER) continue;
     let hit = false;
-    for (const xi of xs) for (const yi of ys) { const r = ca.findIndex((c) => c.code === xi), c = cb.findIndex((c) => c.code === yi); if (r >= 0 && c >= 0) { table[r][c]++; hit = true; } }
+    for (let p = A.offsets[i]; p < A.offsets[i + 1]; p++) for (let q = B.offsets[i]; q < B.offsets[i + 1]; q++) { const r = ra[A.values[p]], c = rb[B.values[q]]; if (r >= 0 && c >= 0) { table[r][c]++; hit = true; } }
     if (hit) n++;
-  });
+  }
   return { table, rows: ca.map((c) => c.label), cols: cb.map((c) => c.label), n };
 }
 
 function missingShare(ds: Dataset, v: string): number {
   const meta = ds.byName.get(v);
   if (!meta || !ds.cases.length) return 0;
-  const col = meta.role === "numeric" || meta.role === "scale" ? numericColumn(ds, v) : categoricalColumn(ds, v);
-  return col.filter((x) => x == null || (Array.isArray(x) && !x.length)).length / ds.cases.length;
+  let missing = 0;
+  if (meta.role === "numeric" || meta.role === "scale") { const { has } = encodedNumeric(ds, v); for (let i = 0; i < has.length; i++) if (!has[i]) missing++; }
+  else { const c = encodedCategorical(ds, v); for (let i = 0; i < c.state.length; i++) if (c.state[i] === NO_ANSWER || (c.state[i] === LIST && c.offsets[i] === c.offsets[i + 1])) missing++; }
+  return missing / ds.cases.length;
 }
 
 /** The checks for one analysis on one dataset, and the method the data recommends. */
@@ -110,7 +130,7 @@ export function adviseAnalysis(def: AnalysisDefinition, ds: Dataset): DataAdvice
   const scaleEnds = (v: string) => {
     const codes = scaleCodes(ds, v);
     if (codes.length < 3) return;
-    const xs = numericColumn(ds, v).filter((x): x is number => x != null);
+    const xs = presentNumbers(ds, v);
     if (xs.length < MIN_BASE) return;
     const hi = Math.max(...codes), lo = Math.min(...codes);
     const top = xs.filter((x) => x === hi).length / xs.length, bottom = xs.filter((x) => x === lo).length / xs.length;
@@ -183,7 +203,7 @@ export function adviseAnalysis(def: AnalysisDefinition, ds: Dataset): DataAdvice
       break;
     }
     case "correlation": {
-      const skewed = def.variables.filter((v) => isNum(v)).map((v) => ({ v, s: skewness(numericColumn(ds, v).filter((x): x is number => x != null)) })).filter((x) => x.s != null && Math.abs(x.s) >= SKEW);
+      const skewed = def.variables.filter((v) => isNum(v)).map((v) => ({ v, s: skewness(presentNumbers(ds, v)) })).filter((x) => x.s != null && Math.abs(x.s) >= SKEW);
       if (skewed.length) {
         checks.push({ code: "skew", severity: "note", message: `${skewed.map((x) => `${L(x.v)} (skewness ${fmt(x.s, 1)})`).join(", ")} ${skewed.length === 1 ? "is" : "are"} skewed.` });
         if (def.options?.method !== "spearman") recommended = { test: "spearman", label: TEST_LABELS.spearman, reason: "a rank correlation is not pulled by a skewed tail." };

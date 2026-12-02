@@ -5,6 +5,7 @@ import { normalCdf, tTestP } from "../stats/distributions.js";
 import { fmtNum, fmtPct, isOrdered, makeResult, MIN_BASE, opt, pct, refused, round } from "./common.js";
 import { adjustP, CORRECTION_WORDS, type CorrectionMethod } from "../posthoc.js";
 import { itemTable, npsCapable, NPS_GROUPS } from "./itemTable.js";
+import { encodedCategorical, encodedWeights, LIST, NO_ANSWER, preAggregates } from "../columns.js";
 
 /**
  * THE CROSSTAB — the table a research studio lives in.
@@ -54,6 +55,124 @@ const inc = (m: Map<string, Acc>, k: string, wt: number, v?: number | null) => {
   if (v != null) { c.sum += v * wt; c.sumSq += v * v * wt; c.vals.push(v); c.ws.push(wt); }
   m.set(k, c);
 };
+/**
+ * THE COUNTING KERNEL (M1, 2026-12-02). The category cells of one crosstab block counted over the dataset's encoded
+ * columns (columns.ts) into typed arrays, instead of per-case maps keyed by strings. It follows the per-case loop it
+ * replaces step for step — the same cases kept, the same weights added in the same order (so every sum is the same
+ * number to the last bit), a list's repeats counted as before, nets on rows and columns, "no answer" under the
+ * "all" base — and hands back the same maps, their keys in the order the loop would have inserted them.
+ * crosstabColumnar.test.ts runs both on the same tables and compares the results whole.
+ */
+interface CountedBlock { grid: Map<string, Map<string, Acc>>; colBase: Map<string, Acc>; rowBase: Map<string, Acc>; noAnswer: Map<string, Acc>; netGrid: Map<number, Map<string, Acc>> }
+/** typed accumulators — count, Σw, Σw² — and the order keys were first touched (the order the maps get) */
+interface Tally { c: Float64Array; w: Float64Array; w2: Float64Array; order: number[] }
+const tally = (size: number): Tally => ({ c: new Float64Array(size), w: new Float64Array(size), w2: new Float64Array(size), order: [] });
+interface Counted { colKeys: string[]; dict: string[]; K: number; colBase: Tally; noAnswer: Tally; rowBase: Tally; grid: Tally; cellOrder: number[][]; netGrid: Tally; netOrder: number[]; netCellOrder: number[][]; netKs: number[] }
+
+/*
+ * PRE-AGGREGATES (M1). The counts of a block over the whole layer (no row filter) are kept with the dataset, under
+ * what decides them — the row variable, the column keys, the column variables, the nets and the base — so a second
+ * table on the same banner (a tab book's next stub with the same rows, a dashboard re-drawn, the same table asked
+ * again) reads them instead of scanning the responses. They live in the dataset's column store (columns.ts), with its columns.
+ */
+export const preAggregateStats = { hits: 0, misses: 0 };
+
+function countTyped(layer: Dataset, rv: string, cvs: string[], colKeys: string[], keyOf: (cv: string, code: string) => string,
+  colNets: { key: string; index: number; codes: Set<string> }[], rowNets: { k: number; codes: Set<string> }[], keep: ((i: number) => boolean) | null, baseMode: "answered" | "all"): Counted {
+  const n = layer.cases.length;
+  const K = colKeys.length;
+  const colIndex = new Map(colKeys.map((k, j) => [k, j]));
+  const totalIdx = colIndex.get("__total")!;
+  const wts = encodedWeights(layer);
+  const rCol = encodedCategorical(layer, rv);
+  const cCols = cvs.map((cv) => encodedCategorical(layer, cv));
+  /* per column variable: dictionary index → column index (-1 when that code is not a column of this table) */
+  const toCol = cCols.map((c, k) => Int32Array.from(c.dict, (code) => colIndex.get(keyOf(cvs[k], code)) ?? -1));
+  const netCols = colNets.map((nc) => ({ j: colIndex.get(nc.key) ?? -1, col: cCols[nc.index], hit: Uint8Array.from(cCols[nc.index].dict, (code) => (nc.codes.has(code) ? 1 : 0)) })).filter((x) => x.j >= 0);
+  const R = rCol.dict.length;
+  const T = rowNets.length;
+  const rowNetHit = rowNets.map((rn) => Uint8Array.from(rCol.dict, (code) => (rn.codes.has(code) ? 1 : 0)));
+  const colBase = tally(K), noAnswer = tally(K), rowBase = tally(R), grid = tally(R * K), netGrid = tally(T * K);
+  const cellOrder: number[][] = Array.from({ length: R }, () => []);
+  const netOrder: number[] = [];
+  const netCellOrder: number[][] = rowNets.map(() => []);
+  const rState = rCol.state, rOff = rCol.offsets, rVal = rCol.values;
+  let cks = new Int32Array(1 + K * 4 + 64);
+  const room = () => { const b = new Int32Array(cks.length * 2); b.set(cks); cks = b; };
+  for (let i = 0; i < n; i++) {
+    if (keep && !keep(i)) continue;
+    const wt = wts[i];
+    if (!(wt > 0)) continue;
+    const ww = wt * wt;
+    /* the columns this respondent falls in: Total first, then each code of each column variable that is a column */
+    let m = 1;
+    cks[0] = totalIdx;
+    for (let k = 0; k < cCols.length; k++) {
+      const c = cCols[k];
+      if (c.state[i] === NO_ANSWER) continue;
+      const map = toCol[k];
+      for (let p = c.offsets[i], e = c.offsets[i + 1]; p < e; p++) { const j = map[c.values[p]]; if (j >= 0) { if (m === cks.length) room(); cks[m++] = j; } }
+    }
+    if (m === 1) continue;
+    for (const nc of netCols) {
+      if (nc.col.state[i] === NO_ANSWER) continue;
+      for (let p = nc.col.offsets[i], e = nc.col.offsets[i + 1]; p < e; p++) if (nc.hit[nc.col.values[p]]) { if (m === cks.length) room(); cks[m++] = nc.j; break; }
+    }
+    const from = rOff[i], to = rOff[i + 1];
+    if (rState[i] === NO_ANSWER || (rState[i] === LIST && from === to)) {
+      if (baseMode === "all") for (let q = 0; q < m; q++) {
+        const j = cks[q];
+        if (colBase.c[j] === 0) colBase.order.push(j);
+        colBase.c[j]++; colBase.w[j] += wt; colBase.w2[j] += ww;
+        if (noAnswer.c[j] === 0) noAnswer.order.push(j);
+        noAnswer.c[j]++; noAnswer.w[j] += wt; noAnswer.w2[j] += ww;
+      }
+      continue;
+    }
+    for (let q = 0; q < m; q++) { const j = cks[q]; if (colBase.c[j] === 0) colBase.order.push(j); colBase.c[j]++; colBase.w[j] += wt; colBase.w2[j] += ww; }
+    for (let p = from; p < to; p++) {
+      const r = rVal[p];
+      if (rowBase.c[r] === 0) rowBase.order.push(r);
+      rowBase.c[r]++; rowBase.w[r] += wt; rowBase.w2[r] += ww;
+      const base = r * K;
+      for (let q = 0; q < m; q++) { const j = cks[q], g = base + j; if (grid.c[g] === 0) cellOrder[r].push(j); grid.c[g]++; grid.w[g] += wt; grid.w2[g] += ww; }
+    }
+    for (let t = 0; t < T; t++) {
+      const hit = rowNetHit[t];
+      let any = false;
+      for (let p = from; p < to; p++) if (hit[rVal[p]]) { any = true; break; }
+      if (!any) continue;
+      const base = t * K;
+      for (let q = 0; q < m; q++) { const j = cks[q], g = base + j; if (netGrid.c[g] === 0) { if (!netCellOrder[t].length) netOrder.push(t); netCellOrder[t].push(j); } netGrid.c[g]++; netGrid.w[g] += wt; netGrid.w2[g] += ww; }
+    }
+  }
+  return { colKeys, dict: rCol.dict, K, colBase, noAnswer, rowBase, grid, cellOrder, netGrid, netOrder, netCellOrder, netKs: rowNets.map((x) => x.k) };
+}
+
+/** the maps a crosstab block reads, built fresh from the counts (so nothing a caller does reaches a kept pre-aggregate) */
+function blockMaps(t: Counted): CountedBlock {
+  const accOf = (a: Tally, idx: number): Acc => ({ count: a.c[idx], w: a.w[idx], w2: a.w2[idx], sum: 0, sumSq: 0, vals: [], ws: [] });
+  return {
+    colBase: new Map(t.colBase.order.map((j) => [t.colKeys[j], accOf(t.colBase, j)])),
+    noAnswer: new Map(t.noAnswer.order.map((j) => [t.colKeys[j], accOf(t.noAnswer, j)])),
+    rowBase: new Map(t.rowBase.order.map((r) => [t.dict[r], accOf(t.rowBase, r)])),
+    /* a row enters the grid when it enters the row base: the loop set both at the same step */
+    grid: new Map(t.rowBase.order.map((r) => [t.dict[r], new Map(t.cellOrder[r].map((j) => [t.colKeys[j], accOf(t.grid, r * t.K + j)]))])),
+    netGrid: new Map(t.netOrder.map((x) => [t.netKs[x], new Map(t.netCellOrder[x].map((j) => [t.colKeys[j], accOf(t.netGrid, x * t.K + j)]))])),
+  };
+}
+
+function countBlock(layer: Dataset, rv: string, cvs: string[], colKeys: string[], keyOf: (cv: string, code: string) => string,
+  colNets: { key: string; index: number; codes: Set<string> }[], rowNets: { k: number; codes: Set<string> }[], keep: ((i: number) => boolean) | null, baseMode: "answered" | "all"): CountedBlock {
+  if (keep) return blockMaps(countTyped(layer, rv, cvs, colKeys, keyOf, colNets, rowNets, keep, baseMode));
+  const kept = preAggregates(layer) as Map<string, Counted>;
+  const key = JSON.stringify([rv, cvs, colKeys, colNets.map((x) => [x.key, x.index, [...x.codes]]), rowNets.map((x) => [x.k, [...x.codes]]), baseMode, layer.weighted]);
+  let t = kept.get(key);
+  if (t) preAggregateStats.hits++;
+  else { preAggregateStats.misses++; t = countTyped(layer, rv, cvs, colKeys, keyOf, colNets, rowNets, null, baseMode); kept.set(key, t); }
+  return blockMaps(t);
+}
+
 /** effective base of a weighted column: (Σw)² / Σw² — equals the count when every weight is 1 */
 const effN = (a: Acc | undefined) => (!a || !a.w2 ? 0 : (a.w * a.w) / a.w2);
 
@@ -180,6 +299,11 @@ function cleanNets(raw: unknown, ds: Dataset, warnings: string[]): CrosstabNet[]
   return out;
 }
 
+/** the kernel can be switched off — for the equivalence test, which runs every table both ways */
+export const COLUMNAR = { on: true };
+/** "every case of the layer" — the one filter whose counts are kept as pre-aggregates */
+const KEEP_ALL = (_i: number) => true;
+
 export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
   /* one row per item (a loop's brands, a grid's statements) instead of one block per variable — itemTable.ts */
   if ((opt(def, "layout", "separate") as string) === "items") return itemTable(def, ds, totalCases);
@@ -285,14 +409,19 @@ export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     const rMeta = ds.byName.get(rv);
     const rowsIsNumeric = rMeta?.role === "numeric" && !rMeta.categories;
     const meanMode = rowsIsNumeric || measure === "mean";
-    const rVals = categoricalColumn(layer, rv);
-    const rNum = meanMode ? numericColumn(layer, rv) : null;
-    const colVals = cvs.map((cv) => categoricalColumn(layer, cv));
     const grid = new Map<string, Map<string, Acc>>(), colBase = new Map<string, Acc>(), rowBase = new Map<string, Acc>(), nums = new Map<string, Acc>(), noAnswer = new Map<string, Acc>(), netGrid = new Map<number, Map<string, Acc>>();
     const myNets = nets.map((n, k) => ({ k, codes: new Set(n.codes), n })).filter((x) => x.n.variable === rv);
     const keyOf = (cv: string, code: string) => (cvs.length > 1 ? `${cv}::${code}` : code);
     const known = new Set(cols.map((c) => c.key));
     const colNets = nets.map((n, k) => ({ key: `${n.variable}::net${k}`, index: cvs.indexOf(n.variable), codes: new Set(n.codes) })).filter((x) => x.index >= 0);
+    /* category cells: the column store and the counting kernel (M1); a mean keeps the loop below, which also keeps each value */
+    if (!meanMode && COLUMNAR.on) {
+      const counted = countBlock(layer, rv, cvs, cols.map((c) => c.key), keyOf, colNets, myNets.map((x) => ({ k: x.k, codes: x.codes })), keep === KEEP_ALL ? null : keep, baseMode);
+      return { rv, label, level, groupKey, rowsIsNumeric, meanMode, nums, ...counted };
+    }
+    const rVals = categoricalColumn(layer, rv);
+    const rNum = meanMode ? numericColumn(layer, rv) : null;
+    const colVals = cvs.map((cv) => categoricalColumn(layer, cv));
     layer.cases.forEach((_, i) => {
       if (!keep(i)) return;
       const wt = lw?.[i] ?? 1;
@@ -619,7 +748,7 @@ export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     const cols = columnsFor(cvs);
     const out: Record<string, unknown>[] = [];
     const blocks: Block[] = [];
-    const all = () => true;
+    const all = KEEP_ALL;
     const emit = (rv: string, level: number, label: string, keep: (i: number) => boolean, groupKey?: string) => {
       const b = accumulate(layer.ds, rv, cols, cvs, keep, level, label, groupKey);
       blocks.push(b);
