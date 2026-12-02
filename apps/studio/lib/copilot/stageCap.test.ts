@@ -109,7 +109,8 @@ test("a SLOW first item, not only a paused one, reaches the checkpoint: the prov
   const ai = readFileSync(join(here, "..", "..", "..", "..", "packages", "ai", "src", "index.ts"), "utf8");
   const provider = readFileSync(join(here, "..", "..", "..", "..", "packages", "ai", "src", "provider.ts"), "utf8");
   const meterRun = readFileSync(join(here, "..", "meterRun.ts"), "utf8");
-  assert.match(ai, /if \(\(e as Error\)\?\.name === "AbortError"\) \{\s*throw new ProviderError\(\{ kind: "timeout", detail: `\$\{Math\.round\(timeoutMs \/ 1000\)\} seconds`, exhausted: true \}\);/, "an abort at the deadline is a timeout ProviderError");
+  /* 2026-12-02 (0316): where the timeout caught the call is logged first — the throw is unchanged */
+  assert.match(ai, /if \(\(e as Error\)\?\.name === "AbortError"\) \{(?:\s*(?:const a = abortedAt[^\n]*|logProvider\("timeout"[^\n]*))*\s*throw new ProviderError\(\{ kind: "timeout", detail: `\$\{Math\.round\(timeoutMs \/ 1000\)\} seconds`, exhausted: true \}\);/, "an abort at the deadline is a timeout ProviderError");
   assert.match(ai, /const timeoutMs = Number\.isFinite\(options\.deadline\) \? Math\.max\(1_000, Math\.min\(askedMs, Math\.round\(\(options\.deadline as number\) - startedAt\)\)\) : askedMs;/, "the caller's deadline is the call's timeout");
   assert.match(provider, /const RETRYABLE: ReadonlySet<ProviderErrorKind> = new Set\(\[[^\]]*"timeout"[^\]]*\]\);/, "a timeout is retryable");
   assert.ok((meterRun.match(/\} catch \(e\) \{\s*(?:if \(holdOk\) )?await meter\.release\(hold(?:Ok)?\)\.catch\(\(\) => \{\}\);\s*throw e;/g) ?? []).length >= 2, "the meter releases its hold and rethrows — the error reaches the loop");
