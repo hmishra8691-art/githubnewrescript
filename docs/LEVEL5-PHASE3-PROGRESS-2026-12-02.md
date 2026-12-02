@@ -572,7 +572,43 @@ Not done:
 - The route was not run against a database.
 - Observations are not attached to excerpts, reels or the report.
 
+### Q8, the live synthesis board (0334)
+
+The running picture between interviews: where each theme stands, the evidence against it, the open questions,
+and what each interview added. Qualitative → Board.
+
+- Each theme has a standing: established (3 interviews, or at least half of them and 2 or more), emerging (2),
+  one interview only, contested (its counter-evidence comes from at least half as many interviews as its
+  support), or not reviewed. A theme the model suggested and nobody has reviewed is shown as not reviewed
+  whatever its counts.
+- Counter-evidence: the excerpts marked as negative cases or coded to a contradicting code, with the interview
+  they come from.
+- Open questions: objectives no theme speaks to, one-interview themes to probe or drop, contested themes,
+  unreviewed themes, sources not yet coded, codes in no theme.
+- After each interview: a row per interview in date order with the codes and themes it added, and "no new code in
+  the last N interviews", called a sign of saturation and not proof.
+- It is computed in the browser from the workspace's coding, so it changes as soon as an interview is coded. With
+  "Code new sources" on, that is as each transcript arrives. The last change to the board is listed at the top.
+- No model writes any of it, and the note on the board says the counts are of interviews in a purposive sample.
+
+Code: `packages/analytics/src/qual/board.ts` (`synthesisBoard`, `boardChanges`);
+`components/studio/qual/BoardTab.tsx`.
+
+Not done:
+
+- Objectives are matched to themes by shared words. An objective coded under different words is listed as open.
+  The evidence-checked judgement from Study insights can replace this (`judged`), but the tab does not pass it yet.
+- The board is not pushed to other people's screens. Each browser recomputes it when the workspace loads or
+  changes there; there is no realtime channel for the qualitative workspace.
+- "The last change" is kept per browser, not per project.
+- The thresholds for the standings are my choices.
+- Interviews are ordered by session date, then by when the transcript was added. A session with no date is
+  ordered by its transcript's date.
+- Not in the Word report or Intelligent Mode.
+
 Tests:
+- `qual/board.test.ts` (5): standings; what each interview added and saturation; it moves with the coding; open
+  questions; what is not evidence. `scripts/qual-phase3-browser.mjs`: 3 checks on the Board tab.
 - `qual/delivery.test.ts` (6): an even interview; slower and faster; silences; fillers; what is not measured; no
   sentence names a feeling. `scripts/qual-phase3-browser.mjs`: the delivery card.
 - `story/summaryCut.test.ts` (7): sentence cutting; the two-minute cut; nothing reworded; shorter lengths; quotes by

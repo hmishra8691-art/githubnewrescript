@@ -23,6 +23,8 @@ import { AlertsPanelsTab } from "./AlertsPanelsTab";
 import { BookingTab } from "./BookingTab";
 import { AutoCodePanel, CorrectableText, SynApiContext } from "./TranscriptTools";
 import { DeliveryCard } from "./DeliveryCard";
+import { BoardTab } from "./BoardTab";
+import { studyOfDef } from "./synthesisApi";
 /* G2 2026-10-22: live human-moderated sessions (focus groups / IDIs) with multi-party video */
 import { LiveSessionsTab } from "./LiveSessionsTab";
 import { ClipPlayer } from "./ClipPlayer";
@@ -48,10 +50,10 @@ import { ClipPlayer } from "./ClipPlayer";
  * by link, a back room of observers, recording per speaker → one transcript.
  */
 
-type Tab = "plan" | "guide" | "ai" | "booking" | "sessions" | "transcripts" | "coding" | "themes" | "report" | "synthesis" | "double" | "highlights" | "groups" | "live" | "alerts";
+type Tab = "plan" | "guide" | "ai" | "booking" | "sessions" | "transcripts" | "coding" | "themes" | "report" | "synthesis" | "board" | "double" | "highlights" | "groups" | "live" | "alerts";
 const TABS: { key: Tab; label: string }[] = [
   { key: "plan", label: "Plan" }, { key: "guide", label: "Guide" }, { key: "ai", label: "AI interviews" }, { key: "booking", label: "Booking" }, { key: "sessions", label: "Sessions" }, { key: "transcripts", label: "Transcripts" },
-  { key: "coding", label: "Coding" }, { key: "themes", label: "Themes" }, { key: "synthesis", label: "Synthesis" }, { key: "double", label: "Double coding" }, { key: "highlights", label: "Highlights" }, { key: "groups", label: "Group sessions" }, { key: "live", label: "Live sessions" }, { key: "alerts", label: "Alerts & panels" }, { key: "report", label: "Report" },
+  { key: "coding", label: "Coding" }, { key: "themes", label: "Themes" }, { key: "synthesis", label: "Synthesis" }, { key: "board", label: "Board" }, { key: "double", label: "Double coding" }, { key: "highlights", label: "Highlights" }, { key: "groups", label: "Group sessions" }, { key: "live", label: "Live sessions" }, { key: "alerts", label: "Alerts & panels" }, { key: "report", label: "Report" },
 ];
 const STATUS_BADGE: Record<string, string> = { ai_suggested: "warning", human_reviewed: "success", rejected: "error" };
 const STATUS_WORD: Record<string, string> = { ai_suggested: "AI-suggested", human_reviewed: "Reviewed", rejected: "Rejected" };
@@ -115,6 +117,7 @@ export function QualPanel() {
         : tab === "sessions" ? <SessionsTab ws={ws} api={api} run={run} setWs={setWs} setNote={setNote} />
         : tab === "transcripts" ? <SynApiContext.Provider value={syn}><AutoCodePanel ws={ws} api={syn} run={run} setWs={setWs} /><TranscriptsTab ws={ws} api={api} run={run} setWs={setWs} setNote={setNote} /></SynApiContext.Provider>
         : tab === "synthesis" ? <SynthesisTab ws={ws} api={syn} run={run} />
+        : tab === "board" ? <BoardTab ws={ws} objectives={studyOfDef(s.def).objectives} storageKey={`rescript:qual-board:${s.surveyDbId}`} />
         : tab === "double" ? <DoubleCodingTab ws={ws} api={syn} run={run} setWs={setWs} />
         : tab === "highlights" ? <HighlightsTab ws={ws} api={syn} run={run} />
         : tab === "groups" ? <GroupsTab ws={ws} api={syn} run={run} setWs={setWs} />

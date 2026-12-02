@@ -25,3 +25,4 @@ export * from "./deckQuotes.js";
 export * from "./depth.js";
 export * from "./validation.js";
 export * from "./delivery.js";
+export * from "./board.js";
