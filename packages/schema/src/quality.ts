@@ -288,6 +288,7 @@ export const QUALITY_RULE_PARAMS: Readonly<Record<string, readonly string[]>> = 
   "openend.duplicate": ["similarity", "minWords"],
   "openend.ai_like": ["score"],
   "openend.pasted": ["share"],
+  "openend.machine": ["probability", "prior"],
   "openend.probe_ignored": ["count"],
   "openend.probe_echo": ["similarity"],
   "interaction.paste_ratio": ["ratio", "minPastes"],

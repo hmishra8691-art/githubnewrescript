@@ -376,6 +376,12 @@ export const RULES: RuleDef[] = [
     defaultSeverity: "medium", riskPoints: 12, qualityPenalty: 5, enabledIn: STD_UP, needs: ["clipboard"], role: "informational",
     params: [p("share", "Pasted share of the text above this", lvl(0.95, 0.85, 0.7, 0.6))],
   },
+  {
+    id: "openend.machine", category: "open_end", title: "Not typed by a person (machine-answer probability)",
+    description: "F5: how an open end's text arrived against its length (no key presses or paste, impossible speed, machine-even rhythm, a paste), its style and its likeness to other respondents' answers, combined into a probability with the signs that moved it. The likelihood ratios are stated assumptions, not fitted on recordings of people — a risk signal for a reviewer, never proof.",
+    defaultSeverity: "medium", riskPoints: 14, qualityPenalty: 6, enabledIn: STD_UP, needs: ["timing"], role: "informational",
+    params: [p("probability", "Report at or above this probability", lvl(0.98, 0.95, 0.9, 0.8)), p("prior", "Prior share of machine-written answers", lvl(0.05, 0.05, 0.05, 0.05))],
+  },
   /*
    * FOLLOW-UP PROBES. A probe answer is an open end and every rule above
    * already covers it (openEnds() yields them). These two are the situations

@@ -154,6 +154,40 @@ now (0.70 s repeated). The bench suite now tracks it (`tab_book_ms`).
 column by column), which is the next step of M1. The store assumes a dataset's values do not change after it is
 built (every writer in the platform writes to a fresh copy; `forgetColumns` exists for code that does not).
 
+### F5, machine-written open ends: the part that needs no model (2 December)
+
+**What was built (0320).** `packages/quality/src/machineAnswer.ts` reads one open-end answer with the telemetry of
+its question and gives a probability that it was not typed by a person, with every sign that moved it, those against
+as well as those for. The rule `openend.machine` (informational, never removes a response by itself) reports it on
+main answers of 20 characters or more when the probability reaches the threshold (default 90%) and at least one sign
+points to a machine. The signs, each with a likelihood ratio, combined with a 5% prior:
+
+| Sign | Ratio |
+| --- | --- |
+| Text arrived with almost nothing typed or pasted (desktop / touch device) | 50 / 4 |
+| Key gaps under 15 / 30 / 50 ms on average, or over 25 characters a second | 1000 / 100 / 20, 30 |
+| Key gaps that hardly vary (coefficient of variation under 0.05 / 0.1 / 0.2) | 60 / 20 / 4 |
+| Most of the text pasted | 6 |
+| Polished generic prose (strong / some) | 3 / 1.8 |
+| Identical / nearly identical to another respondent's answer | 15 / 8 |
+| Against: typed key by key, uneven, with pauses and corrections | 0.25 |
+
+**These ratios are assumptions, not fitted.** No person has been recorded, so how often a person shows each sign is
+not known, and the false-alarm rate on people is not measured. A keyboard the collector did not measure is never read
+as "no key presses".
+
+**Measured on the recorded automation** (headless Chromium driven nine ways, two open ends each), judged with the
+other respondents' answers, counting answers at 90% or more: every answer of the fast and stealth Playwright runs,
+the scripted mouse and the agent typing at machine speed; dom_script 10 of 12; the agent typing slowly and evenly 5
+of 6. **Not caught:** the agent that pastes, and the patient and careful agents that type at a person's uneven pace
+(0 each). Judged alone, with no other answers to compare, text set by script stays near 72%, below the threshold,
+because desktop dictation also fills a box without key presses. On the red-team corpus's synthetic genuine
+respondents (a simulation, not people) the rule never fires; the bench's recorded suite shows 0% genuine flagged and
+no regressions.
+
+**Not done.** Judging the content with a model, and any validation on real answers. Both need what this cannot
+supply: a model run and recordings of people.
+
 ### I2, examined: the 131 failing import scenarios (27 November)
 
 Each failing scenario on the ten-file corpus was traced to its cause. Before: 183 passed, 131 failed (58.3%). After:
@@ -766,7 +800,7 @@ Done means built and tested as described above, not that its Level 5 threshold i
 | Import (6) | I3, I5, I6 | I1 (10 of 300 files), I2 (examined: 84.8%; 40 of 46 failures need the Decipher quota sheet, 6 unexplained), I4 (stored and billed at $0.002 a response, 0302, migration 0116) | |
 | Reporting (6) | R1, R2, R3, R4, R5 (with republish), R6 (not run against a database) | | |
 | Qualitative (6) | Q3 (no real model or speech run), Q4, Q6, Q7 | Q5 (AI interviews; live groups wait on Q2) | Q2 |
-| Fraud (6) | F3, F4 (typing and pointer summaries collected, sanitised and read by four rules), F6, F11 | F5 (typing rules only; open-end content not judged) | F2 |
+| Fraud (6) | F3, F4 (typing and pointer summaries collected, sanitised and read by four rules), F6, F11 | F5 (typing, paste, style and duplicate signs combined into a probability, 0320; ratios assumed, content not judged by a model) | F2 |
 
 Some "not started" items have earlier work in the product that I have not assessed against the roadmap's
 definition (libraries, dashboards, the quality review screen, the import review screen). I have not counted them.

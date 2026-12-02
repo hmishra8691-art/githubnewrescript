@@ -5,6 +5,7 @@ import {
   fnv1a, gibberishScore, isGenericAnswer, normalizeText, pct, polishedTextScore, repeatedWordScore, textSimilarity, words,
 } from "../metrics.js";
 import { isOpen, isSingle, isMulti, questionVocabulary } from "../survey.js";
+import { machineAnswer, machineSummary } from "../machineAnswer.js";
 
 /** One open-end text of a response. `key` is the answer key (the question id, or a probe side key); `label` is what a flag calls it. */
 export interface OpenEndEntry { q: Question; text: string; key: string; label: string; probe?: number }
@@ -254,6 +255,35 @@ export function openEndRules(ctx: RuleContext): FlagDraft[] {
     }
   }
 
+  /*
+   * F5: was it typed by a person? Every sign of the answer together — how its characters arrived against its
+   * length, the rhythm, a paste, the style, the same text as others — as a probability with the signs that moved it
+   * (machineAnswer.ts). Main answers only: the telemetry is the question's, and a probe answer has none of its own.
+   */
+  if (ctx.enabled("openend.machine")) {
+    ends = endsFor("openend.machine").filter((e) => e.probe == null);
+    const threshold = ctx.param<number>("openend.machine", "probability");
+    const prior = ctx.param<number>("openend.machine", "prior");
+    const t = ctx.telemetry;
+    const keyboardMeasured = !!t && !ctx.disabledTelemetry.has("timing") && !ctx.disabledTelemetry.has("interaction");
+    const clipboardMeasured = !!t && !ctx.disabledTelemetry.has("clipboard");
+    const hits: { e: OpenEndEntry; p: number; line: string }[] = [];
+    for (const e of ends) {
+      const peers = ctx.peers.filter((p) => p.sessionId !== ctx.response.sessionId).map((p) => { const v = p.answers[e.key]; return typeof v === "string" ? v : Array.isArray(v) ? v.filter((x) => typeof x === "string").join(" ") : ""; }).filter(Boolean);
+      const v = machineAnswer({ text: e.text, timing: t?.questions[e.q.id], keyboardMeasured, clipboardMeasured, device: t?.device ?? null, peers: ctx.peers.length ? peers : undefined, prior });
+      if (v.probability >= threshold && v.signs.some((s) => s.ratio > 1)) hits.push({ e, p: v.probability, line: machineSummary(code(e), v) });
+    }
+    if (hits.length) {
+      out.push({
+        ruleId: "openend.machine",
+        observed: hits.map((h) => h.line).join("; "),
+        expected: `under ${pct(threshold)}`,
+        explanation: "How the text arrived, its rhythm, its style and its likeness to other respondents' answers together suggest it was not typed by a person. A probability under stated assumptions, never proof.",
+        questionIds: hits.map((h) => h.e.q.id),
+        intensity: Math.max(...hits.map((h) => h.p)),
+      });
+    }
+  }
 
   /* follow-up probes shown and left blank */
   if (ctx.enabled("openend.probe_ignored")) {

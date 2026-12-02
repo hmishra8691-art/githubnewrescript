@@ -17,6 +17,7 @@ export * from "./admission.js";
 export * from "./cluster.js";
 export * from "./cleaning.js";
 export * from "./openEndJudgement.js";
+export * from "./machineAnswer.js";
 export * from "./validation.js";
 export { VALIDATION_RECORD } from "./validationRecord.js";
 export * from "./impact.js";
