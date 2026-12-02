@@ -24,3 +24,4 @@ export * from "./handoff.js";
 export * from "./deckQuotes.js";
 export * from "./depth.js";
 export * from "./validation.js";
+export * from "./delivery.js";

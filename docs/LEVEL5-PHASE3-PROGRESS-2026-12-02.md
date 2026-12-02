@@ -539,7 +539,42 @@ Not done:
 - The summary of a report that is not a story (the report builder's reports) is not offered.
 - `lib/storySummary.ts` (reel consent, redaction) was type-checked, not run against a database.
 
+### Q12, delivery signals (0333)
+
+Pace, pauses and hesitation from a transcript's word timings, reported as observations. No emotion and no
+truthfulness claims.
+
+- What is measured per participant turn: words per minute; silences of 0.7 seconds or more inside the turn; the
+  silence before the turn began; filler words ("um", "uh": a short list for eight languages) and immediate
+  repeats.
+- Each turn is compared with the same participant's other turns, never with other people. A speaker who is always
+  slow produces no observation; a turn at 70% of their own usual pace does.
+- An observation is a sentence of measurements, for example "Slower than this participant's usual pace: 80 words
+  a minute against 150" or "A 3.2 second silence inside the turn, at 0:41".
+- It never says what a pause means. A list of words that name a feeling or judge honesty (`DELIVERY_FORBIDDEN`) is
+  checked against every sentence the module writes.
+- What it will not measure, and says so: turns with stale or no word timings, turns under 8 timed words (pace),
+  interpolated words (pauses), a participant with fewer than 5 measured turns (no usual), overlapping turns
+  (silence before).
+
+Code: `packages/analytics/src/qual/delivery.ts` (`deliverySignals`); `GET /api/surveys/[id]/qual/delivery`; a
+Delivery signals card on an open transcript. With contact-detail access it is measured in the browser from the
+workspace; without it the server measures and sends numbers only, under the speaker labels that member sees.
+
+Not done:
+
+- Only transcripts made by transcribing a recording here have word timings. An imported transcript has none and
+  is not measured.
+- The thresholds (70%, 135%, 2 seconds, 2.5 seconds) are my choices, not calibrated on real interviews.
+- Filler lists are short and exist for eight languages; other languages get pace and silences only.
+- The observations table was type-checked. The browser check covers the card and the no-timings case, because the
+  sandbox cannot make a transcript with word timings.
+- The route was not run against a database.
+- Observations are not attached to excerpts, reels or the report.
+
 Tests:
+- `qual/delivery.test.ts` (6): an even interview; slower and faster; silences; fillers; what is not measured; no
+  sentence names a feeling. `scripts/qual-phase3-browser.mjs`: the delivery card.
 - `story/summaryCut.test.ts` (7): sentence cutting; the two-minute cut; nothing reworded; shorter lengths; quotes by
   consent with no names; layout with quote cards; the fitted length.
 - reportvideo `summary.test.ts` (1): the cut plans inside its length and a quote card renders to video.

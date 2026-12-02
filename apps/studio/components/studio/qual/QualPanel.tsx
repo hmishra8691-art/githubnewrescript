@@ -22,6 +22,7 @@ import { AlertsPanelsTab } from "./AlertsPanelsTab";
 /* Q6 2026-11-22: interview booking — times, invitations, bookings, attendance and incentives */
 import { BookingTab } from "./BookingTab";
 import { AutoCodePanel, CorrectableText, SynApiContext } from "./TranscriptTools";
+import { DeliveryCard } from "./DeliveryCard";
 /* G2 2026-10-22: live human-moderated sessions (focus groups / IDIs) with multi-party video */
 import { LiveSessionsTab } from "./LiveSessionsTab";
 import { ClipPlayer } from "./ClipPlayer";
@@ -322,6 +323,8 @@ function TranscriptsTab({ ws, api, run, setWs, setNote }: { ws: WorkspaceView; a
 }
 
 function TranscriptDetail({ t, ws, api, run, setWs }: { t: WorkspaceView["transcripts"][number]; ws: WorkspaceView; api: QualApi; run: Run; setWs: (w: WorkspaceView) => void }) {
+  const dbId = useStudio().surveyDbId;
+  const surveyId = dbId === "sandbox" ? null : dbId;
   const [map, setMap] = React.useState(t.speakers);
   React.useEffect(() => setMap(t.speakers), [t.speakers]);
   const groups = [...new Set(ws.sessions.flatMap((x) => x.participants.map((p) => p.segment).filter((g): g is string => !!g)))];
@@ -340,6 +343,7 @@ function TranscriptDetail({ t, ws, api, run, setWs }: { t: WorkspaceView["transc
           {ws.can.manage && <button type="button" className="btn small" data-testid="qual-speakers-save" onClick={() => run("Saving speakers", () => api.updateTranscript(t.id, { speakers: map }), setWs)}>Save speakers</button>}
         </div>
       )}
+      <DeliveryCard t={t} ws={ws} surveyId={surveyId} />
       <div className="table-wrap"><table className="grid ql-segments"><thead><tr><th>#</th><th>Speaker</th><th>Time</th><th>Text</th></tr></thead><tbody>
         {t.segments.slice(0, 400).map((g) => <tr key={g.id} data-testid="qual-segment" data-role={g.role ?? ""}><td>{g.id}</td><td>{g.speaker ?? ""}{g.role === "moderator" ? " (mod)" : ""}{g.group ? <div className="ql-muted">{g.group}</div> : null}</td><td>{formatTimestamp(g.start)}</td><td><CorrectableText ws={ws} run={run} transcriptId={t.id} segmentId={g.id} text={g.text} setWs={setWs} /></td></tr>)}
       </tbody></table></div>
