@@ -2,7 +2,7 @@
 import { UploadHint } from "./UploadHint";
 import React from "react";
 import { buildVariableDictionary } from "@rescript/engine";
-import { pv, suggestKpis, trackWaves, trackerCsv, waveFromTable, type KpiMeasure, type KpiTrack, type TrackerKpi, type TrackerReport, type WaveData } from "@rescript/analytics";
+import { pv, suggestKpis, trackWaves, trackerCsv, waveFromTable, waveNarrative, type KpiMeasure, type KpiTrack, type TrackerKpi, type TrackerReport, type WaveData } from "@rescript/analytics";
 import { useStudio } from "./store";
 import { orderedWithMappings, readState, subscribeTracker, trackerSession, updateTracker, type TrackerState } from "../../lib/tracker/session";
 import { trackerAnswer } from "../../lib/intelligent/trackerRequest";
@@ -178,6 +178,8 @@ export function WaveTrackerPanel() {
   const mapping = mapWaveId ? mappings[mapWaveId] : waves[1] ? mappings[waves[1].id] : null;
   const mapWave = waves.find((w) => w.id === (mapping?.waveId ?? ""));
 
+  const [against, setAgainst] = React.useState<"previous" | "baseline">("previous");
+  const narrative = React.useMemo(() => (report ? waveNarrative(report, { against, alpha: st.alpha }) : null), [report, against, st.alpha]);
   const exportCsv = () => {
     if (!report) return;
     const blob = new Blob(["﻿" + trackerCsv(report)], { type: "text/csv;charset=utf-8" });
@@ -295,6 +297,20 @@ export function WaveTrackerPanel() {
       {report && (
         <section className="wt-card" data-testid="wt-results">
           <div className="wt-add"><h3 style={{ margin: 0 }}>Results</h3><button type="button" className="btn small" onClick={exportCsv} data-testid="wt-export">Download CSV</button></div>
+          {narrative && (
+            <div className="sd-advice" data-testid="wt-narrative">
+              <div className="wt-add"><strong>What changed, and is it real?</strong>
+                {report.waves.length > 2 && <label>Against <select value={against} onChange={(e) => setAgainst(e.target.value as "previous" | "baseline")} data-testid="wt-narrative-against"><option value="previous">the wave before</option><option value="baseline">the baseline</option></select></label>}
+                <button type="button" className="btn small ghost" data-testid="wt-narrative-copy" onClick={() => { void navigator.clipboard?.writeText(narrative.text).then(() => s.toast("Narrative copied.", "ok"), () => s.toast("Could not copy — select the text instead.", "err")); }}>Copy text</button>
+              </div>
+              <p data-testid="wt-narrative-headline">{narrative.headline}</p>
+              {([["Changed, and real", narrative.real], ["Changed, to confirm", narrative.tentative], ["Changed only because the sample did", narrative.composition], ["Not comparable", narrative.notComparable], ["Trends across the waves", narrative.trends]] as const).filter(([, xs]) => xs.length > 0).map(([title, xs]) => (
+                <div key={title}><strong>{title}</strong><ul>{xs.map((x, i) => <li key={i}>{x.text}</li>)}</ul></div>
+              ))}
+              {narrative.steady.count > 0 && <p className="muted">Steady: {narrative.steady.count} measure{narrative.steady.count === 1 ? "" : "s"} within sampling error ({narrative.steady.labels.slice(0, 8).join(", ")}{narrative.steady.labels.length > 8 ? ", …" : ""}).</p>}
+              {narrative.caveats.length > 0 && <div><strong>Read with these in mind</strong><ul className="muted">{narrative.caveats.map((c) => <li key={c}>{c}</li>)}</ul></div>}
+            </div>
+          )}
           {report.kpis.map((k) => (
             <div key={k.kpi.id} className="wt-kpi" data-testid={`wt-kpi-${k.kpi.variable}`}>
               <div className="wt-kpi-head"><strong>{k.kpi.label}</strong><span className="muted">{MEASURES.find((m) => m.key === k.kpi.measure)?.label} · {k.kpi.variable}</span>

@@ -8,6 +8,7 @@
  *      is reported as sample composition while wave 3's real rise is a genuine change; the trend is tested
  *   4  the CSV download holds one row per KPI × wave with verdicts; the panel's Ask box answers
  *   5  Intelligent Mode answers a tracking question from the same waves
+ *   3b the written narrative (R9): against the wave before and against the baseline, with what is not comparable
  *   6  no page errors
  */
 import assert from "node:assert/strict";
@@ -95,6 +96,22 @@ assert.match(await p.textContent('[data-testid="wt-comp-table"]'), /shifted/);
 const sat = await p.textContent('[data-testid="wt-kpi-SAT"]');
 assert.match(sat, /Not comparable/);
 ok("wave 2: sample composition (AGE shifted, not significant once matched); wave 3: genuine change; trend rising; SAT across the scale change: not comparable");
+
+/* R9: the written narrative, against the wave before and against the baseline */
+const narr = p.locator('[data-testid="wt-narrative"]');
+const head1 = await p.textContent('[data-testid="wt-narrative-headline"]');
+assert.match(head1, /^Between 2025 Q2 and 2025 Q3, /, head1);
+const prevText = await narr.innerText();
+assert.match(prevText, /Not comparable/);
+assert.match(prevText, /as fielded \(p = 0\.\d+\), but the two samples differ; once they are matched it is up/, "a change hidden by the sample is written as such");
+await p.selectOption('[data-testid="wt-narrative-against"]', "baseline");
+const head2 = await p.textContent('[data-testid="wt-narrative-headline"]');
+assert.match(head2, /^Between 2025 Q1 and 2025 Q3, \d+ of \d+ measures? moved and holds? up/, head2);
+const baseText = await narr.innerText();
+assert.match(baseText, /Changed, and real[\s\S]*is up \d+(\.\d+)? points, from \d+(\.\d+)?% in 2025 Q1 to \d+(\.\d+)?% in 2025 Q3/, baseText);
+assert.match(baseText, /Trends across the waves/);
+assert.match(baseText, /Read with these in mind[\s\S]*2 measures were tested at 5%/);
+ok(`narrative: “${head1}” · vs baseline: “${head2}”`);
 
 console.log("\n4 — download and the panel's Ask box");
 const [dl] = await Promise.all([p.waitForEvent("download"), p.click('[data-testid="wt-export"]')]);

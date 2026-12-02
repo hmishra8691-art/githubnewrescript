@@ -322,7 +322,43 @@ genuine respondents is in a group. The source carrying the attacks is scored wor
 - Reviewers mostly see what the rules flagged, so a rule's removal share partly reflects its own opinion. The
   proposal note says so.
 
+### R9, the wave-on-wave narrative (0327)
+
+"What changed, and is it real?", written out. The tracker already judged each KPI between two waves; it did not
+write that up, and it did not account for testing many KPIs at once.
+
+`packages/analytics/src/waveNarrative.ts`, `waveNarrative(report, { against, alpha, minBase })`:
+
+- Takes the tracker's report and writes the latest wave against the one before, or against the baseline.
+- Sorts every KPI into one of: changed and real; changed, to confirm; changed only because the sample did; not
+  comparable; steady. Then trends across three or more waves, then caveats.
+- Corrects for the number of KPIs tested (Holm), on the matched p-value when composition checks are chosen. A change
+  that is significant alone but does not survive is "to confirm", and the text says how many were tested.
+- A change hidden as fielded and found once the samples are matched is written as that, with both p-values.
+- Caveats: a shifted sample, no composition checks chosen, bases under 50, KPIs with no data, and how many
+  "significant" results chance alone would give.
+- Every sentence carries the figures it used; all come from the report. The wording is fixed, not model-written.
+
+Where it shows:
+
+- Results → Wave tracker: a "What changed, and is it real?" block above the KPI charts, with a previous/baseline
+  switch (three or more waves) and Copy text.
+- Intelligent Mode and the panel's Ask box: the same sentences as the first section of a tracking answer; the
+  summary line says when some changes do not hold after correction.
+
+Not done:
+
+- The narrative is not yet placed into the PowerPoint or Word report exports.
+- No model rewording; the fixed wording uses the KPI's label as written, which reads oddly when the label is a
+  whole question.
+- Composition caveats compare the latest wave with the baseline only, not with the wave before.
+- Segment-level changes are not narrated.
+
 Tests:
+- `waveNarrative.test.ts` (7): the correction for measures tested; a single measure; not comparable, no data and small
+  bases; every figure held by the report; composition and a real lift from generated waves; trend and baseline.
+- Studio `trackerRequest.test.ts`: the narrative section in the answer. `scripts/wave-tracker-test.mjs`: 9 pass,
+  one new for the narrative in the browser.
 - `sourceQuality.test.ts` (5): the corpus groups and its genuine respondents; what does and does not link; the
   scorecard's standing rules; the reconciliation file's counts, reasons and CSV; weight proposals and drift.
 - Quality: 159 pass.

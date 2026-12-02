@@ -25,5 +25,9 @@ test("answers from the deterministic tracker; says what is missing", () => {
   const ready = { ...two, state: { ...two.state, kpis: [{ id: "k", label: "Awareness", variable: "AWARE", measure: "share" as const, codes: ["1"] }] } };
   const a = trackerAnswer("did awareness change since the last wave?", ready);
   assert.match(a.answer, /1 of 1 KPI changed significantly/);
-  assert.match(a.sections[0].items[0].label, /Awareness: 45% in Wave 2, \+15 pts vs Wave 1 — a genuine change/);
+  assert.equal(a.sections[0].title, "What changed, and is it real?");
+  assert.equal(a.sections[0].items[0].label, "Real");
+  assert.match(a.sections[0].items[0].detail!, /Awareness is up 15 points, from 30% in Wave 1 to 45% in Wave 2/);
+  assert.equal(a.narrative!.real.length, 1);
+  assert.match(a.sections[1].items[0].label, /Awareness: 45% in Wave 2, \+15 pts vs Wave 1 — a genuine change/);
 });
