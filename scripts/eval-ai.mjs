@@ -58,6 +58,8 @@ if (replayPath) {
   mode = "live";
 } else process.env.AI_API_URL = "fake:";
 if (recordPath !== undefined && mode !== "live") { console.error("--record needs a real provider (EVAL_AI_API_URL / EVAL_AI_API_KEY)."); process.exit(2); }
+/* a live run with no key would send all 54 cases to be refused one by one (2026-12-02: "x-api-key header is required" × 50) */
+if (mode === "live" && !(process.env.EVAL_AI_API_KEY ?? "").trim()) { console.error("EVAL_AI_API_KEY is empty: set it in this terminal first (nothing was sent)."); process.exit(2); }
 process.env.BILLING_SANDBOX_CREDITS = "1000000";
 /* --stream: the route answers NDJSON (on the fake provider too), read by the browser's own reader */
 if (flag("stream")) process.env.COPILOT_STREAMING = "on";
