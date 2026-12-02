@@ -687,7 +687,71 @@ Not done:
 - Nothing aligns codes across languages: a theme spans languages because one codebook is used for all of them.
 - Twenty languages in the picker.
 
+### Q10, diaries and missions (0337)
+
+Multi-day tasks done on a phone, from the respondent portal.
+
+What a diary is here:
+
+- One entry is one completion of the survey. The survey's own questions take the words, photos (upload question)
+  and video; no new entries table is added. A diary adds the plan, kept in the survey's portal settings
+  (`portal.diary`): the number of days (1 to 90), the time zone, the hour a diary day begins, how many hours a
+  missed day can still be made up, and the tasks with the days each falls on and what each asks for.
+- The diary starts for each participant with their first entry, so people invited on different dates each get
+  their own day 1.
+- Which day an entry counts for is decided by when it was completed, in the plan's time zone, never by the link.
+  An entry takes its own day; if that day already has one it makes up the most recent earlier day still inside
+  the grace period and is marked late; otherwise it is extra and counts for nothing.
+
+For the participant (portal dashboard, sized for a phone):
+
+- The days as a row of marks (entered, entered late, missed, open, can still be made up, to come), each also said
+  in words for a screen reader; a sentence ("Day 3 of 5. Today's entry is waiting. 1 made so far, 1 missed.");
+  what the next entry asks for; and a button that makes today's entry or makes up a day.
+- When today's entry is made the portal offers no second one and says when the next opens. After the last day
+  (and its grace period) the diary is closed.
+- The start link carries `DIARY_DAY` and `DIARY_TASKS`, which the survey reads as URL embedded data to show that
+  day's questions.
+
+For the researcher (Qualitative → Diary):
+
+- The plan editor, with a day-by-day list of what is asked.
+- What would stop the diary running, named in sentences, with a button for the two common ones: the portal is
+  off; the survey can be completed only once.
+- Whether the survey declares `DIARY_DAY` and `DIARY_TASKS`.
+- The grid: every participant by day, entries per day, who has kept up, and who has an entry waiting now.
+  Participants appear as P1, P2 … with their respondent id; no name or address is sent to this screen.
+
+Code: `packages/engine/src/diary.ts` (`diaryDay`, `diaryState`, `diaryStartParams`, `checkDiaryPlan`,
+`diaryGrid`, `diaryReminders`); `packages/schema/src/portal.ts` (`PortalDiary`); the runtime's
+`lib/portal/service.ts` (the diary gates `canStart`, fills the card and the start link); `app/portal/page.tsx`;
+Studio `lib/qual/diaryLoad.ts`, `api/surveys/[id]/qual/diary`, `components/studio/qual/DiaryTab.tsx`.
+
+Not done:
+
+- No reminders are sent. `diaryReminders` works out who is due (after 18:00 in the plan's zone, once per day) and
+  the Studio lists them; nothing is scheduled or emailed.
+- The one-entry-a-day rule is the portal's. Someone who keeps their personal survey link can complete the survey
+  again the same day outside the portal; that entry is stored as a response and counted as extra, not as a day.
+- `DIARY_DAY` in the link chooses which questions are shown and can be edited by the participant. It cannot move
+  an entry to another day.
+- The Diary tab does not add the embedded-data element or any questions to the survey; it says what to declare.
+  "Asks for a photo" on a task is a label the participant sees; the survey must contain the upload or video
+  question itself, and nothing checks that an entry included one.
+- No offline capture: an entry needs a connection, like any survey.
+- An entry begun before midnight and finished after counts for the day it was finished.
+- The grid reads the survey's current saved version, which can differ from the deployed one until it is
+  published. It shows up to 2,000 participants.
+- The grid route was tested against an in-memory database, not a real one. The portal was tested in a browser
+  with the sandbox store.
+- Time zones rely on the server's zone data. Days were tested across one clock change (New York, March 2026).
+- The default grace period (12 hours) and reminder hour (18:00) are my choices.
+
 Tests:
+- `engine/diary.test.ts` (14): days by time zone, day start and a clock change; one entry a day; making up and
+  missing; the end of a diary; the plan check; the grid; reminders. Runtime `portal/service.test.ts` (3 added):
+  the card, the gate and the start link. Studio `qual/diaryLoad.test.ts` (2). `scripts/diary-browser.mjs`: 8
+  checks (5 in the Studio's Diary tab, 3 in the portal at phone width).
 - `qual/liveTranslation.test.ts` (4): what is sent; what counts as a translation; lines and their states; themes by
   language and glosses. `scripts/qual-phase3-browser.mjs`: 2 checks (captions through the real translate route
   with the stand-in provider; the by-language table).

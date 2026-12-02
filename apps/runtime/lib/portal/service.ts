@@ -3,7 +3,7 @@ import {
   passwordProblems, readPrivacyRequest, sessionVerdict, verifyPassword, PORTAL_CONSENT, PRIVACY_REQUEST_MAX_OPEN, TOKEN, type EnrolmentAccess, type PortalPolicy,
 } from "@rescript/access/respondent";
 import { buildBenchmark, compare, onePerPerson, type BenchmarkSnapshot, type Comparison } from "@rescript/analytics/benchmark";
-import { buildAchievements, buildInsights, buildProjections, buildTrends, checkSubmission, editDecision, editWindow, isAssessment, minChanges, nextDue, portalAnswerLines, portalDefinition, portalPresentation, portalSettings, NOTE_NOT_ADVICE, PROJECTION_NOTE, respondentScorecard, scorecardOf, seriesOf, OVERALL_ID, type Achievements, type DimensionTrend, type HistoryPoint, type Insight, type Projection, type PortalAnswerLine, type PortalPresentation, type PortalWords, type ScorecardResult } from "@rescript/engine";
+import { buildAchievements, buildInsights, buildProjections, buildTrends, checkSubmission, diaryStartParams, diaryState, editDecision, editWindow, isAssessment, minChanges, nextDue, portalAnswerLines, portalDefinition, portalPresentation, portalSettings, NOTE_NOT_ADVICE, PROJECTION_NOTE, respondentScorecard, scorecardOf, seriesOf, OVERALL_ID, type Achievements, type DiaryState, type DimensionTrend, type HistoryPoint, type Insight, type Projection, type PortalAnswerLine, type PortalPresentation, type PortalWords, type ScorecardResult } from "@rescript/engine";
 import type { SurveyDefinition } from "@rescript/schema";
 import { scoreInterview, type ScoredInterview } from "./scorecardRow.ts";
 import type { AccountRec, AttemptRec, EnrolmentRec, PortalStore, SessionRec } from "./types.ts";
@@ -234,7 +234,36 @@ async function facts(d: PortalDeps, e: EnrolmentRec) {
     finished: attempts.filter((a) => FINISHED.has(a.status)).length,
     inProgress: attempts.some((a) => a.status === "in_progress"),
   }, d.now());
-  return { attempts, live, access, at: new Date(d.now()).toISOString() };
+  return { attempts, live, access: diaryAccess(live, attempts, access, d.now()), diary: diaryOf(live, attempts, d.now()), at: new Date(d.now()).toISOString() };
+}
+
+/**
+ * DIARIES (Level 5 Q10): a survey whose portal settings carry a diary plan is taken once a day. The diary runs from
+ * the participant's own first entry; which day an entry counts for is decided by when it was completed.
+ */
+function diaryOf(live: SurveyDefinition | null, attempts: AttemptRec[], now: number): DiaryState | null {
+  const plan = live ? portalSettings(live)?.diary : null;
+  if (!plan) return null;
+  const start = attempts.map((a) => a.startedAt).filter((x): x is string => !!x).sort()[0] ?? null;
+  return diaryState(plan, start, attempts, now);
+}
+/** the access rules still decide first (closed, paused, attempts used); the diary then allows one new entry a day */
+function diaryAccess(live: SurveyDefinition | null, attempts: AttemptRec[], access: EnrolmentAccess, now: number): EnrolmentAccess {
+  const s = diaryOf(live, attempts, now);
+  if (!s || !access.canStart || s.entryFor !== null) return access;
+  return { ...access, canStart: false, reason: s.reason };
+}
+
+export interface DiaryCard {
+  sentence: string; today: number | null; total: number; entryFor: number | null; nextOpensAt: string | null; compliance: number | null;
+  days: { day: number; status: string }[];
+  /** what the entry that can be made now asks for */
+  tasks: { title: string; prompt: string | null; needs: string[] }[];
+}
+function diaryCard(s: DiaryState | null): DiaryCard | null {
+  if (!s) return null;
+  const d = s.entryFor !== null ? s.days[s.entryFor - 1] : null;
+  return { sentence: s.sentence, today: s.today, total: s.days.length, entryFor: s.entryFor, nextOpensAt: s.nextOpensAt, compliance: s.compliance, days: s.days.map((x) => ({ day: x.day, status: x.status })), tasks: (d?.tasks ?? []).map((t) => ({ title: t.title, prompt: t.prompt ?? null, needs: t.needs })) };
 }
 
 /** results over time are shown only with BOTH permissions (scores, and their history) and a scorecard to score by */
@@ -249,6 +278,8 @@ export interface AssessmentCard {
   canMessage: boolean;
   /** phase 4: how this assessment presents itself — its template's words, note and colour (the standard ones without a template) */
   look: PortalPresentation;
+  /** Q10: a diary's days and what today asks; null for anything that is not a diary */
+  diary: DiaryCard | null;
 }
 
 /** the survey's presentation; a portal that is off presents as standard */
@@ -278,6 +309,7 @@ function card(e: EnrolmentRec, f: Awaited<ReturnType<typeof facts>>): Assessment
     canViewScores: !!portal?.show.scores && !!f.live && !!scorecardOf(f.live) && done.length > 0,
     canViewTrends: mayTrend(f.live) && done.length > 0,
     canMessage: !!portal?.messages,
+    diary: diaryCard(f.diary),
     nextDue: f.access.state === "suspended" || f.access.state === "closed" ? null : nextDue(f.live, done.at(-1) ?? null, Date.parse(f.at)),
   };
 }
@@ -623,6 +655,9 @@ export async function startLink(d: PortalDeps, ctx: PortalContext, enrolmentId: 
   const running = f.access.canResume ? f.attempts.find((a) => a.status === "in_progress") : null;
   const q = new URLSearchParams({ token: e.token });
   if (running) q.set("r", running.sessionId);
+  /* a new diary entry carries its day and that day's tasks, for the survey's own logic to show the right questions */
+  const plan = f.live ? portalSettings(f.live)?.diary : null;
+  if (!running && plan && f.diary) for (const [k, v] of Object.entries(diaryStartParams(plan, f.diary))) q.set(k, v);
   await d.store.log({ accountId: ctx.account.id, event: running ? "assessment_resumed" : "assessment_started", surveyId: e.surveyId, customerId: e.customerId });
   return { url: `/s/${encodeURIComponent(e.link.clientSlug)}/${encodeURIComponent(e.link.studySlug)}?${q.toString()}`, resumed: !!running };
 }

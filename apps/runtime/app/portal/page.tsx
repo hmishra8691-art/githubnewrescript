@@ -3,10 +3,40 @@ import React from "react";
 import { begin, portalApi, when } from "@/components/portal/api";
 import { Note, Shell } from "@/components/portal/Shell";
 
-interface Card { id: string; title: string; state: string; canStart: boolean; canResume: boolean; attemptsLeft: number | null; reason: string | null; opensAt: string | null; closesAt: string | null; attempts: number; lastCompletedAt: string | null; canViewAnswers: boolean; canViewScores?: boolean; canViewTrends?: boolean; nextDue?: { at: string; overdue: boolean } | null; look: { template: string | null; name: string | null; words: { one: string; start: string; again: string }; accent: string } }
+interface Card { id: string; title: string; state: string; canStart: boolean; canResume: boolean; attemptsLeft: number | null; reason: string | null; opensAt: string | null; closesAt: string | null; attempts: number; lastCompletedAt: string | null; canViewAnswers: boolean; canViewScores?: boolean; canViewTrends?: boolean; nextDue?: { at: string; overdue: boolean } | null; look: { template: string | null; name: string | null; words: { one: string; start: string; again: string }; accent: string }; diary?: Diary | null }
+interface Diary { sentence: string; today: number | null; total: number; entryFor: number | null; nextOpensAt: string | null; compliance: number | null; days: { day: number; status: string }[]; tasks: { title: string; prompt: string | null; needs: string[] }[] }
 interface Me { account: { respondentId: string; name: string | null }; assessments: Card[]; consent?: { needed: boolean; version: string; title: string; paragraphs: string[] }; notices?: { unread: number; items: { id: string; kind: string; title: string; body: string | null; assessmentId: string | null; assessment: string | null; at: string; read: boolean }[] } }
 
 const LABEL: Record<string, string> = { open: "To do", in_progress: "In progress", upcoming: "Opens soon", completed: "Completed", closed: "Closed", suspended: "Paused" };
+
+const DAY_WORD: Record<string, string> = { done: "entered", late: "entered late", missed: "missed", open: "open today", grace: "can still be made up", upcoming: "to come" };
+const DAY_MARK: Record<string, string> = { done: "✓", late: "✓", missed: "✕", open: "•", grace: "…", upcoming: "" };
+const NEED: Record<string, string> = { text: "words", photo: "a photo", video: "a video" };
+
+/** a diary's days at a glance and what the next entry asks for; the status is said in words as well as shown */
+function DiaryBlock({ d }: { d: Diary }) {
+  return (
+    <div className="pt-diary" data-testid="pt-diary">
+      <p className="pt-diary-say" data-testid="pt-diary-sentence">{d.sentence}</p>
+      <ol className="pt-days" aria-label="Diary days">
+        {d.days.map((x) => (
+          <li key={x.day} className={`pt-day is-${x.status}`} data-testid={`pt-day-${x.day}`} data-status={x.status}>
+            <span aria-hidden="true">{DAY_MARK[x.status] || x.day}</span>
+            <span className="pt-sr">Day {x.day}: {DAY_WORD[x.status] ?? x.status}</span>
+          </li>
+        ))}
+      </ol>
+      {d.entryFor !== null && d.tasks.length > 0 && (
+        <ul className="pt-tasks" data-testid="pt-diary-tasks">
+          {d.tasks.map((t, i) => (
+            <li key={i}><strong>{t.title}</strong>{t.needs.length > 0 && <span className="pt-why"> · {t.needs.map((n) => NEED[n] ?? n).join(", ")}</span>}{t.prompt && <div className="pt-why">{t.prompt}</div>}</li>
+          ))}
+        </ul>
+      )}
+      {d.entryFor === null && d.nextOpensAt && <div data-testid="pt-diary-next">Next entry opens {when(d.nextOpensAt, true)}</div>}
+    </div>
+  );
+}
 
 function Tile({ c, onError }: { c: Card; onError: (m: string) => void }) {
   const [busy, setBusy] = React.useState(false);
@@ -20,14 +50,15 @@ function Tile({ c, onError }: { c: Card; onError: (m: string) => void }) {
         {c.state === "upcoming" && c.opensAt && <div>Opens {when(c.opensAt, true)}</div>}
         {(c.state === "open" || c.state === "in_progress") && c.closesAt && <div>Open until {when(c.closesAt, true)}</div>}
         {c.lastCompletedAt && <div>Completed {when(c.lastCompletedAt)}</div>}
-        {c.attempts > 1 && <div>{c.attempts} attempts</div>}
-        {c.canStart && c.attempts > 0 && c.attemptsLeft !== null && <div>{c.attemptsLeft} {c.attemptsLeft === 1 ? "attempt" : "attempts"} left</div>}
+        {!c.diary && c.attempts > 1 && <div>{c.attempts} attempts</div>}
+        {!c.diary && c.canStart && c.attempts > 0 && c.attemptsLeft !== null && <div>{c.attemptsLeft} {c.attemptsLeft === 1 ? "attempt" : "attempts"} left</div>}
         {c.nextDue && <div data-testid="pt-next-due">{c.nextDue.overdue ? "The next one is due now" : `Next one due ${when(c.nextDue.at)}`}</div>}
         {c.reason && <div>{c.reason}</div>}
       </div>
+      {c.diary && <DiaryBlock d={c.diary} />}
       <div className="pt-actions">
         {c.canResume && <button type="button" className="pt-btn is-primary" onClick={go} disabled={busy} data-testid="pt-resume">Continue</button>}
-        {c.canStart && <button type="button" className="pt-btn is-primary" onClick={go} disabled={busy} data-testid="pt-start">{c.attempts > 0 ? c.look.words.again : c.look.words.start}</button>}
+        {c.canStart && <button type="button" className="pt-btn is-primary" onClick={go} disabled={busy} data-testid="pt-start">{c.diary?.entryFor ? (c.diary.entryFor === c.diary.today ? `Make today's entry (day ${c.diary.entryFor})` : `Make up day ${c.diary.entryFor}`) : c.attempts > 0 ? c.look.words.again : c.look.words.start}</button>}
         {c.attempts > 0 && <a className="pt-btn" href={`/portal/assessments/${c.id}`} data-testid="pt-view">{c.canViewScores ? "View my results" : c.canViewAnswers ? "View my answers" : "Details"}</a>}
       </div>
     </article>

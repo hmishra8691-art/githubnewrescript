@@ -127,6 +127,35 @@ export const PortalSeries = z.object({
 });
 export type PortalSeries = z.infer<typeof PortalSeries>;
 
+/**
+ * A DIARY OR MISSION PLAN (Level 5 roadmap Q10, 2026-12-02): a study that runs over several days, with what is asked
+ * on each. One entry a day; each entry is one completion of this survey, started from the portal, which passes the
+ * day and its tasks in (`DIARY_DAY`, `DIARY_TASKS`) so the survey can show that day's questions. Which day an entry
+ * counts for is decided by WHEN it was completed, never by what the link said.
+ *
+ *   days          how long the diary runs, from each participant's own first day
+ *   timezone      the IANA zone a "day" is counted in (the study's, not each phone's)
+ *   dayStartsAt   the hour a diary day begins (4 = an entry at 1 am still belongs to the evening before)
+ *   graceHours    how long after a day ends its entry may still be made up; it then counts as late
+ *   tasks         what to do, on which days, and what it needs: words, a photo, a video
+ */
+export const PortalDiaryTask = z.object({
+  id: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/),
+  title: z.string().min(1).max(120),
+  prompt: z.string().max(600).optional(),
+  days: z.union([z.literal("every"), z.array(z.number().int().min(1).max(90)).min(1).max(90)]).default("every"),
+  needs: z.array(z.enum(["text", "photo", "video"])).max(3).default(["text"]),
+});
+export type PortalDiaryTask = z.infer<typeof PortalDiaryTask>;
+export const PortalDiary = z.object({
+  days: z.number().int().min(1).max(90),
+  timezone: z.string().min(1).max(60).default("UTC"),
+  dayStartsAt: z.number().int().min(0).max(23).default(0),
+  graceHours: z.number().int().min(0).max(48).default(12),
+  tasks: z.array(PortalDiaryTask).min(1).max(30),
+});
+export type PortalDiary = z.infer<typeof PortalDiary>;
+
 export const PortalSettings = z.object({
   enabled: z.boolean().default(false),
   /**
@@ -160,6 +189,8 @@ export const PortalSettings = z.object({
   /** phase 6: respondents may write to the organiser about this assessment, and read the replies */
   messages: z.boolean().default(false),
   series: PortalSeries.optional(),
+  /** Q10: a multi-day diary or mission plan; absent for an ordinary assessment */
+  diary: PortalDiary.optional(),
   /** phase 2: what is scored, and how it is compared. Absent = this survey shows no scores in the portal. */
   scorecard: PortalScorecard.optional(),
   benchmark: PortalBenchmark.default({}),

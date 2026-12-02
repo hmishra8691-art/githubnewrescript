@@ -162,3 +162,17 @@ textarea.pt-input { min-height: 96px; resize: vertical; }
 /* phase 6: where the focus is, on every control and on text that receives it */
 .pt :focus-visible { outline: 3px solid var(--pt-brand); outline-offset: 2px; border-radius: 6px; }
 .pt [tabindex="-1"]:focus-visible { outline-width: 2px; }
+
+/* Q10: a diary's days. Status is carried by the mark and by hidden words, not by colour alone. */
+.pt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.pt-diary { margin: 10px 0 4px; font-size: 14px; }
+.pt-diary-say { margin: 0 0 8px; font-weight: 600; }
+.pt-days { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 10px; }
+.pt-day { position: relative; width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--pt-line); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13.5px; color: var(--pt-muted); background: var(--pt-card); }
+.pt-day.is-done { background: #e3f5ec; color: var(--pt-ok); border-color: transparent; }
+.pt-day.is-late { background: #fff3da; color: var(--pt-warn); border-color: transparent; }
+.pt-day.is-missed { background: #f4e9e8; color: var(--pt-bad); border-color: transparent; }
+.pt-day.is-open { border: 2px solid var(--pt-brand); color: var(--pt-brand); }
+.pt-day.is-grace { border: 2px dashed var(--pt-warn); color: var(--pt-warn); }
+.pt-tasks { margin: 0 0 6px; padding-left: 18px; }
+.pt-tasks li { margin: 4px 0; }

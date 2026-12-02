@@ -85,6 +85,16 @@ async function seed(): Promise<MemoryPortal> {
   m.attempts.set("e-running", [row("r-running", { status: "in_progress", completedAt: null, versionId: "v-plain", answers: { q1: 1 } })]);
   m.attempts.set("e-ben", [row("r-ben", { answers: { q1: 3, q3: "Ben's private answer." } })]);
 
+  /* Q10: Dia keeps a five-day diary — day 1 entered, day 2 missed, day 3 (two tasks) waiting today */
+  person("sbx-4", "RSP-SANDB0X4", "dia@sandbox.test", "Dia Mensah");
+  const diaryDef = survey("Evening meal diary", { enabled: true, template: "study_diary", diary: { days: 5, timezone: "UTC", graceHours: 0, tasks: [
+    { id: "meal", title: "Photograph your evening meal", prompt: "One photo, and a line on who you ate with.", needs: ["photo", "text"] },
+    { id: "shop", title: "Film your food shop", prompt: "A short video of what went in the basket, and why.", days: [3], needs: ["video"] },
+  ] } });
+  m.definitions.set("v-diary", SurveyDefinition.parse({ ...diaryDef, deployment: { access: { mode: "unique_links", allowRetake: true } } }));
+  enrol("e-diary", "sbx-4", "Evening meal diary", "v-diary");
+  m.attempts.set("e-diary", [row("r-diary-1", { versionId: "v-diary", startedAt: ago(48), completedAt: new Date(now - 48 * 3_600_000 + 60_000).toISOString() })]);
+
   /* the index: Ana and 22 colleagues (12 North with her, 11 South), so both of her comparisons can be shown */
   const idx = indexSurvey();
   m.definitions.set("v-index", idx);

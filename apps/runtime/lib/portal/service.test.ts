@@ -839,3 +839,80 @@ test("messages: only where the researcher allows it, only about one's own assess
   assert.deepEqual([later.canWrite, later.messages.length], [false, MESSAGES_PER_DAY + 1]);
   await fails(thread(r.d, await signedIn(r, r.ben), "e1"), 404, "not_found");
 });
+
+/* ------------------------------------------------------------------ Q10: diaries */
+
+const DIARY = { enabled: true, diary: { days: 3, timezone: "UTC", graceHours: 12, tasks: [{ id: "meal", title: "Photograph your main meal", needs: ["photo", "text"] }, { id: "shop", title: "Film your shop", days: [2], needs: ["video"] }] } };
+
+test("a diary: one entry a day, the link carries the day and its tasks, and a second entry the same day is refused", async () => {
+  const r = await rig();
+  const e = enrol(r, "d1", r.ana.id);
+  r.m.definitions.set("v1", survey(DIARY, { allowRetake: true }));
+  const ctx = await signedIn(r, r.ana);
+  let c = (await overview(r.d, ctx)).assessments[0]!;
+  assert.equal(c.canStart, true);
+  assert.equal(c.diary!.entryFor, 1);
+  assert.deepEqual(c.diary!.tasks.map((t) => t.title), ["Photograph your main meal"]);
+  let link = await startLink(r.d, ctx, e.id);
+  assert.match(link.url, /DIARY_DAY=1/);
+  assert.match(link.url, /DIARY_TASKS=meal(&|$)/);
+
+  /* day 1 entered at 10:00 */
+  attempt(r, e, "r1", { startedAt: new Date(T0).toISOString(), completedAt: new Date(T0 + 3_600_000).toISOString() });
+  r.clock.now = T0 + 4 * 3_600_000;
+  c = (await overview(r.d, await signedIn(r, r.ana))).assessments[0]!;
+  assert.equal(c.canStart, false);
+  assert.match(c.reason!, /next one opens tomorrow/);
+  assert.equal(c.diary!.days[0]!.status, "done");
+  await fails(startLink(r.d, await signedIn(r, r.ana), e.id), 409);
+
+  /* the next morning day 2 is open, with both tasks */
+  r.clock.now = T0 + 24 * 3_600_000;
+  const ctx2 = await signedIn(r, r.ana);
+  c = (await overview(r.d, ctx2)).assessments[0]!;
+  assert.equal(c.canStart, true);
+  assert.equal(c.diary!.today, 2);
+  link = await startLink(r.d, ctx2, e.id);
+  assert.match(link.url, /DIARY_DAY=2/);
+  assert.match(link.url, /DIARY_TASKS=meal%2Cshop/);
+});
+
+test("a diary: a skipped day can be made up in the grace period and is missed after it; an unfinished entry resumes without a new day", async () => {
+  const r = await rig();
+  const e = enrol(r, "d2", r.ana.id);
+  r.m.definitions.set("v1", survey(DIARY, { allowRetake: true }));
+  attempt(r, e, "r1", { startedAt: new Date(T0).toISOString(), completedAt: new Date(T0 + 3_600_000).toISOString() });
+  /* day 3, 08:00: day 2 was skipped and is still inside 12 h of its end */
+  r.clock.now = Date.parse("2026-11-22T08:00:00Z");
+  let c = (await overview(r.d, await signedIn(r, r.ana))).assessments[0]!;
+  assert.deepEqual(c.diary!.days.map((x) => x.status), ["done", "grace", "open"]);
+  /* 14:00: day 2 is gone */
+  r.clock.now = Date.parse("2026-11-22T14:00:00Z");
+  c = (await overview(r.d, await signedIn(r, r.ana))).assessments[0]!;
+  assert.deepEqual(c.diary!.days.map((x) => x.status), ["done", "missed", "open"]);
+  assert.equal(c.diary!.compliance, 50);
+  /* an entry begun and not finished: continue it, with no day in the link */
+  attempt(r, e, "r2", { status: "in_progress", startedAt: new Date(r.clock.now).toISOString(), completedAt: null });
+  const ctx = await signedIn(r, r.ana);
+  c = (await overview(r.d, ctx)).assessments[0]!;
+  assert.equal(c.canResume, true);
+  const link = await startLink(r.d, ctx, e.id);
+  assert.equal(link.resumed, true);
+  assert.doesNotMatch(link.url, /DIARY_DAY/);
+});
+
+test("a diary that has ended cannot be added to; a survey without a plan has no diary", async () => {
+  const r = await rig();
+  const e = enrol(r, "d3", r.ana.id);
+  r.m.definitions.set("v1", survey(DIARY, { allowRetake: true }));
+  attempt(r, e, "r1", { startedAt: new Date(T0).toISOString(), completedAt: new Date(T0 + 3_600_000).toISOString() });
+  r.clock.now = T0 + 10 * 24 * 3_600_000;
+  const c = (await overview(r.d, await signedIn(r, r.ana))).assessments[0]!;
+  assert.equal(c.canStart, false);
+  assert.match(c.reason!, /diary is complete/);
+  assert.match(c.diary!.sentence, /1 of 3 entries made, 2 missed/);
+  const r2 = await rig();
+  enrol(r2, "p1", r2.ana.id);
+  r2.m.definitions.set("v1", survey({ enabled: true }, { allowRetake: true }));
+  assert.equal((await overview(r2.d, await signedIn(r2, r2.ana))).assessments[0]!.diary, null);
+});
