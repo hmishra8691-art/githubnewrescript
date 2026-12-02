@@ -20,7 +20,10 @@ export interface TranscriptRow { id: string; session_id: string | null; title: s
 export interface CodingRow { codebook: unknown; excerpts: unknown; version: number; settings?: unknown }
 export interface EventRow { id?: number; actor: string | null; actor_label: string | null; action: string; detail: string; ids: unknown; created_at: string }
 
-export interface Participant { id: string; label: string; segment?: string }
+/** `caseCode` (Q9): the respondent code of this person's survey response, when they were recruited from the survey; it is what joins what they said back to what they answered */
+export interface Participant { id: string; label: string; segment?: string; caseCode?: string }
+const CASE_CODE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
+const caseCodeOf = (v: unknown): string | undefined => { const c = typeof v === "string" ? v.trim() : ""; return CASE_CODE.test(c) ? c : undefined; };
 export interface SpeakerInfo { role?: "moderator" | "participant"; group?: string }
 export interface StoredSegment { id: string; index: number; speaker?: string; start?: number; end?: number; responseId?: string; questionId?: string; group?: string; text: string; /** word timings (#17) */ words?: SegmentWord[]; wordsStale?: boolean }
 
@@ -99,7 +102,7 @@ export function sessionView(r: SessionRow): QualSessionView {
   const c = obj(r.consent);
   return {
     id: r.id, kind: r.kind === "focus_group" ? "focus_group" : "interview", title: r.title, scheduledAt: r.scheduled_at, moderator: r.moderator,
-    participants: arr<Record<string, unknown>>(r.participants).map((p, i) => ({ id: str(p.id, 40) ?? `p${i + 1}`, label: str(p.label, 120) ?? `P${i + 1}`, ...(str(p.segment, 120) ? { segment: str(p.segment, 120) } : {}) })),
+    participants: arr<Record<string, unknown>>(r.participants).map((p, i) => ({ id: str(p.id, 40) ?? `p${i + 1}`, label: str(p.label, 120) ?? `P${i + 1}`, ...(str(p.segment, 120) ? { segment: str(p.segment, 120) } : {}), ...(caseCodeOf(p.caseCode) ? { caseCode: caseCodeOf(p.caseCode) } : {}) })),
     consent: { ...(typeof c.captured === "boolean" ? { captured: c.captured } : {}), ...(typeof c.recording === "boolean" ? { recording: c.recording } : {}), ...(str(c.method, 200) ? { method: str(c.method, 200) } : {}), ...(str(c.at, 40) ? { at: str(c.at, 40) } : {}), ...(str(c.note) ? { note: str(c.note) } : {}) },
     notes: r.notes, observations: arr<Record<string, unknown>>(r.observations).map((o) => ({ ...(str(o.at, 20) ? { at: str(o.at, 20) } : {}), text: str(o.text) ?? "" })).filter((o) => o.text),
     status: r.status, recordingMediaId: r.recording_media_id,
@@ -176,7 +179,7 @@ export function parseSessionInput(body: unknown, create: boolean): Fields<Sessio
   if (o.moderator !== undefined) out.moderator = str(o.moderator, 120) ?? null;
   if (o.participants !== undefined) {
     if (!Array.isArray(o.participants)) return { ok: false, error: "participants is a list" };
-    out.participants = o.participants.slice(0, 50).map((p, i) => { const x = typeof p === "string" ? { label: p } : obj(p); const lab = str(x.label, 120) ?? `P${i + 1}`; return { id: str(x.id, 40) ?? `p${i + 1}`, label: lab, ...(str(x.segment, 120) ? { segment: str(x.segment, 120) } : {}) }; });
+    out.participants = o.participants.slice(0, 50).map((p, i) => { const x = typeof p === "string" ? { label: p } : obj(p); const lab = str(x.label, 120) ?? `P${i + 1}`; return { id: str(x.id, 40) ?? `p${i + 1}`, label: lab, ...(str(x.segment, 120) ? { segment: str(x.segment, 120) } : {}), ...(caseCodeOf(x.caseCode) ? { caseCode: caseCodeOf(x.caseCode) } : {}) }; });
   }
   if (o.consent !== undefined) { const c = obj(o.consent); out.consent = { ...(typeof c.captured === "boolean" ? { captured: c.captured } : {}), ...(typeof c.recording === "boolean" ? { recording: c.recording } : {}), ...(str(c.method, 200) ? { method: str(c.method, 200) } : {}), ...(str(c.at, 40) ? { at: str(c.at, 40) } : {}), ...(str(c.note) ? { note: str(c.note) } : {}) }; }
   if (o.notes !== undefined) out.notes = str(o.notes, 20_000) ?? null;

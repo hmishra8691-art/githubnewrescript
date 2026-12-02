@@ -24,6 +24,7 @@ import { BookingTab } from "./BookingTab";
 import { AutoCodePanel, CorrectableText, SynApiContext } from "./TranscriptTools";
 import { DeliveryCard } from "./DeliveryCard";
 import { BoardTab } from "./BoardTab";
+import { FromSurveyTab } from "./FromSurveyTab";
 import { studyOfDef } from "./synthesisApi";
 /* G2 2026-10-22: live human-moderated sessions (focus groups / IDIs) with multi-party video */
 import { LiveSessionsTab } from "./LiveSessionsTab";
@@ -50,10 +51,10 @@ import { ClipPlayer } from "./ClipPlayer";
  * by link, a back room of observers, recording per speaker → one transcript.
  */
 
-type Tab = "plan" | "guide" | "ai" | "booking" | "sessions" | "transcripts" | "coding" | "themes" | "report" | "synthesis" | "board" | "double" | "highlights" | "groups" | "live" | "alerts";
+type Tab = "plan" | "guide" | "ai" | "booking" | "sessions" | "transcripts" | "coding" | "themes" | "report" | "synthesis" | "board" | "fromsurvey" | "double" | "highlights" | "groups" | "live" | "alerts";
 const TABS: { key: Tab; label: string }[] = [
   { key: "plan", label: "Plan" }, { key: "guide", label: "Guide" }, { key: "ai", label: "AI interviews" }, { key: "booking", label: "Booking" }, { key: "sessions", label: "Sessions" }, { key: "transcripts", label: "Transcripts" },
-  { key: "coding", label: "Coding" }, { key: "themes", label: "Themes" }, { key: "synthesis", label: "Synthesis" }, { key: "board", label: "Board" }, { key: "double", label: "Double coding" }, { key: "highlights", label: "Highlights" }, { key: "groups", label: "Group sessions" }, { key: "live", label: "Live sessions" }, { key: "alerts", label: "Alerts & panels" }, { key: "report", label: "Report" },
+  { key: "coding", label: "Coding" }, { key: "themes", label: "Themes" }, { key: "synthesis", label: "Synthesis" }, { key: "board", label: "Board" }, { key: "fromsurvey", label: "From the survey" }, { key: "double", label: "Double coding" }, { key: "highlights", label: "Highlights" }, { key: "groups", label: "Group sessions" }, { key: "live", label: "Live sessions" }, { key: "alerts", label: "Alerts & panels" }, { key: "report", label: "Report" },
 ];
 const STATUS_BADGE: Record<string, string> = { ai_suggested: "warning", human_reviewed: "success", rejected: "error" };
 const STATUS_WORD: Record<string, string> = { ai_suggested: "AI-suggested", human_reviewed: "Reviewed", rejected: "Rejected" };
@@ -117,6 +118,7 @@ export function QualPanel() {
         : tab === "sessions" ? <SessionsTab ws={ws} api={api} run={run} setWs={setWs} setNote={setNote} />
         : tab === "transcripts" ? <SynApiContext.Provider value={syn}><AutoCodePanel ws={ws} api={syn} run={run} setWs={setWs} /><TranscriptsTab ws={ws} api={api} run={run} setWs={setWs} setNote={setNote} /></SynApiContext.Provider>
         : tab === "synthesis" ? <SynthesisTab ws={ws} api={syn} run={run} />
+        : tab === "fromsurvey" ? <FromSurveyTab surveyId={s.surveyDbId} canInvite={ws.can.manage && ws.pii} />
         : tab === "board" ? <BoardTab ws={ws} objectives={studyOfDef(s.def).objectives} storageKey={`rescript:qual-board:${s.surveyDbId}`} />
         : tab === "double" ? <DoubleCodingTab ws={ws} api={syn} run={run} setWs={setWs} />
         : tab === "highlights" ? <HighlightsTab ws={ws} api={syn} run={run} />
@@ -192,7 +194,7 @@ function SessionsTab({ ws, api, run, setWs, setNote }: { ws: WorkspaceView; api:
   const [progress, setProgress] = React.useState<Record<string, string>>({});
   const create = () => run("Saving the session", () => api.saveSession({
     title: form.title, kind: form.kind, scheduledAt: form.scheduledAt || null, moderator: form.moderator || null, notes: form.notes || null,
-    participants: form.participants.split(/\n|,/).map((x) => x.trim()).filter(Boolean).map((x) => { const [label, segment] = x.split(":").map((y) => y.trim()); return segment ? { label, segment } : { label }; }),
+    participants: form.participants.split(/\n|,/).map((x) => x.trim()).filter(Boolean).map((x) => { /* "label: segment #CODE" — the code is the respondent code of their survey response (Q9) */ const m = /^(.*?)\s*#\s*(\S+)\s*$/.exec(x); const [label, segment] = (m ? m[1] : x).split(":").map((y) => y.trim()); return { label, ...(segment ? { segment } : {}), ...(m ? { caseCode: m[2] } : {}) }; }),
     consent: { captured: form.consent, recording: form.recording },
   }), (w) => { setWs(w); setForm({ ...form, title: "", participants: "", notes: "" }); });
   return (
@@ -209,7 +211,7 @@ function SessionsTab({ ws, api, run, setWs, setNote }: { ws: WorkspaceView; api:
             <span className={`badge ${x.consent.captured ? "success" : "warning"}`}>{x.consent.captured ? "Consent captured" : "Consent not recorded"}</span>
             {x.consent.recording !== undefined && <span className={`badge ${x.consent.recording ? "success" : "warning"}`}>{x.consent.recording ? "Consent to record" : "No consent to record"}</span>}
           </div>
-          {x.participants.length > 0 && <div className="ql-row">{x.participants.map((p) => <span key={p.id} className="chip">{p.label}{p.segment ? ` · ${p.segment}` : ""}</span>)}</div>}
+          {x.participants.length > 0 && <div className="ql-row">{x.participants.map((p) => <span key={p.id} className="chip" data-testid="qual-participant" data-case={p.caseCode ?? ""}>{p.label}{p.segment ? ` · ${p.segment}` : ""}{p.caseCode ? ` · survey ${p.caseCode}` : ""}</span>)}</div>}
           {x.notes && <p className="ql-muted">{x.notes}</p>}
           <div className="ql-row">
             {x.recordingMediaId ? <span className="badge success" data-testid="qual-recording-stored">Recording stored</span> : <span className="ql-muted">No recording</span>}
@@ -251,7 +253,7 @@ function SessionsTab({ ws, api, run, setWs, setNote }: { ws: WorkspaceView; api:
             <label className="f"><span>Date and time</span><input className="input" type="datetime-local" value={form.scheduledAt} onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })} /></label>
             <label className="f"><span>Moderator</span><input className="input" value={form.moderator} onChange={(e) => setForm({ ...form, moderator: e.target.value })} /></label>
           </div>
-          <label className="f"><span>Participants — one per line, “label: segment”{segs.length ? ` (segments: ${segs.join(", ")})` : ""}</span><textarea className="ta" rows={3} data-testid="qual-session-participants" value={form.participants} onChange={(e) => setForm({ ...form, participants: e.target.value })} placeholder={"P1: Recent switchers\nP2: Considered but stayed"} /></label>
+          <label className="f"><span>Participants — one per line, “label: segment”, and “#code” to link a survey response{segs.length ? ` (segments: ${segs.join(", ")})` : ""}</span><textarea className="ta" rows={3} data-testid="qual-session-participants" value={form.participants} onChange={(e) => setForm({ ...form, participants: e.target.value })} placeholder={"P1: Recent switchers\nP2: Considered but stayed"} /></label>
           <div className="ql-row"><label><input type="checkbox" checked={form.consent} onChange={(e) => setForm({ ...form, consent: e.target.checked })} /> Consent captured</label><label><input type="checkbox" checked={form.recording} onChange={(e) => setForm({ ...form, recording: e.target.checked })} /> Consent to record</label></div>
           <label className="f"><span>Notes and observations</span><textarea className="ta" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
           <button type="button" className="btn primary small" data-testid="qual-session-save" disabled={!form.title.trim()} onClick={create}>Save session</button>

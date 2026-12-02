@@ -606,7 +606,46 @@ Not done:
   ordered by its transcript's date.
 - Not in the Word report or Intelligent Mode.
 
+### Q9, quant to qual (0335)
+
+From the survey's results to interviews and back. Qualitative → From the survey.
+
+- Groups worth interviewing are found in the live completes, each with its numbers: the low scorers on a rating;
+  the high scorers as the contrast; the profile group that scores lowest, only when that gap holds up in a test
+  (Welch's t at 5%); and people whose two ratings pull apart. A group under 8 people is not proposed.
+- Who can be invited: only people who said yes to a question asking permission to be contacted again. If the
+  survey has no such question, nobody is invitable and the screen says so.
+- A draft interview guide for the chosen group, from the rating and the survey's own scale questions. Fixed
+  wording, no model. It is shown first; "Use this guide" puts it in the editor as an unsaved change.
+- Invite hands the respondent ids of the invitable people to the existing scheduling route, which emails each a
+  personal booking link. Ids only leave this route; no names or addresses.
+- Back to the cases: a session participant can carry the respondent code of their survey response ("P1:
+  Detractors #LIVE_42"). For linked people, each reviewed theme becomes a 0/1 column on their case
+  (`QUAL_<THEME>`, plus `QUAL_INTERVIEWED`), available in tables and exports the same way coded open-ended answers
+  are. People not interviewed are missing, never 0.
+
+Code: `packages/analytics/src/qual/quantToQual.ts` (`proposeSegments`, `segmentMembers`, `draftSegmentGuide`,
+`themesToCases`, `participantLinks`, `mergeCodedVariables`); `GET|POST /api/surveys/[id]/qual/quant-to-qual`;
+`lib/codedAnswers.ts` (`loadInterviewThemes`, merged into the coded variables every dataset already loads);
+`components/studio/qual/FromSurveyTab.tsx`.
+
+Not done:
+
+- It is a screen a researcher drives, not an agent that runs the four steps by itself. Nothing is chosen, saved or
+  sent without a click, and it is not in Intelligent Mode or the study run (A11).
+- The link from an interview back to a survey response is typed by hand (the respondent code). A person who books
+  from an invitation is not linked to a session automatically.
+- The guide is a template. It does not read open-ended answers or the brief.
+- The route and the join were not run against a database. The join's matching of speakers to participants is
+  tested; reading the sessions and responses is not.
+- Interview columns are 0/1 per reviewed theme only: no codes, no counts, no quotes.
+- With few interviews these columns are for reading beside the answers, not for testing. Nothing on the screen
+  stops a table from running a test on them.
+- Segments come from live completes only, on ratings and single-choice profile questions with at most 8 options.
+
 Tests:
+- `qual/quantToQual.test.ts` (6): outcomes; segments with their numbers; who can be invited; the guide; themes to
+  cases; speaker to case links. `scripts/qual-phase3-browser.mjs`: 4 checks on From the survey.
 - `qual/board.test.ts` (5): standings; what each interview added and saturation; it moves with the coding; open
   questions; what is not evidence. `scripts/qual-phase3-browser.mjs`: 3 checks on the Board tab.
 - `qual/delivery.test.ts` (6): an even interview; slower and faster; silences; fillers; what is not measured; no

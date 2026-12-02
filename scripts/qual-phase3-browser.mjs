@@ -4,12 +4,17 @@
  *
  *   Q8   the Board tab: themes by standing as interviews are coded, open questions, what each interview added,
  *        and what changed since the last look
+ *   Q9   From the survey: groups found in the results with their numbers, a draft guide placed in the editor,
+ *        invitations handed to scheduling for those who agreed, and the respondent code on a session participant
  *   Q12  an open transcript has a Delivery signals card with its note; an imported transcript (no word timings)
  *        says nothing can be measured rather than showing numbers
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
 import { openTab, switchMode } from "./lib/nav.mjs";
+import { SurveyDefinition } from "../packages/schema/dist/index.js";
+import { buildDataset, proposeSegments, segmentMembers, draftSegmentGuide, outcomeCandidates, recontactVariable } from "../packages/analytics/dist/index.js";
+import { def as baseDef, synthRows } from "../packages/analytics/dist/analyses/fixture.js";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
 let passed = 0;
@@ -93,6 +98,76 @@ assert.match(changes, /1 interview more coded\./);
 assert.match(changes, /Money: one interview only → established\./);
 assert.deepEqual(await page.$$eval('[data-testid="qual-board-step"]', (rs) => rs.map((r) => r.children[1].textContent + " | " + r.children[3].textContent)), ["IDI pair: Anna and Ben | Price rise, App logs out", "IDI: Chidi | none"]);
 ok("the second interview is coded and the board moves with it: Money is established (2 of 2), the step table shows it added no new code");
+
+console.log("\nQ9 — from the survey's results to interviews");
+{
+  /* the route needs a database: it is answered here by the functions it calls, over the synthetic study */
+  const def = SurveyDefinition.parse({ ...structuredClone(baseDef), questions: [...structuredClone(baseDef.questions), { id: "q_recontact", code: "Q20", variableName: "RECONTACT", type: "single_select", text: "May we contact you again for a follow-up interview?", options: [{ code: 1, label: "Yes" }, { code: 2, label: "No" }] }] });
+  const ds = buildDataset(def, synthRows(400).map((r, i) => ({ ...r, answers: { ...r.answers, q_recontact: i % 3 === 0 ? 1 : 2 } })), { spec: { environment: "LIVE", dataset: "all" } });
+  const invites = [];
+  await page.route("**/api/surveys/sandbox/qual/quant-to-qual", (route) => {
+    const req = route.request();
+    const json = (b, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
+    if (req.method() === "GET") { const rc = recontactVariable(ds); return json({ ok: true, completes: ds.cases.length, outcomes: outcomeCandidates(ds).map((v) => ({ name: v.name, label: v.label })), recontact: rc && { name: rc.name, label: rc.label }, join: { linked: 0, themes: 0, variables: [], unlinkedSources: 0, unknownCodes: [] } }); }
+    const body = JSON.parse(req.postData() || "{}");
+    const p = proposeSegments(ds, { outcome: body.outcome });
+    if (body.action === "segments") return json({ ok: true, outcome: p.outcome, notes: p.notes, segments: p.segments.map((x) => { const m = segmentMembers(ds, x); return { ...x, invitable: m.invitable.length, consent: m.consent, members: m.sentence }; }) });
+    const seg = p.segments.find((x) => x.id === body.segmentId);
+    if (!seg) return json({ error: "That group is not one of the groups proposed for this rating. Load the groups again." }, 404);
+    if (body.action === "members") { const m = segmentMembers(ds, seg); return json({ ok: true, sentence: m.sentence, respondentIds: m.invitable.map((_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`) }); }
+    return json({ ok: true, guide: draftSegmentGuide(seg, { outcomeLabel: p.outcome.label, related: ["Quality", "Value"], minutes: 30 }) });
+  });
+  await page.route("**/api/surveys/sandbox/qual/scheduling", (route) => { const b = JSON.parse(route.request().postData() || "{}"); invites.push(b); return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, sent: b.respondentIds.length, skipped: [], failed: [] }) }); });
+  page.on("dialog", (d) => d.accept());
+
+  await page.click('[data-testid="qual-tab-fromsurvey"]');
+  await page.waitForSelector('[data-testid="qual-fromsurvey-outcome"] option', { state: "attached" });
+  assert.match(await text('[data-testid="qual-fromsurvey-consent"]'), /Permission to contact again: “May we contact you again for a follow-up interview\?” \(RECONTACT\)\./);
+  assert.match(await text('[data-testid="qual-fromsurvey-join"]'), /No interviewed person is linked to a survey response yet/);
+  await page.selectOption('[data-testid="qual-fromsurvey-outcome"]', "SAT");
+  await page.click('[data-testid="qual-fromsurvey-find"]');
+  await page.waitForSelector('[data-testid="qual-fromsurvey-segment"]');
+  const rows = await page.$$eval('[data-testid="qual-fromsurvey-segment"]', (rs) => rs.map((r) => ({ kind: r.dataset.kind, cells: [...r.children].map((c) => c.textContent) })));
+  const expected = proposeSegments(ds, { outcome: "SAT" }).segments;
+  assert.deepEqual(rows.map((r) => r.kind), expected.map((x) => x.kind));
+  const low = rows.find((r) => r.kind === "low"), lowSeg = expected.find((x) => x.kind === "low"), lowInvitable = segmentMembers(ds, lowSeg).invitable.length;
+  assert.equal(low.cells[1], `${lowSeg.n} (${lowSeg.share}%)`);
+  assert.equal(low.cells[2], lowSeg.why);
+  assert.equal(low.cells[3], String(lowInvitable));
+  assert.ok(lowInvitable < lowSeg.n, "only those who agreed to be contacted");
+  assert.match(rows.find((r) => r.kind === "lowest_group").cells[0], /^Gender: Male$/);
+  ok(`${rows.length} groups found in the results, each with its count, its reason and how many can be invited (${lowInvitable} of ${lowSeg.n} low scorers)`);
+
+  await page.click('[data-testid="qual-fromsurvey-segment"][data-kind="low"] [data-testid="qual-fromsurvey-draft"]');
+  await page.waitForSelector('[data-testid="qual-fromsurvey-guide"]');
+  assert.match(await text('[data-testid="qual-fromsurvey-guide"]'), /Follow-up interviews: Low on Overall satisfaction.*draft.*30 minutes · 6 sections/);
+  await page.click('[data-testid="qual-fromsurvey-use"]');
+  assert.match(await text('[data-testid="qual-fromsurvey-note"]'), /The draft guide for “Low on Overall satisfaction” is in the editor \(Guide tab\)\. It is not saved until you save the survey\./);
+  await page.click('[data-testid="qual-tab-guide"]');
+  await page.waitForFunction(() => /Follow-up interviews: Low on Overall satisfaction/.test(document.querySelector('[data-testid="qual-panel"]')?.textContent ?? "") || [...document.querySelectorAll('[data-testid="qual-panel"] input')].some((i) => /Follow-up interviews/.test(i.value)));
+  ok("the draft guide is shown before it is used, then placed in the editor as an unsaved change");
+
+  await page.click('[data-testid="qual-tab-fromsurvey"]');
+  await page.waitForSelector('[data-testid="qual-fromsurvey-outcome"] option', { state: "attached" });
+  await page.selectOption('[data-testid="qual-fromsurvey-outcome"]', "SAT");
+  await page.click('[data-testid="qual-fromsurvey-find"]');
+  await page.waitForSelector('[data-testid="qual-fromsurvey-segment"]');
+  await page.click('[data-testid="qual-fromsurvey-segment"][data-kind="low"] [data-testid="qual-fromsurvey-invite"]');
+  await page.waitForFunction(() => /invitations? sent/.test(document.querySelector('[data-testid="qual-fromsurvey-note"]')?.textContent ?? ""));
+  assert.equal(invites.length, 1);
+  assert.equal(invites[0].action, "invite");
+  assert.equal(invites[0].respondentIds.length, lowInvitable, "only the people who agreed are handed to the invitation");
+  assert.equal(invites[0].minutes, 30, "the booking length is the guide's");
+  ok(`Invite hands the scheduling route ${lowInvitable} respondent ids and nothing else`);
+
+  await page.click('[data-testid="qual-tab-sessions"]');
+  await page.fill('[data-testid="qual-session-title"]', "Follow-up 1");
+  await page.fill('[data-testid="qual-session-participants"]', "P1: Detractors #LIVE_42\nP2: Detractors");
+  await page.click('[data-testid="qual-session-save"]');
+  await page.waitForSelector('[data-testid="qual-participant"][data-case="LIVE_42"]');
+  assert.deepEqual(await page.$$eval('[data-testid="qual-participant"]', (cs) => cs.map((c) => `${c.textContent}|${c.dataset.case}`)), ["P1 · Detractors · survey LIVE_42|LIVE_42", "P2 · Detractors|"]);
+  ok("a session participant carries the respondent code that joins the interview to the survey response");
+}
 
 assert.deepEqual(errors, []);
 await browser.close();
