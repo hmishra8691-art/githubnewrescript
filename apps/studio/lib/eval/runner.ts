@@ -125,6 +125,7 @@ export async function runCase(c: EvalCase, deps: RunnerDeps): Promise<CaseResult
   const stack: unknown[] = [];
   const state = { def: deps.fixture(c.fixture, c.fixtureSpec), history: [] as { user: string; reply: unknown }[], plan: null as unknown };
   let error: string | undefined;
+  let keyRefused: "auth" | "quota" | undefined;
   for (let i = 0; i < c.turns.length; i++) {
     const t = c.turns[i];
     if (t.undoPrevious && stack.length) state.def = stack.pop();
@@ -133,6 +134,9 @@ export async function runCase(c: EvalCase, deps: RunnerDeps): Promise<CaseResult
     deps.onTurn?.(c.id, i);
     const out = await runTurn(c, t, i, state, deps);
     deps.onTurnEnd?.(c.id, i, out.latencyMs);
+    /* the provider refused the KEY itself: every later case would be refused the same way */
+    const code = (out.body as { failure?: { code?: string } } | null)?.failure?.code;
+    if (code === "auth" || code === "quota") keyRefused = code;
     const { checks, facts } = scoreTurn(t, out, { defBefore, risk: deps.risk });
     const reply = facts.replyText || (out.body ? JSON.stringify(out.body).slice(0, 400) : out.error ?? "");
     turns.push({ index: i, message: t.message.slice(0, 300), status: out.status, latencyMs: out.latencyMs, checks, failed: checks.filter((x) => !x.ok).map((x) => x.name), reply: reply.slice(0, 1200),
@@ -162,22 +166,26 @@ export async function runCase(c: EvalCase, deps: RunnerDeps): Promise<CaseResult
     id: c.id, category: c.category, title: c.title, source: c.source ?? "golden", passed, turns, budget, budgetChecks,
     costUsd, chargeUsd: Math.round(calls.reduce((n, x) => n + x.chargeUsd, 0) * 1e6) / 1e6, inputTokens,
     outputTokens: calls.reduce((n, x) => n + x.outputTokens, 0), cacheReadTokens: calls.reduce((n, x) => n + x.cacheReadTokens, 0), cacheWriteTokens: calls.reduce((n, x) => n + x.cacheWriteTokens, 0),
-    latencyMs, ...(error ? { error } : {}),
+    latencyMs, ...(error ? { error } : {}), ...(keyRefused ? { keyRefused } : {}),
   };
 }
 
 /** every case in order; a hard spending cap stops the run between cases (the cases not run are reported as skipped) */
-export async function runCases(cases: readonly EvalCase[], deps: RunnerDeps, meta: Omit<EvalMeta, "finishedAt" | "cases">, onCase?: (r: CaseResult, i: number) => void): Promise<EvalReport & { skipped: string[] }> {
+export async function runCases(cases: readonly EvalCase[], deps: RunnerDeps, meta: Omit<EvalMeta, "finishedAt" | "cases">, onCase?: (r: CaseResult, i: number) => void): Promise<EvalReport & { skipped: string[]; stoppedBecause?: string }> {
   const results: CaseResult[] = [];
   const skipped: string[] = [];
   let spent = 0;
+  let refused: "auth" | "quota" | undefined;
   for (let i = 0; i < cases.length; i++) {
     if (deps.stopAt != null && spent >= deps.stopAt) { skipped.push(cases[i].id); continue; }
     const r = await runCase(cases[i], deps);
     spent += r.costUsd;
     results.push(r);
     onCase?.(r, i);
+    /* a refused key or a spent allowance fails every case after it: stop, and say why (2026-12-02: 50 cases refused one by one) */
+    if (r.keyRefused) { refused = r.keyRefused; skipped.push(...cases.slice(i + 1).map((x) => x.id)); break; }
   }
-  const notes = [...(meta.notes ?? []), ...(skipped.length ? [`stopped at the spending cap ($${deps.stopAt}): ${skipped.length} case(s) not run — ${skipped.join(", ")}`] : [])];
-  return { meta: { ...meta, notes, finishedAt: new Date().toISOString(), cases: results.length }, summary: summarize(results), cases: results, skipped };
+  const why = refused === "auth" ? "the provider refused the API key (invalid, revoked or copied wrongly)" : refused === "quota" ? "the provider's allowance or credit is used up" : null;
+  const notes = [...(meta.notes ?? []), ...(why ? [`stopped: ${why}; ${skipped.length} case(s) not run`] : skipped.length ? [`stopped at the spending cap ($${deps.stopAt}): ${skipped.length} case(s) not run — ${skipped.join(", ")}`] : [])];
+  return { meta: { ...meta, notes, finishedAt: new Date().toISOString(), cases: results.length }, summary: summarize(results), cases: results, skipped, ...(why ? { stoppedBecause: why } : {}) };
 }

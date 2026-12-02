@@ -73,3 +73,20 @@ test("without meter events the route's own per-call measure is used — cache wr
   assert.equal(r.cacheReadTokens, 4000); assert.equal(r.cacheWriteTokens, 4171); assert.equal(r.inputTokens, 9000);
   assert.deepEqual(callsFromContext({ context: { calls: [{ operation: "x", cachedInputTokens: 1 }] } })[0].cacheWriteTokens, 0, "an older route without the field: 0");
 });
+
+test("a refused key stops the run after the first case that met it; the rest are reported as not run", async () => {
+  const { runCases } = await import("./runner.ts");
+  const cases = [1, 2, 3].map((n) => ({ id: `c${n}`, category: "single_edit", title: `case ${n}`, fixture: "spec", fixtureSpec: [], turns: [{ message: "Make Q1 required", expect: {} }] })) as never[];
+  let posts = 0;
+  const deps = {
+    fixture: () => ({ questions: [] }), memoryFrom: () => "", mark: () => 0, usageSince: () => [],
+    post: async () => { posts++; return null as never; },
+    read: async () => ({ status: 502, d: { ok: false, failure: { code: "auth", message: "The provider did not accept the API key." } } }),
+    risk: { highRisk: () => [], asked: () => false },
+  } as never;
+  const r = await runCases(cases, deps, { startedAt: "2026-12-02T00:00:00Z", mode: "live", provider: "p", model: "m", key: "live:m" } as never);
+  assert.equal(posts, 1, "one request, not three");
+  assert.deepEqual(r.skipped, ["c2", "c3"]);
+  assert.match(r.stoppedBecause ?? "", /refused the API key/);
+  assert.ok((r.meta.notes ?? []).some((n: string) => /stopped: the provider refused the API key .*; 2 case\(s\) not run/.test(n)));
+});

@@ -136,6 +136,7 @@ console.log(`Intelligent Mode evaluation — ${mode} (${model}), ${cases.length}
 const report = await runCases(cases, deps, { startedAt, mode, provider, model, key: `${mode === "replay" ? "live" : mode}:${model}`, ...(filter ? { filter } : {}), ...(flag("stream") ? { stream: true } : {}), notes: [...notes, ...(mode === "fake" ? ["Fake provider: the model is NOT evaluated — scripted replies stand in for it. Real-model numbers come from the first real run."] : [])] },
   (r) => console.log(`  ${r.passed ? "pass" : "FAIL"}  ${r.id.padEnd(40)} ${r.category.padEnd(18)} $${r.costUsd.toFixed(4)}  ${r.latencyMs} ms${r.passed ? "" : `  ← ${[...r.turns.flatMap((t) => t.failed.map((f) => `t${t.index + 1}:${f}`)), ...r.budgetChecks.filter((b) => !b.ok).map((b) => `budget:${b.name}`), ...(r.error ? [r.error.slice(0, 80)] : [])].join(", ")}`}`));
 globalThis.fetch = realFetch;
+if (report.stoppedBecause) { console.error(`\nSTOPPED: ${report.stoppedBecause}. ${report.skipped.length} case(s) not run; nothing more was sent. Check EVAL_AI_API_KEY and run again.`); process.exitCode = 2; }
 if (player?.misses.length) report.meta.notes.push(`Cassette misses: ${player.misses.slice(0, 10).join("; ")}`);
 
 /* ---- baseline, reports, cassette */

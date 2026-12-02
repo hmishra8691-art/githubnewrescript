@@ -34,6 +34,8 @@ export interface CaseResult {
   budgetChecks: Check[];
   costUsd: number;
   chargeUsd: number;
+  /** the provider refused the key ("auth") or the allowance is spent ("quota") — the run stops after this case */
+  keyRefused?: "auth" | "quota";
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
