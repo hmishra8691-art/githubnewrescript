@@ -385,7 +385,46 @@ Not done:
 - Stories (the player) have no ask box.
 - Questions are not logged, so the owner cannot see what viewers asked.
 
+### R7, the client portal (0329, migration 0120)
+
+A place for a client's reports, with comments and approvals, built on sharing as it already is: a report is
+published as a frozen version and shared by a link, and a link addressed to named people is the client's copy.
+
+- `/client`: every report shared with the person signed in by name (user id or email), grouped by project, with
+  each report's theme colour and logo, its version, and where it stands in review. A public link is not listed
+  (it is addressed to nobody); a members-only one is not either (members have the Studio). A report opens through
+  its own share link, so the version, viewer rules and download permission that link enforces still apply.
+- On the shared report page, a review section: comments; and, for a report shared by name, Approve and Request
+  changes (which needs a reason).
+- A review is about one published version. An approval of version 2 does not approve version 3; it is shown as
+  earlier. Each reviewer's latest decision on the version counts, and one request for changes outweighs approvals.
+- The team sees it under Analytics → Sharing → Client review: the state per report, the thread, Reply and Resolve.
+  The team cannot approve; the table refuses a team row that is not a comment.
+- A decision is written to the audit log and notifies the project's members (`analytics.report_reviewed`).
+
+Code:
+
+- `packages/analytics/src/clientPortal.ts`: `portalShelf`, `checkReview`, `reviewState`, `reviewThread`.
+- `GET /api/client-portal`; `GET|POST /api/share/<token>/reviews` (through the share link's gate; writing needs a
+  signed-in viewer; 30 an hour per person and report); `GET|POST|PATCH /api/surveys/[id]/report-reviews`.
+- Migration `0120_report_reviews.sql`: `analytics_report_reviews`. Not applied by me. Without it the pages say
+  reviews are not available yet and the reports still open.
+
+Not done:
+
+- The routes were type-checked and pass the access audits, but were not run against a database. The browser test
+  answers them with the same functions over rows held in the test.
+- The team's Client review section was type-checked only, not opened in a browser.
+- Branding is the report theme's logo and colour. There is no client-specific domain, sign-in page or email.
+- Comments are on the report as a whole. `block_id` is stored, but the page has no way to pin a comment to a chart.
+- A client is not emailed when the team replies; they see it when they open the report.
+- Link viewers who are signed in can comment; anonymous viewers cannot, and are asked to sign in.
+- No link to `/client` in the app header yet; it is reached by its address.
+
 Tests:
+- `clientPortal.test.ts` (5): what the shelf lists; a decision is about a version; latest decision per reviewer;
+  comments and replies; what a review must contain and who may decide.
+- `scripts/client-portal-browser.mjs`: 4 pass (the shelf, comment and request changes, approve, a public link).
 - `askSnapshot.test.ts` (7): tokens; the answer with table, chart, base and test; a named row and column; a question
   not covered; a filter and a drill value; a restricted viewer; block titles and an errored analysis.
 - `scripts/share-ask-browser.mjs`: 4 pass (answer, refusal with what is covered, a named filter, print).

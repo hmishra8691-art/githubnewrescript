@@ -64,6 +64,10 @@ const PUBLIC = {
     "asked by the same people the share link is for, with the same credential: its first call is `resolveShare`, "
     + "the gate the share route itself uses (token, expiry, revocation, allow-list, password), and it answers only "
     + "from the published snapshot that gate returns, restricted to what this viewer may see",
+  "share/[token]/reviews/route.ts":
+    "a client's comments and approvals on a shared report: each handler's first call is `resolveShare`, the share "
+    + "link's own gate (token, expiry, revocation, allow-list, password). Reading the thread and writing both then "
+    + "require the signed-in user that gate resolved; an approval also requires a link addressed to named people",
   "cron/media-delivery/route.ts":
     "the scheduler has no session and never will: Vercel Cron calls this with a bearer token, checked against "
     + "CRON_SECRET by `timingSafeEqual` in the handler's first statement, and the route REFUSES EVERYTHING when "

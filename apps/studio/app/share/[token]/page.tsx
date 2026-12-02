@@ -5,6 +5,7 @@ import { storyPlayerHtml, type StoryReport } from "@rescript/analytics/story";
 import { ReportView } from "@/components/analytics/ReportView";
 import { downloadBlob } from "@/components/analytics/api";
 import { ShareAsk } from "@/components/analytics/ShareAsk";
+import { ShareReviews } from "@/components/analytics/ShareReviews";
 
 /**
  * /share/<token> — THE READ-ONLY CLIENT VIEW (§19, §20, §21). Loads the
@@ -121,6 +122,7 @@ export default function SharePage({ params }: { params: { token: string } }) {
           {rep.widgets && <button className="btn small" onClick={() => window.print()} data-testid="ax-share-print"
             title="Opens your browser's print dialog — choose “Save as PDF” there.">Print / PDF</button>}
         </>} />
+      <ShareReviews token={params.token} password={password || undefined} />
       <div className="ax-share-foot muted">Read-only view of a published report snapshot · Powered by Rescript Analytics</div>
     </div>
   );

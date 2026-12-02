@@ -205,6 +205,10 @@
       "class": "customer",
       "why": "holds a survey's, session's or interview project's data"
     },
+    "analytics_report_reviews": {
+      "class": "customer",
+      "why": "client comments and approvals on a published report version (0120): holds a survey's data"
+    },
     "design_reviews": {
       "class": "customer",
       "why": "specialist reviews of a survey's questionnaire (0118): holds a survey's data"

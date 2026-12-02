@@ -179,6 +179,7 @@ export const AUDIT_EVENTS = [
   "analytics.report_modified",
   "analytics.report_published",
   "analytics.report_shared",
+  "analytics.report_reviewed",
   "analytics.share_revoked",
   "analytics.share_viewer_rules",
   "analytics.theme_imported",
@@ -393,6 +394,7 @@ export function describeEvent(r: AuditRow): string {
     case "analytics.report_created": return `${who} created report “${str(d.name)}”`;
     case "analytics.report_modified": return `${who} modified report “${str(d.name)}”`;
     case "analytics.report_published": return `${who} published report “${str(d.name)}” v${str(d.version) || "?"}${d.mode ? ` (${str(d.mode)})` : ""}`;
+    case "analytics.report_reviewed": return `${str(d.reviewer) || who} ${d.kind === "approve" ? "approved" : d.kind === "request_changes" ? "asked for changes to" : "commented on"} report “${str(d.name)}”${d.version !== undefined ? ` (version ${str(d.version)})` : ""}`;
     case "analytics.report_shared": return `${who} shared report “${str(d.name)}” (${str(d.access) || "link"}${d.permission ? `, ${str(d.permission)}` : ""})`;
     case "analytics.share_revoked": return `${who} revoked a share link for “${str(d.name)}”`;
     case "analytics.schedule_saved": return `${who} saved the report schedule “${str(d.name)}” (${str(d.kind)}, ${str(d.cadence)}, ${str(d.recipients)} recipient${d.recipients === 1 ? "" : "s"})`;
@@ -473,6 +475,8 @@ export const NOTIFIABLE: AuditEvent[] = [
   "lock.requested",
   "lock.force_released",
   "comment.created",
+  /* a client approving a report, or sending it back, is news for the team */
+  "analytics.report_reviewed",
   "deployment.completed",
   /* the team should hear about this one without going looking for it */
   "deployment.refused",

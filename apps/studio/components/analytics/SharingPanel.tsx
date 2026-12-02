@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { AxApi, type Row } from "./api";
+import { ClientReviews } from "./ClientReviews";
 
 /** MANAGE SHARED REPORTS (§21, §22): every link, who it reaches, its state, its history; revoke / reshare / change access. */
 export function SharingPanel({ api, shares, reports, onChange }: { api: AxApi; shares: Row[]; reports: Row[]; onChange: () => void }) {
@@ -41,6 +42,7 @@ export function SharingPanel({ api, shares, reports, onChange }: { api: AxApi; s
         </tbody>
       </table>
       {history && <div className="card" style={{ marginTop: 10 }}><div className="row"><div className="card-title">Access history</div><span className="grow" /><button className="btn small" onClick={() => setHistory(null)}>Close</button></div>{history.events.length ? <table className="ax-table dense"><thead><tr><th>When</th><th>Event</th><th>Viewer</th></tr></thead><tbody>{history.events.map((e) => <tr key={e.id}><td>{new Date(e.created_at).toLocaleString()}</td><td>{e.event}</td><td>{e.viewer_email ?? (e.viewer_user_id ? "signed-in user" : "anonymous")}</td></tr>)}</tbody></table> : <div className="muted">No access recorded yet.</div>}</div>}
+      <ClientReviews surveyId={api.surveyId} canEdit />
       {rules && <ViewerRules api={api} share={rules} published={Number(reports.find((r) => r.id === rules.report_id)?.published_version ?? 0) || undefined} onClose={() => setRules(null)} onSaved={() => { setRules(null); onChange(); }} />}
       {editing && <EditShare api={api} share={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChange(); }} />}
     </div>
