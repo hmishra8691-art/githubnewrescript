@@ -29,3 +29,7 @@ export * from "./ipRanges.js";
 
 export { sessionDoubt, chooseChallenge, gradeChallenge, challengeRecord, readChallenges, shapesSvg, DEFAULT_CHALLENGE_CONFIG } from "./adaptiveChallenge.js";
 export type { ChallengeKind, ChallengeConfig, ChallengeSpec, ChallengeRecord, SessionDoubt, DoubtReason, ChooseInput } from "./adaptiveChallenge.js";
+export { coordinatedGroups, supplierScorecards, reconciliationFile, DEFAULT_GROUP_CONFIG, VENDOR_REASONS } from "./sourceQuality.js";
+export type { SourceRow, CoordinatedGroup, GroupConfig, EdgeKind, SourceScorecard, Rate, Reconciliation, ReconciliationLine } from "./sourceQuality.js";
+export { proposeWeights, ruleDrift } from "./learnedWeights.js";
+export type { LearnRow, WeightProposal, RuleDrift } from "./learnedWeights.js";

@@ -254,7 +254,78 @@ survey switches it on (Quality settings → Adaptive challenges, or `quality.cha
 - The decision is made in the browser. A client that strips the collector shows no challenge; its empty telemetry is
   what the other rules then see.
 
+### F9, F10, F12 and F8: groups, supplier scorecards, reconciliation files, learning (0326)
+
+All four read the same rows: each live response with its stored assessment, the reviewer's decision, and the source
+(panel) it arrived through. `packages/quality/src/sourceQuality.ts` holds F9, F10 and F12.
+`packages/quality/src/learnedWeights.ts` holds F8. Nothing is recomputed and nothing is applied.
+
+**What existed before.** Pairs of responses were already linked by similar answers plus a shared signal, and the
+hourly pass already found rings of identities across the organisation. What was new for F9 is one graph per survey.
+
+**F9, coordinated groups.** The graph has typed edges: the same device, the same network, the same path through
+the survey in the same time, or near-identical answers.
+
+- A shared signal is weighted by how rare it is, and dropped when it is infrastructure (shared by more than 20% of
+  the survey, or by more than 50 responses).
+- Two responses are linked by a device or by answers, or by any two kinds together.
+- A shared network alone (an office) or the same timing alone (a short linear survey) links nobody.
+- Each group reports its members, the pairs per kind of link, devices, the largest burst of completes inside an hour,
+  its sources, what reviewers have decided, a score, and a sentence saying why.
+
+**F10, supplier scorecards.** Per source:
+
+- flagged share (the machine's reading) and removed share (people's decisions), each with a 95% interval;
+- the count awaiting review, the share in coordinated groups, failed challenges among those shown one, and the rules
+  that fired most.
+
+A source is called worse (or better) than the others together only when its interval lies wholly above (below)
+theirs and it has at least 30 assessed completes. Below that it is "too few to judge".
+
+**F12, reconciliation file.** Per source, a CSV of the completes a reviewer rejected, each with reasons in words a
+supplier can act on ("Completed too fast (speeding)", "Failed an attention check").
+
+- The reasons never quote a rule's thresholds.
+- Completes held for review are listed apart as "not rejected".
+- A classification alone rejects nobody.
+- Informational rules are not reasons.
+- Rows without a participant id are counted, not listed.
+- Values a spreadsheet would run as formulas are neutralised.
+
+**F8, learning thresholds.**
+
+- `proposeWeights`: for each rule with 30 or more KEEP/REMOVE decisions, the share reviewers removed, with an
+  interval.
+  - Confidently overruled (at most 25% removed): a lower weight is proposed.
+  - Almost always overruled (at most 10%): informational is proposed.
+  - Confidently predictive (at least 75% removed): a higher weight is proposed.
+  - Each proposal is one bounded step, returned as the settings change a person would make.
+- `ruleDrift`: rules whose firing rate moved between the last 7 days and the 7 before. It is reported only with 50
+  assessed completes in each window and intervals that do not overlap.
+
+Routes:
+- `/api/surveys/[id]/quality/sources`: groups and scorecards. With `?file=<source>` it returns the reconciliation
+  CSV, which needs responses.export and is logged.
+- `/api/surveys/[id]/quality/learning`: weight proposals and drift.
+
+**Measured.** On the red-team corpus, the coordinated attacks are grouped (90 of the 270 fraudulent responses, in 7
+groups, including five device farms of 6 responses on one device that share no answers). None of the 240 synthetic
+genuine respondents is in a group. The source carrying the attacks is scored worse than the others.
+
+**Not done, and limits:**
+- **No real data behind F8, F10 or F12.** The live database has 0 reviewer decisions and 0 panel entries (checked
+  2 December). The arithmetic is tested on the simulated corpus and constructed rows only.
+- No screen: all four are reachable through the routes only.
+- Weight proposals are not applied anywhere, by design. There is no one-click accept yet either.
+- The scorecard does not feed sample allocation. Allocation still reads the organisation-wide vendor metrics of the
+  hourly pass; joining a survey's panel key to a vendor integration is the missing link.
+- Reviewers mostly see what the rules flagged, so a rule's removal share partly reflects its own opinion. The
+  proposal note says so.
+
 Tests:
+- `sourceQuality.test.ts` (5): the corpus groups and its genuine respondents; what does and does not link; the
+  scorecard's standing rules; the reconciliation file's counts, reasons and CSV; weight proposals and drift.
+- Quality: 159 pass.
 - `adaptiveChallenge.test.ts` (5): doubt on the recordings; the synthetic genuine respondents; when one is chosen; the
   three kinds; the flag and the sanitising.
 - Runtime `telemetrySanitize.test.ts`: one more, for challenges.
