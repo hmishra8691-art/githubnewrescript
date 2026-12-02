@@ -643,7 +643,54 @@ Not done:
   stops a table from running a test on them.
 - Segments come from live completes only, on ratings and single-choice profile questions with at most 8 options.
 
+### Q11, live translation (0336)
+
+Captions for observers in their own language, and themes set beside each language.
+
+Captions:
+
+- An observer chooses "Captions in" and each turn of the transcript shows a translation under it. The original is
+  always shown; a caption is a reading aid, and coding and quotes still use the participant's own words.
+- Where: the transcript of an AI interview that observers watch live; the rolling transcript of a live moderated
+  session, which Studio observers can now read as well as the moderator (a new read-only `transcript` action on
+  the room route; it starts no transcription); and any stored transcript, to read it in your language.
+- What is sent: only turns not yet translated, in batches of 20, with e-mails, phone numbers and the project's
+  names list removed first. Captions made are kept for the page's life, so a tab switch does not translate or bill
+  them twice.
+- What is shown: a caption is checked before it appears. An empty one, one far longer than what was said, or one
+  whose numbers differ from the original is not shown; the row says why.
+- Translation is the Studio's existing route: cache first, the project's own provider, metered to the project.
+
+Across languages:
+
+- A transcript's language can be set ("Spoken in"); transcribed recordings already carry one.
+- Themes → Across languages: each theme beside the sources in each language, shown when the coded sources are in
+  two or more languages, with a note that a difference between columns can come from the people, the moderators
+  or the guide's wording and not only the market.
+
+Code: `packages/analytics/src/qual/liveTranslation.ts` (`captionQueue`, `checkCaption`, `captionLines`,
+`themesByLanguage`, `glossQueue`, `glossOf`); `components/studio/qual/Captions.tsx` (`useCaptions`,
+`CaptionPicker`, `CaptionUnder`).
+
+Not done:
+
+- Captions are text under the transcript. They are not subtitles on the video and not translated audio.
+- They are as live as the transcript: an AI interview's turns arrive within seconds; a moderated session's arrive
+  as the moderator's console transcribes each recorded chunk.
+- Observers who join through the participant app's link have no transcript and so no captions. Only observers
+  signed in to the Studio do.
+- Tested with the stand-in translation provider. No real provider was called, so translation quality and speed
+  are not measured.
+- The two live placements were type-checked. The browser check runs the same hook and route on a stored
+  transcript, because a live session here needs the Studio and the runtime running together.
+- Quote glosses (`glossQueue`, `glossOf`) are built and tested but not yet shown on the Board, Themes or the report.
+- Nothing aligns codes across languages: a theme spans languages because one codebook is used for all of them.
+- Twenty languages in the picker.
+
 Tests:
+- `qual/liveTranslation.test.ts` (4): what is sent; what counts as a translation; lines and their states; themes by
+  language and glosses. `scripts/qual-phase3-browser.mjs`: 2 checks (captions through the real translate route
+  with the stand-in provider; the by-language table).
 - `qual/quantToQual.test.ts` (6): outcomes; segments with their numbers; who can be invited; the guide; themes to
   cases; speaker to case links. `scripts/qual-phase3-browser.mjs`: 4 checks on From the survey.
 - `qual/board.test.ts` (5): standings; what each interview added and saturation; it moves with the coding; open

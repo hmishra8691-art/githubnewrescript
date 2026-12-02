@@ -18,7 +18,7 @@ export const runtime = "nodejs";
  *   POST multipart  file (.txt, .vtt, .srt, .docx — up to 10 MB), title?, sessionId?, format?
  *   POST json       { text, title?, fileName?, format?, sessionId? }        a pasted transcript
  *   POST json       { source: "open_ends", questionIds, title?, environment? }  open-ended answers, snapshotted
- *   PATCH json      { id, title?, sessionId?, speakers? }                    the speaker map: role, group
+ *   PATCH json      { id, title?, sessionId?, speakers?, language? }         the speaker map: role, group; the language
  *   DELETE ?transcript=…    the source, and every excerpt coded from it
  *
  * Speaker ids and timestamps are kept exactly as the file has them; the
@@ -105,6 +105,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (typeof body!.title === "string" && body!.title.trim()) patch.title = body!.title.trim().slice(0, 200);
     if (body!.sessionId !== undefined) { const sid = body!.sessionId ? String(body!.sessionId) : null; if (sid && !(UUID.test(sid) && await sessionRow(db, params.id, sid))) return json({ error: "no such session" }, 404); patch.session_id = sid; }
     if (body!.speakers !== undefined) { const e = parseSpeakerEdit(body!.speakers, speakerMap(row)); if (!e.ok) return json({ error: e.error }, 400); patch.speakers = e.value; }
+    /* Q11: the language the transcript is in (an imported file does not say), for captions and the by-language table */
+    if (body!.language !== undefined) { const l = body!.language === null ? null : String(body!.language).trim().toLowerCase(); if (l !== null && !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/.test(l)) return json({ error: "language is a code such as en, es or pt-br" }, 400); patch.language = l; }
     if (!Object.keys(patch).length) return json({ error: "nothing to change" }, 400);
     checkRow(await db.from("qual_transcripts").update(patch).eq("survey_id", params.id).eq("id", id).select("id"), "transcript");
     await recordEvents(db, gate, [{ actor: gate.user.userId, action: "transcript.updated", detail: `Updated “${row.title}” (${Object.keys(patch).map((k) => (k === "session_id" ? "session" : k)).join(", ")})`, ids: [id] }]);

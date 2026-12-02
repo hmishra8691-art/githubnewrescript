@@ -22,6 +22,8 @@ import { AlertsPanelsTab } from "./AlertsPanelsTab";
 /* Q6 2026-11-22: interview booking — times, invitations, bookings, attendance and incentives */
 import { BookingTab } from "./BookingTab";
 import { AutoCodePanel, CorrectableText, SynApiContext } from "./TranscriptTools";
+import { themesByLanguage } from "@rescript/analytics";
+import { CaptionPicker, CaptionUnder, useCaptions } from "./Captions";
 import { DeliveryCard } from "./DeliveryCard";
 import { BoardTab } from "./BoardTab";
 import { FromSurveyTab } from "./FromSurveyTab";
@@ -330,6 +332,11 @@ function TranscriptsTab({ ws, api, run, setWs, setNote }: { ws: WorkspaceView; a
 function TranscriptDetail({ t, ws, api, run, setWs }: { t: WorkspaceView["transcripts"][number]; ws: WorkspaceView; api: QualApi; run: Run; setWs: (w: WorkspaceView) => void }) {
   const dbId = useStudio().surveyDbId;
   const surveyId = dbId === "sandbox" ? null : dbId;
+  /* Q11: read a transcript in your own language; the original stays on every row */
+  const [spoken, setSpoken] = React.useState(t.language ?? "en");
+  const [readIn, setReadIn] = React.useState("");
+  const shownSegments = React.useMemo(() => t.segments.slice(0, 400).map((g) => ({ id: g.id, speaker: g.speaker ?? "", text: g.text })), [t.segments]);
+  const captions = useCaptions(dbId, shownSegments, spoken, readIn, ws.settings?.redactNames ?? []);
   const [map, setMap] = React.useState(t.speakers);
   React.useEffect(() => setMap(t.speakers), [t.speakers]);
   const groups = [...new Set(ws.sessions.flatMap((x) => x.participants.map((p) => p.segment).filter((g): g is string => !!g)))];
@@ -349,8 +356,9 @@ function TranscriptDetail({ t, ws, api, run, setWs }: { t: WorkspaceView["transc
         </div>
       )}
       <DeliveryCard t={t} ws={ws} surveyId={surveyId} />
+      <CaptionPicker source={spoken} setSource={(l) => { setSpoken(l); if (ws.can.manage) run("Saving the language", () => api.updateTranscript(t.id, { language: l }), setWs); }} target={readIn} setTarget={setReadIn} busy={captions.busy} error={captions.error} />
       <div className="table-wrap"><table className="grid ql-segments"><thead><tr><th>#</th><th>Speaker</th><th>Time</th><th>Text</th></tr></thead><tbody>
-        {t.segments.slice(0, 400).map((g) => <tr key={g.id} data-testid="qual-segment" data-role={g.role ?? ""}><td>{g.id}</td><td>{g.speaker ?? ""}{g.role === "moderator" ? " (mod)" : ""}{g.group ? <div className="ql-muted">{g.group}</div> : null}</td><td>{formatTimestamp(g.start)}</td><td><CorrectableText ws={ws} run={run} transcriptId={t.id} segmentId={g.id} text={g.text} setWs={setWs} /></td></tr>)}
+        {t.segments.slice(0, 400).map((g) => <tr key={g.id} data-testid="qual-segment" data-role={g.role ?? ""}><td>{g.id}</td><td>{g.speaker ?? ""}{g.role === "moderator" ? " (mod)" : ""}{g.group ? <div className="ql-muted">{g.group}</div> : null}</td><td>{formatTimestamp(g.start)}</td><td><CorrectableText ws={ws} run={run} transcriptId={t.id} segmentId={g.id} text={g.text} setWs={setWs} /><CaptionUnder line={captions.lines?.find((l) => l.id === g.id)} /></td></tr>)}
       </tbody></table></div>
       {t.segments.length > 400 && <p className="ql-muted">Showing the first 400 of {t.segments.length} segments.</p>}
     </div>
@@ -579,6 +587,8 @@ function ThemesTab({ ws }: { ws: WorkspaceView }) {
   const segs = React.useMemo(() => allSegments(ws), [ws]);
   const table = React.useMemo(() => themeFrequency(ws.state, segs, { level: "theme" }), [ws, segs]);
   const sums = React.useMemo(() => themeSummaries(ws.state, segs), [ws, segs]);
+  /* Q11: the themes beside each language's sources, when the coded sources are in more than one */
+  const byLanguage = React.useMemo(() => { const lang = new Map(ws.transcripts.map((t) => [t.id, t.language])); return themesByLanguage(ws.state, segs, (id) => lang.get(id)); }, [ws, segs]);
   const title = (id: string) => ws.transcripts.find((t) => t.id === id)?.title ?? "source";
   return (
     <div data-testid="qual-themes">
@@ -589,6 +599,15 @@ function ThemesTab({ ws }: { ws: WorkspaceView }) {
         </tbody></table></div>
       )}
       {table.groups.length < 2 && table.rows.length > 0 && <p className="ql-muted">Assign speakers to participant segments (Transcripts → Open → speakers) to compare groups.</p>}
+      {byLanguage && (
+        <div className="card ql-section" data-testid="qual-themes-language">
+          <div className="eyebrow">Across languages</div>
+          <p className="ql-muted">{byLanguage.note}</p>
+          <div className="table-wrap"><table className="grid"><thead><tr><th>Theme</th>{byLanguage.languages.map((l) => <th key={l}>{l} ({byLanguage.table.groupTotals[l]?.sources ?? 0} sources)</th>)}</tr></thead><tbody>
+            {byLanguage.table.rows.map((r) => <tr key={r.id} data-testid="qual-language-row" data-name={r.name}><td>{r.name}</td>{byLanguage.languages.map((l) => <td key={l}>{r.byGroup[l] ? `${r.byGroup[l].sources} src · ${r.byGroup[l].segments} seg` : "0"}</td>)}</tr>)}
+          </tbody></table></div>
+        </div>
+      )}
       {sums.map((t) => {
         const sent = themeSentiment(ws.state, t.themeId);
         return (

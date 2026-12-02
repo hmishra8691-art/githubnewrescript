@@ -1,4 +1,6 @@
 "use client";
+import { CaptionPicker, CaptionUnder, useCaptions } from "./Captions";
+import { useStudio } from "../store";
 import React from "react";
 import { LiveSession, type SessionSnapshot, type LiveView, type MemberSummary, type RemoteTile } from "@rescript/analytics/live";
 import type { LiveApi, JoinResult, LiveDetail } from "./liveApi";
@@ -124,13 +126,19 @@ function Room({ api, session, join, detail, role, onLeave, onFinalized }: { api:
   const [work, setWork] = React.useState<{ stt: { ready: boolean; reason?: string }; recording: { chunks: number; transcribed: number; stored: number; uploading: number; failed: number }; transcript: { id: string; speaker: string; start: number; text: string }[]; warnings: string[] } | null>(null);
   const callRoom = React.useMemo(() => api.roomCall(join.token), [api, join.token]);
   React.useEffect(() => {
-    if (!mod) return;
     let alive = true;
-    const tick = async () => { try { const r = await callRoom({ action: "work" }); if (alive) setWork(r as never); } catch { /* next tick */ } };
+    /* the moderator's tick transcribes and reads; an observer's only reads what has been transcribed (Q11) */
+    const tick = async () => { try { const r = await callRoom({ action: mod ? "work" : "transcript" }); if (alive) setWork(mod ? (r as never) : ((w) => ({ stt: w?.stt ?? { ready: true }, recording: w?.recording ?? { chunks: 0, transcribed: 0, stored: 0, uploading: 0, failed: 0 }, transcript: (r as { transcript: never }).transcript }) as never)); } catch { /* next tick */ } };
     void tick();
     const t = setInterval(() => void tick(), 8000);
     return () => { alive = false; clearInterval(t); };
   }, [mod, callRoom]);
+  /* Q11: captions under the rolling transcript, in the language this person reads */
+  const studioId = useStudio().surveyDbId;
+  const [spoken, setSpoken] = React.useState("en");
+  const [captionLang, setCaptionLang] = React.useState("");
+  const liveTurns = React.useMemo(() => (work?.transcript ?? []).slice(-12).map((x) => ({ id: x.id, speaker: x.speaker, text: x.text })), [work]);
+  const captions = useCaptions(studioId, liveTurns, spoken, captionLang);
   const [assist, setAssist] = React.useState<Record<string, unknown> | null>(null);
   const [assistBusy, setAssistBusy] = React.useState(false);
   const [autoAssist, setAutoAssist] = React.useState(false);
@@ -195,11 +203,12 @@ function Room({ api, session, join, detail, role, onLeave, onFinalized }: { api:
               <button type="button" className="btn" data-testid="live-share" onClick={async () => { if (session.screenStream) await session.shareScreen(null); else { try { await session.shareScreen(await navigator.mediaDevices.getDisplayMedia({ video: true })); } catch { /* cancelled */ } } }}>{snap.screen ? "Stop sharing" : "Share screen"}</button>
             </div>
           )}
-          {mod && work && (
+          {work && (
             <div className="lv-transcript" data-testid="live-transcript">
               <div className="eyebrow">Rolling transcript {work.stt.ready ? "" : `— ${work.stt.reason ?? "speech-to-text is not configured"}`}</div>
-              {work.transcript.slice(-12).map((s) => <p key={s.id} data-testid="live-transcript-turn" data-speaker={s.speaker}><b>{s.speaker}</b> <span className="ql-muted">{mmss(s.start)}</span> {s.text}</p>)}
-              {!work.transcript.length && <p className="ql-muted">Turns appear here as recorded chunks are transcribed ({work.recording.chunks} chunk{work.recording.chunks === 1 ? "" : "s"} so far, {work.recording.transcribed} transcribed).</p>}
+              {work.transcript.length > 0 && <CaptionPicker source={spoken} setSource={setSpoken} target={captionLang} setTarget={setCaptionLang} busy={captions.busy} error={captions.error} />}
+              {work.transcript.slice(-12).map((s) => <div key={s.id} data-testid="live-transcript-turn" data-speaker={s.speaker}><p><b>{s.speaker}</b> <span className="ql-muted">{mmss(s.start)}</span> {s.text}</p><CaptionUnder line={captions.lines?.find((l) => l.id === s.id)} /></div>)}
+              {!work.transcript.length && <p className="ql-muted">{mod ? `Turns appear here as recorded chunks are transcribed (${work.recording.chunks} chunk${work.recording.chunks === 1 ? "" : "s"} so far, ${work.recording.transcribed} transcribed).` : "Turns appear here as the moderator's console transcribes the recording."}</p>}
             </div>
           )}
         </div>

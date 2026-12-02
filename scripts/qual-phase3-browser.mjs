@@ -6,6 +6,8 @@
  *        and what changed since the last look
  *   Q9   From the survey: groups found in the results with their numbers, a draft guide placed in the editor,
  *        invitations handed to scheduling for those who agreed, and the respondent code on a session participant
+ *   Q11  captions under each turn of a transcript in the reader's language (the fake translation provider through
+ *        the real /api/ai/translate), sent once; the by-language theme table once transcripts have languages
  *   Q12  an open transcript has a Delivery signals card with its note; an imported transcript (no word timings)
  *        says nothing can be measured rather than showing numbers
  */
@@ -167,6 +169,50 @@ console.log("\nQ9 — from the survey's results to interviews");
   await page.waitForSelector('[data-testid="qual-participant"][data-case="LIVE_42"]');
   assert.deepEqual(await page.$$eval('[data-testid="qual-participant"]', (cs) => cs.map((c) => `${c.textContent}|${c.dataset.case}`)), ["P1 · Detractors · survey LIVE_42|LIVE_42", "P2 · Detractors|"]);
   ok("a session participant carries the respondent code that joins the interview to the survey response");
+}
+
+console.log("\nQ11 — captions in the reader's language, and themes across languages");
+{
+  await openQual("transcripts");
+  const card = (title) => `[data-testid="qual-transcript"][data-title="${title}"]`;
+  const A = card("IDI pair: Anna and Ben"), B = card("IDI: Chidi");
+  if (!(await page.$(`${A} [data-testid="qual-captions"]`))) await page.click(`${A} [data-testid="qual-transcript-open"]`);
+  await page.waitForSelector(`${A} [data-testid="qual-captions"]`);
+  const sent = [];
+  page.on("request", (r) => { if (r.url().endsWith("/api/ai/translate")) sent.push(JSON.parse(r.postData() || "{}")); });
+  await page.selectOption(`${A} [data-testid="qual-captions-target"]`, "es");
+  await page.waitForFunction((sel) => document.querySelectorAll(`${sel} [data-testid="qual-caption"][data-state="translated"]`).length === 6, A);
+  const rows = await page.$$eval(`${A} [data-testid="qual-segment"]`, (rs) => rs.map((r) => ({ original: (() => { const el = r.querySelector('[data-testid="qual-segment-text"]').cloneNode(true); el.querySelectorAll("button, .badge").forEach((b) => b.remove()); return el.textContent; })(), caption: r.querySelector('[data-testid="qual-caption"]')?.textContent ?? null })));
+  assert.equal(rows.length, 6);
+  for (const r of rows) { assert.ok(r.original.length > 5, "the original stays on the row"); assert.equal(r.caption, `[es] ${r.original.trim()}`); }
+  assert.match(await text(`${A} [data-testid="qual-captions-note"]`), /The record is what the participant said, in their own words/);
+  assert.equal(sent.length, 1, "one batch for the six turns");
+  assert.equal(sent[0].targetLanguage, "es");
+  assert.equal(sent[0].items.length, 6);
+  /* switching off and on again does not translate (or bill) the same turns twice */
+  await page.selectOption(`${A} [data-testid="qual-captions-target"]`, "");
+  await page.selectOption(`${A} [data-testid="qual-captions-target"]`, "es");
+  await page.waitForFunction((sel) => document.querySelectorAll(`${sel} [data-testid="qual-caption"][data-state="translated"]`).length === 6, A);
+  assert.equal(sent.length, 1);
+  ok("every turn shows its caption under the original; six turns went in one batch, and were not sent a second time");
+
+  /* the two transcripts are given their languages; the themes are then set beside each */
+  await page.selectOption(`${A} [data-testid="qual-captions-source"]`, "de");
+  await page.selectOption(`${A} [data-testid="qual-captions-source"]`, "en");
+  await page.waitForTimeout(300);
+  if (!(await page.$(`${B} [data-testid="qual-captions"]`))) await page.click(`${B} [data-testid="qual-transcript-open"]`);
+  await page.waitForSelector(`${B} [data-testid="qual-captions"]`);
+  await page.selectOption(`${B} [data-testid="qual-captions-source"]`, "fr");
+  await page.waitForTimeout(300);
+  await page.click('[data-testid="qual-tab-themes"]');
+  await page.waitForSelector('[data-testid="qual-themes-language"]');
+  const head = await page.$$eval('[data-testid="qual-themes-language"] thead th', (ths) => ths.map((t) => t.textContent));
+  assert.deepEqual(head.slice(1).sort(), ["en (1 sources)", "fr (1 sources)"]);
+  const money = await page.$$eval('[data-testid="qual-language-row"][data-name="Money"] td', (tds) => tds.map((t) => t.textContent));
+  assert.equal(money.length, 3);
+  assert.ok(money.slice(1).every((c) => /^1 src/.test(c)), money.join(" | "));
+  assert.match(await text('[data-testid="qual-themes-language"]'), /Coding was done on each transcript in its own language/);
+  ok("with a language on each transcript, the Themes tab sets each theme beside the English and the French sources");
 }
 
 assert.deepEqual(errors, []);

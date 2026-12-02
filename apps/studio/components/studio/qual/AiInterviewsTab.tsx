@@ -1,4 +1,5 @@
 "use client";
+import { CaptionPicker, CaptionUnder, useCaptions } from "./Captions";
 import React from "react";
 import {
   applySurveyActions, coerceSurveyActions, buildModeratorPlan, estimateInterviewCostUsd, fakeModeratorReply, finishTurn, launchProblems, moderationOf, prepareTurn, startInterview, guideAdherence,
@@ -355,6 +356,12 @@ function Live({ view, api, busy, refresh, open, setOpen }: { view: AiView; api: 
 function Transcript({ id, row, api, busy, refresh, canManage }: { id: string; row: AiView["interviews"][number] | null; api: AiInterviewApi; busy: Busy; refresh: () => Promise<void>; canManage: boolean }) {
   const [d, setD] = React.useState<InterviewDetail | null>(null);
   const live = row?.status === "in_progress";
+  /* Q11: captions in the observer's language, turn by turn */
+  const studio = useStudio();
+  const [spoken, setSpoken] = React.useState("en");
+  const [captionLang, setCaptionLang] = React.useState("");
+  const liveTurns = React.useMemo(() => (d?.turns ?? []).map((t) => ({ id: String(t.seq), speaker: t.speaker, text: t.text })), [d]);
+  const captions = useCaptions(studio.surveyDbId, liveTurns, spoken, captionLang);
   React.useEffect(() => {
     let gone = false;
     const load = () => api.interview(id).then((x) => { if (!gone) setD(x); }).catch(() => {});
@@ -372,6 +379,7 @@ function Transcript({ id, row, api, busy, refresh, canManage }: { id: string; ro
           : <button type="button" className="btn small" data-testid="ai-exclude" onClick={() => { const reason = window.prompt("Why exclude this interview? (e.g. speeder, not genuine)") ?? undefined; void busy("Excluding", async () => { const r = await api.act(id, "exclude", reason); if (r.transcriptKept) window.alert(`Excluded. Its transcript stays in Coding because ${r.citations} coded excerpt(s) cite it.`); await refresh(); }); }}>Exclude</button>)}
       </div>
       {row?.flags.filter((f) => f.severity !== "info").map((f, i) => <div key={i} className={`alert ${f.severity === "alert" ? "error" : "warning"}`} data-testid="ai-flag-note">{FLAG_WORD[f.kind] ?? f.kind}: {f.note}</div>)}
+      {d && d.turns.length > 0 && <CaptionPicker source={spoken} setSource={setSpoken} target={captionLang} setTarget={setCaptionLang} busy={captions.busy} error={captions.error} />}
       {!d ? <div className="sk" style={{ height: 80 }} /> : (
         <div className="table-wrap"><table className="grid ql-segments"><tbody>
           {d.turns.map((t, ti) => {
@@ -386,6 +394,7 @@ function Transcript({ id, row, api, busy, refresh, canManage }: { id: string; ro
               <td>{cutHere !== null ? <>{t.text.slice(0, cutHere)}<s className="ql-muted" title="not heard: the participant spoke over it">{t.text.slice(cutHere)}</s> <span className="badge warning" data-testid="ai-interrupted">interrupted</span></> : t.text}
                 {t.originalText && <div className="ql-muted">speech-to-text heard: “{t.originalText}”</div>}
                 {t.translation && <div className="ql-muted">translation: {t.translation}</div>}
+                <CaptionUnder line={captions.lines?.find((l) => l.id === String(t.seq))} />
                 {pv && <div className="ql-muted" data-testid="ai-voice-turn">{pv.interrupted ? "spoke over the moderator" : ""}{pv.interrupted && pv.previousReplyLatencyMs !== undefined ? " · " : ""}{pv.previousReplyLatencyMs !== undefined ? `the reply before this answer started ${(pv.previousReplyLatencyMs / 1000).toFixed(1)} s after they stopped speaking` : ""}</div>}
                 {t.decision && t.decision.intent !== undefined && <div className="ql-muted" data-testid="ai-decision">{String(t.decision.intent ?? "")} · {String(t.decision.source ?? "")} · {String(t.decision.reason ?? "")}{Array.isArray(t.decision.problems) && t.decision.problems.length ? ` · replaced: ${(t.decision.problems as string[]).join("; ")}` : ""}{t.decision.interrupted ? " · after an interruption" : ""}</div>}
               </td>

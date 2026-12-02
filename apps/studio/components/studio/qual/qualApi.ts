@@ -33,7 +33,7 @@ export interface QualApi {
   deleteSession(id: string): Promise<WorkspaceView>;
   importText(input: { text: string; title?: string; fileName?: string; sessionId?: string | null }): Promise<{ ws: WorkspaceView; warnings: string[] }>;
   importFile(file: File, input: { title?: string; sessionId?: string | null }): Promise<{ ws: WorkspaceView; warnings: string[] }>;
-  updateTranscript(id: string, patch: { title?: string; sessionId?: string | null; speakers?: Record<string, { role?: string; group?: string }> }): Promise<WorkspaceView>;
+  updateTranscript(id: string, patch: { title?: string; sessionId?: string | null; speakers?: Record<string, { role?: string; group?: string }>; language?: string | null }): Promise<WorkspaceView>;
   deleteTranscript(id: string): Promise<WorkspaceView>;
   openEnds(questionIds: string[], title?: string): Promise<{ ws: WorkspaceView; warnings: string[] }>;
   aiCode(req: { mode: "inductive" | "deductive"; framework?: string; sourceIds?: string[] }): Promise<{ ws: WorkspaceView; report: CodingReport }>;
@@ -209,6 +209,7 @@ export function sandboxQualApi(getDef: () => SurveyDefinition): QualApi {
       const t = rows.transcripts.find((x) => x.id === tid); if (!t) throw new QualApiError("no such transcript", 404);
       if (patch.title) t.title = patch.title;
       if (patch.sessionId !== undefined) t.session_id = patch.sessionId;
+      if (patch.language !== undefined) t.language = patch.language;
       if (patch.speakers) { const e = parseSpeakerEdit(patch.speakers, speakerMap(t)); if (!e.ok) throw new QualApiError(e.error, 400); t.speakers = e.value; }
       event("transcript.updated", `Updated “${t.title}”`, [tid]);
       return view();

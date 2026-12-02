@@ -27,6 +27,7 @@ export const maxDuration = 60;
  *   signal   WebRTC offers / answers / candidates / stream names to peers this member may connect to
  *   op       moderation (admit, mute, remove, spotlight, stimulus, section timer, start / end) — the moderator only;
  *            anyone: their own microphone / camera / screen state, leave
+ *   transcript  what has been transcribed so far, for an observer to read (and caption in their language, Q11)
  *   chat     the back room: moderator ↔ observers;   note   an observer's timestamped note
  *   work     the moderator's console transcribes a few recorded chunks (metered) and gets the rolling transcript
  *   assist   the moderator's AI side panel: guide progress by code, then ONE metered call for probes / missed
@@ -72,6 +73,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!me) return json({ error: "This console is no longer in the session — open it again.", code: "not_joined" }, 401);
     if (me.member.role === "participant") return json({ error: "not here" }, 403);
     if (action === "ice") return json({ ok: true, connection: await connectionFor(me.row, me.member) });
+    /* Q11: the rolling transcript for a member observer, read only. It starts no transcription (that is the moderator's "work", which is metered); it shows what has been transcribed so far */
+    if (action === "transcript") {
+      const [members, tracks] = await Promise.all([store.members(me.row.id), store.tracks(me.row.id)]);
+      return json({ ok: true, transcript: mergeLiveTranscript({ room: me.row.state, members, tracks }).segments.slice(-200) });
+    }
     if (action === "work" || action === "assist") {
       if (me.member.role !== "moderator" || !manage) return json({ error: "Only the moderator can do that.", code: "forbidden" }, 403);
       return action === "work" ? work(store, me.row, user, params.id) : assist(store, me.row, user, params.id, body);
