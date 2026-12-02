@@ -24,6 +24,7 @@ import { loadReportFonts, probe, inspectStoryPptx } from "../packages/reportvide
 import { composeReport } from "../packages/analytics/dist/story/index.js";
 import { FakeDb, uuid } from "./lib/fakeSupabase.mjs";
 import * as engine from "../apps/studio/lib/storyEngine.ts";
+import { summaryCutFitted } from "../packages/analytics/dist/story/index.js";
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,6 +97,14 @@ async function storiesApi(route) {
     const payload = async () => engine.storyPayload(db, await engine.loadStory(db, surveyId, storyId), deps);
     if (m === "PUT") { const r = await engine.saveDefinition(db, row, { definition: body.definition, baseVersion: Number(body.baseVersion), note: body.note, userId: "u1" }); return r.ok ? json(route, { saved: r, ...(await payload()) }) : failed(route, r); }
     if (m === "DELETE") { await db.from("analytics_story_reports").update({ deleted_at: now() }).eq("id", row.id); return json(route, { ok: true }); }
+    /* R12 — the route's own two steps: the fitted cut (summaryCutFitted), then the engine's insert */
+    if (sub === "summary") {
+      const cut = summaryCutFitted(row.definition, fonts.measurer, { seconds: body.seconds ?? 120, clips: body.reelId ? reelOffers : [], withoutConsent: body.withoutConsent ?? "card" });
+      const view = { target: cut.target, seconds: cut.seconds, videoSeconds: cut.videoSeconds, fitted: cut.fitted, reel: body.reelId ? "Price reactions" : null, scenes: cut.scenes, dropped: cut.dropped, clips: cut.clips.map((c) => ({ mode: c.mode, shownAs: c.shownAs, seconds: c.seconds, speaker: c.speaker, reason: c.reason })), notes: cut.notes };
+      if (body.preview === true) return json(route, { summary: view });
+      const r = await engine.insertSummary(db, row, cut, { userId: "u1", reel: view.reel });
+      return r.ok ? json(route, { id: r.id, summary: view }, 201) : failed(route, r);
+    }
     if (sub === "status") { const r = await engine.setReviewStatus(db, row, body.status, deps); return r.ok ? json(route, await payload()) : failed(route, r); }
     if (sub === "revert") { const r = await engine.revertTo(db, row, Number(body.version), "u1"); return r.ok ? json(route, await payload()) : failed(route, r); }
     if (sub === "revise") {
@@ -143,6 +152,13 @@ await page.route("**/api/auth/heartbeat**", (r) => json(r, { ok: true }));
 await page.route("**/api/notifications**", (r) => json(r, { items: [], unread: 0 }));
 await page.route("**/api/surveys", (r) => json(r, { surveys: [{ id: SURVEY, code: "SYN", title: "Synthetic Study 2026", status: "live", myRole: "owner", roleSource: "owner", updated_at: now(), version: "1.0" }] }));
 await page.route("**/api/surveys/*/stories**", storiesApi);
+/* R12 — one highlight reel to take quotes from; consent and timing as the qualitative data would report them */
+const REEL = "99999999-9999-4999-8999-999999999999";
+const reelOffers = [
+  { excerptId: "e1", quote: "It was simply too expensive for me.", speaker: "s1:Maria Lopez", consent: { recording: true }, timed: true, hasMedia: true },
+  { excerptId: "e2", quote: "I would not recommend it to a friend.", speaker: "s2:John Smith", consent: { recording: false }, timed: true, hasMedia: true },
+];
+await page.route("**/api/surveys/*/qual/highlights", (r) => json(r, { ok: true, reels: [{ id: REEL, name: "Price reactions", items: reelOffers }] }));
 await page.route("**/api/surveys/*/analytics**", analyticsApi);
 const downloads = [];
 await page.route("https://store.test/**", (r) => { downloads.push(r.request().url()); return r.fulfill({ status: 200, contentType: "application/octet-stream", body: "ok" }); });
@@ -173,6 +189,65 @@ ok(`a report proposed from the plan opens in the storyboard: ${scenes.length} sc
 for (const k of ["objective", "method", "finding", "hypotheses", "conclusions", "recommendations", "limitations"]) assert.ok(scenes.some((s) => s.kind === k), k);
 ok("objective, method, findings, hypotheses, conclusions, recommendations and limitations are all proposed — from the run, nothing invented");
 await shot("01-storyboard");
+
+console.log("\n§1b A SHORT NARRATED SUMMARY (R12) — the cut, what it leaves out, quotes by consent, saved as its own report");
+{
+  const full = story(), before = JSON.stringify(full.definition);
+  await page.click('[data-testid="st-summary-open"]');
+  await page.waitForSelector('[data-testid="st-summary-plan"]');
+  const line = await text('[data-testid="st-summary-length-line"]');
+  assert.match(line, /^\d:\d\d on screen for a 2:00 summary: \d+ scenes kept, \d+ left out\./);
+  const kept = await page.$$eval('[data-testid="st-summary-scene"]', (rs) => rs.map((r) => r.getAttribute("data-kind")));
+  assert.equal(kept[0], "title");
+  assert.ok(kept.includes("summary") && !kept.includes("method") && !kept.includes("sample"), kept.join());
+  assert.ok(kept.length < full.definition.scenes.filter((s) => s.section === "main").length);
+  await page.click('[data-testid="st-summary"] details summary');
+  assert.match(await text('[data-testid="st-summary-dropped"]'), /a summary says what was found, not how/);
+  ok(`the plan: ${line} Method and sample are left out, with the reason`);
+
+  await page.selectOption('[data-testid="st-summary-reel"]', REEL);
+  await page.waitForSelector('[data-testid="st-summary-clips"]');
+  const modes = await page.$$eval('[data-testid="st-summary-clips"] li', (ls) => ls.map((l) => [l.getAttribute("data-mode"), l.textContent]));
+  assert.deepEqual(modes.map((m) => m[0]), ["footage", "card"]);
+  assert.match(modes[1][1], /no recording consent is recorded/);
+  const planText = await text('[data-testid="st-summary"]');
+  assert.ok(!/Maria|John/.test(planText), "no participant name is shown");
+  assert.match(await text('[data-testid="st-summary-notes"]'), /footage is cut by the highlight reel, not by this video/);
+  await page.check('[data-testid="st-summary-skip"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="st-summary-clips"] li:nth-child(2)')?.getAttribute("data-mode") === "skip");
+  await page.uncheck('[data-testid="st-summary-skip"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="st-summary-clips"] li:nth-child(2)')?.getAttribute("data-mode") === "card");
+  ok("quotes: consented and timed is footage for the reel (a card here), no consent is an anonymised card, or left out on request; no names");
+
+  await page.selectOption('[data-testid="st-summary-length"]', "60");
+  await page.waitForFunction(() => /for a 1:00 summary/.test(document.querySelector('[data-testid="st-summary-length-line"]')?.textContent ?? ""));
+  const shorter = await count('[data-testid="st-summary-scene"]');
+  assert.ok(shorter < kept.length + 2, "a shorter length keeps fewer scenes");
+  await page.selectOption('[data-testid="st-summary-length"]', "120");
+  await page.waitForFunction(() => /for a 2:00 summary/.test(document.querySelector('[data-testid="st-summary-length-line"]')?.textContent ?? ""));
+  await page.click('[data-testid="st-summary-create"]');
+  await page.waitForFunction(() => /2-minute summary/.test(document.querySelector('[data-testid="st-report-title"]')?.value ?? "") || document.querySelectorAll('[data-testid="st-thumb"]').length > 0 && !document.querySelector('[data-testid="st-summary"]'));
+  assert.equal(db.tables.analytics_story_reports.length, 2);
+  const made = db.tables.analytics_story_reports[1];
+  assert.match(made.title, /\(2-minute summary\)$/);
+  assert.deepEqual(made.outputs, { pptx: false, video: true });
+  assert.equal(made.definition.design.video.targetDurationSec, 120);
+  assert.equal(made.definition.scenes.filter((s) => s.id.startsWith("quote-")).length, 2);
+  assert.ok(!/Maria|John/.test(JSON.stringify(made.definition)));
+  assert.equal(JSON.stringify(db.tables.analytics_story_reports[0].definition), before, "the full story is untouched");
+  assert.equal(db.tables.analytics_story_reports[0].version, 1);
+  assert.match(db.tables.analytics_story_versions.at(-1).note, /summary cut from .* v1: \d+ scenes kept, \d+ left out, quotes from the reel “Price reactions”/);
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="st-thumb"]').length === n, made.definition.scenes.length);
+  assert.equal(await count('[data-testid="st-validation"]'), 0);
+  ok(`created as its own report (“${made.title}”), opened in the storyboard with ${made.definition.scenes.length} scenes and no validation issue; the full story is unchanged`);
+  if (process.env.ST_ONLY === "summary") { console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
+  /* back to the full story for the rest of the suite */
+  await page.goto(`${STUDIO}/analytics?survey=${SURVEY}&tab=reports`, { waitUntil: "networkidle" });
+  await page.waitForSelector('[data-testid="st-card"]');
+  await page.click(`[data-testid="st-card"]:has-text("${full.title}") >> nth=0`);
+  await page.waitForSelector('[data-testid="st-thumb"] svg', { timeout: 60000 });
+  db.tables.analytics_story_reports.splice(1, 1);
+}
 
 console.log("\n§2 PREVIEW — the video, played; the slide, at its final state");
 const t0 = await text('[data-testid="st-time"]');

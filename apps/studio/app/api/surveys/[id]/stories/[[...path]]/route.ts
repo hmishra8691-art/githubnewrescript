@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createSummary, planSummary, summaryView } from "@/lib/storySummary";
 import type { AuditEvent, Capability } from "@rescript/access";
 import { checkStoryForPublish, storyPlayerHtml, type DesignConfig, type DesignPatch, type StoryOp, type BrandInput } from "@rescript/analytics/story";
 import { audit, isFailure, requireProject, type ProjectContext } from "@/lib/guard";
@@ -35,6 +36,7 @@ export const maxDuration = 300;
  *   POST   stories/<id>/design                   { text } preview — or { apply: true, patch | design, baseVersion }
  *   POST   stories/<id>/brand                    brand files (multipart) → colours, fonts, logo, six themes; nothing leaves this server
  *   POST   stories/<id>/regenerate               { sceneId? } from a fresh run; the person's edits survive
+ *   POST   stories/<id>/summary                  { seconds?, reelId?, withoutConsent?, preview? } a narrated cut that fits a length; saved as a new story report unless preview
  *   POST   stories/<id>/publish                  { note? } freeze this version as the interactive page a share link opens (analytics.publish); answers the report to share, or the scenes that stop it
  *   POST   stories/<id>/renders                  { kind: video | pptx } start an export of the current version (one at a time)
  *   GET    stories/<id>/renders/<rid>            its status
@@ -139,6 +141,16 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
   const baseVersion = typeof body.baseVersion === "number" ? body.baseVersion : row.version;
   const brand = (body.brand && typeof body.brand === "object" ? body.brand : null) as BrandInput | null;
 
+  /* R12 — the two-minute summary: { preview: true } shows the cut; without it the cut is saved as a new story report */
+  if (sub === "summary") {
+    const denied = await needs("analytics.edit"); if (denied) return denied;
+    const input = { seconds: typeof body.seconds === "number" ? body.seconds : 120, reelId: isId(body.reelId as string) ? (body.reelId as string) : null, withoutConsent: body.withoutConsent === "skip" ? "skip" as const : "card" as const };
+    if (body.preview === true) { const p = await planSummary(db, ctx, row, input, deps); return p.ok ? json({ summary: summaryView(p.cut, p.reel) }) : bad(p.error, p.status); }
+    const r = await createSummary(db, ctx, row, input, deps);
+    if (!r.ok) return bad(r.error, r.status);
+    log(ctx, "analytics.report_created", r.id, { name: row.title, kind: "story_summary", from: row.id, seconds: r.view.target });
+    return json({ id: r.id, summary: r.view }, 201);
+  }
   if (sub === "publish") {
     const denied = await needs("analytics.publish"); if (denied) return denied;
     const blocked = await assertNotReadOnly(getMeter(), projectLookup(ctx), "export"); if (blocked) return blocked;

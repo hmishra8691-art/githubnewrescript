@@ -233,6 +233,23 @@ export async function createStory(db: Db, surveyId: string, ctx: Ctx, input: Cre
   return { ok: true, id: String(row.id) };
 }
 
+/**
+ * R12 — a short summary cut from a story (`summaryCut`), saved as its OWN story report: version 1, draft, video
+ * only. The story it was cut from is not touched, and the summary is not marked as published even if that one is.
+ */
+export async function insertSummary(db: Db, row: StoryRow, cut: { report: StoryReport; target: number; scenes: unknown[]; dropped: unknown[] }, meta: { userId: string | null; reel?: string | null }): Promise<{ ok: true; id: string; title: string } | Fail> {
+  if (cut.scenes.length < 2) return fail(409, "This story has too little to say for a summary. Add findings to it first.");
+  const minutes = cut.target % 60 === 0 ? `${cut.target / 60}-minute` : `${cut.target}-second`;
+  const title = `${row.title} (${minutes} summary)`.slice(0, 200);
+  const outputs = { pptx: false, video: true };
+  const { published: _published, ...options } = row.options;
+  const { data, error } = await db.from("analytics_story_reports").insert({ survey_id: row.survey_id, title, definition: cut.report, version: 1, status: "draft", outputs, options, run_id: row.run_id, environment: row.environment, created_by: meta.userId, updated_by: meta.userId }).select("*").single();
+  if (error || !data) return fail(500, `The summary could not be saved: ${error?.message ?? "no row"}`);
+  const id = String((data as { id: string }).id);
+  await db.from("analytics_story_versions").insert({ story_id: id, version: 1, definition: cut.report, note: `A ${minutes} summary cut from “${row.title}” v${row.version}: ${cut.scenes.length} scenes kept, ${cut.dropped.length} left out${meta.reel ? `, quotes from the reel “${meta.reel}”` : ""}`.slice(0, 500), changes: [], created_by: meta.userId });
+  return { ok: true, id, title };
+}
+
 /* ------------------------------------------------------------------ versions */
 
 async function saveVersion(db: Db, row: StoryRow, next: StoryReport, meta: { note: string; changes: string[]; userId: string | null; status?: string; runId?: string | null }): Promise<{ ok: true; version: number } | Fail> {

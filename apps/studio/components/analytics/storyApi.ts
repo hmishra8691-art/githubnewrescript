@@ -28,6 +28,8 @@ export class StoryApi {
   get(id: string) { return this.req<StoryPayload>(id); }
   save(id: string, definition: StoryReport, baseVersion: number, note?: string) { return this.req<StoryPayload & { saved: { version: number; changes: string } }>(id, { method: "PUT", body: JSON.stringify({ definition, baseVersion, note }) }); }
   remove(id: string) { return this.req<{ ok: true }>(id, { method: "DELETE" }); }
+  /** R12 — a short narrated cut: { preview: true } answers the plan; without it the cut is saved as a new story and its id answered */
+  summary(id: string, body: Record<string, unknown>) { return this.req<{ id?: string; summary: unknown }>(`${id}/summary`, { method: "POST", body: JSON.stringify(body) }); }
   setStatus(id: string, status: string) { return this.req<StoryPayload>(`${id}/status`, { method: "POST", body: JSON.stringify({ status }) }); }
   version(id: string, v: number) { return this.req<{ version: number; definition: StoryReport }>(`${id}/versions/${v}`); }
   compare(id: string, a: number, b: number) { return this.req<{ summary: string; diff: { added: string[]; removed: string[]; moved: string[]; changed: { title: string; fields: string[] }[]; design: string[] } }>(`${id}/compare?a=${a}&b=${b}`); }

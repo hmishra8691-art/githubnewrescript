@@ -1,4 +1,5 @@
 "use client";
+import { SummaryDialog } from "./StorySummary";
 import * as React from "react";
 import {
   composeReport, renderFrame, sceneTiming, chartAllowed, chartWords, PRESETS, applyDesignPatch,
@@ -41,7 +42,7 @@ export function StoryReports({ surveyId, onOpen }: { surveyId: string; onOpen?: 
   const refresh = React.useCallback(() => { api.list().then((r) => setItems(r.stories)).catch((e) => { setItems([]); setError(errText(e)); }); }, [api]);
   React.useEffect(() => { refresh(); }, [refresh]);
   React.useEffect(() => { onOpen?.(!!open); }, [open, onOpen]);
-  if (open) return <StoryStudio api={api} id={open} onClose={() => { setOpen(null); refresh(); }} />;
+  if (open) return <StoryStudio key={open} api={api} id={open} onClose={() => { setOpen(null); refresh(); }} onOpenOther={(other) => setOpen(other)} />;
   return (
     <div className="st-list" data-testid="st-reports">
       <div className="row" style={{ marginBottom: 8 }}>
@@ -158,7 +159,8 @@ function Player({ pages, timings, measurer, width, startAt, onScene }: { pages: 
 
 type Tab = "scene" | "revise" | "design" | "export" | "share" | "versions";
 
-export function StoryStudio({ api, id, onClose }: { api: StoryApi; id: string; onClose: () => void }) {
+export function StoryStudio({ api, id, onClose, onOpenOther }: { api: StoryApi; id: string; onClose: () => void; onOpenOther?: (id: string) => void }) {
+  const [summaryOpen, setSummaryOpen] = React.useState(false);
   const [payload, setPayload] = React.useState<StoryPayload | null>(null);
   const [def, setDef] = React.useState<StoryReport | null>(null);
   const [dirty, setDirty] = React.useState(false);
@@ -234,8 +236,10 @@ export function StoryStudio({ api, id, onClose }: { api: StoryApi; id: string; o
         <span className="grow" />
         {!dirty && payload.status === "draft" && <button className="btn small" disabled={busy} onClick={() => act(() => api.setStatus(id, "ready_for_review"), "Marked ready for review.")} data-testid="st-mark-review">Ready for review</button>}
         {!dirty && (payload.status === "ready_for_review" || payload.status === "draft") && criticalCount === 0 && <button className="btn small" disabled={busy} onClick={() => act(() => api.setStatus(id, "ready_to_render"), "Approved for rendering.")} data-testid="st-mark-ready">Approve for rendering</button>}
+        <button className="btn small" disabled={busy} onClick={() => setSummaryOpen(true)} data-testid="st-summary-open" title="A narrated cut of this story that fits a length, as its own report">Short summary</button>
         <button className="btn primary small" disabled={!dirty || busy} onClick={() => save()} data-testid="st-save">Save</button>
       </div>
+      {summaryOpen && <SummaryDialog api={api} storyId={id} dirty={dirty} onClose={() => setSummaryOpen(false)} onCreated={(other) => { setSummaryOpen(false); if (onOpenOther) onOpenOther(other); else setMsg("The summary was created. It is in the list of reports."); }} />}
       {msg && <div className="ax-note" data-testid="st-msg">{msg}</div>}
       {error && <div className="ax-error" data-testid="st-error">{error}</div>}
       {!measurer && <div className="muted">Loading the report fonts…</div>}

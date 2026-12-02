@@ -499,7 +499,51 @@ Not done:
 - The save handler and the history route were type-checked; their logic is tested through `recordSave` and
   `mergeReport` over an in-memory database and through the browser test's backend, not against Postgres.
 
+### R12, the short narrated summary (0332)
+
+A story report already renders as a narrated video, as long as its scenes. This adds the short one: a cut that
+fits a length (two minutes by default), with respondent quotes where consent allows.
+
+- Which scenes: the title and the close; then the summary, the recommendations and conclusions, the limitations,
+  and the findings, strongest evidence first, until the length is used. Method, sample and objective scenes are
+  left out. Everything left out is listed with its reason.
+- The narration: each scene's own words, cut at a sentence end. Nothing is reworded, so no number is said that the
+  story does not already show.
+- The length: `summaryCut` budgets by what is said. `summaryCutFitted` then lays the cut out as the video will be
+  and counts the time each scene needs to be read as well, cutting again until it fits. (On the test story the cut
+  by ear kept 11 scenes and ran 136 seconds on screen for a 120 second target; the fitted cut keeps 8 and measures
+  111.)
+- Quotes come from a highlight reel. A quote is planned as footage only when the participant's recording consent
+  is recorded as given and the quote is timed in an available recording. Otherwise it is a text card with the
+  speaker shown as "Participant N", or left out on request. At most three quotes, a quarter of the length, 40
+  words each. The same consent rule as the highlight reel.
+- The summary is saved as its own story report (video only), so it is edited, checked, narrated and rendered like
+  any other. The story it was cut from is not changed.
+
+Code:
+
+- `packages/analytics/src/story/summaryCut.ts`: `summaryCut`, `summaryCutFitted`, `trimNarration`.
+- `apps/studio/lib/storySummary.ts` (`reelOffers`, `planSummary`, `createSummary`) and `insertSummary` in
+  `storyEngine.ts`. `POST stories/<id>/summary` with `{ seconds, reelId, withoutConsent, preview }`.
+- Story studio: a "Short summary" button, with the plan shown before anything is created.
+
+Not done:
+
+- Footage is not spliced into the summary video. The story renderer draws scenes, not recordings, so a consented
+  clip appears as a text card here and its footage is cut by the highlight reel. Joining the two into one file is
+  not built. This is the main gap against "respondent clips".
+- No narrated video was produced end to end here: narration needs a speech provider and its key, which you set.
+  One quote card was rendered to video through the real renderer; the rest is planned and laid out.
+- The spoken length is estimated at 150 words a minute until the narration exists.
+- A quote is placed after the first finding unless the caller names its scene; quotes are not matched to findings.
+- The summary of a report that is not a story (the report builder's reports) is not offered.
+- `lib/storySummary.ts` (reel consent, redaction) was type-checked, not run against a database.
+
 Tests:
+- `story/summaryCut.test.ts` (7): sentence cutting; the two-minute cut; nothing reworded; shorter lengths; quotes by
+  consent with no names; layout with quote cards; the fitted length.
+- reportvideo `summary.test.ts` (1): the cut plans inside its length and a quote card renders to video.
+- `scripts/story-report-test.mjs` §1b, run with `ST_ONLY=summary`: 5 pass (two are the existing §1).
 - `reportMerge.test.ts` (7): the diff in words; edits to different blocks; a conflict on one block; removed against
   edited; settings; order; a dashboard by widget.
 - Studio `reportRevisions.test.ts` (4): baseline then save; two people on one copy; restore and the 200 limit; no
