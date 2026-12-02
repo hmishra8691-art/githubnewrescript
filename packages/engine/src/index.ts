@@ -318,3 +318,6 @@ export * from "./history.js";
 export * from "./portalTemplates.js";
 export * from "./insights.js";
 export * from "./achievements.js";
+
+export { STUDY_STAGES, STAGE_NAMES, AUTONOMY_LEVELS, ALWAYS_EXPLICIT, createStudyRun, setAutonomy, decideStep, stageGate, checkpoint, approve, requestStep, resumePoint, compareRuns, readStudyRun, definitionHash } from "./studyRun.js";
+export type { StudyStage, Autonomy, StageStatus, GateCheck, Checkpoint, PendingApproval, RunEvent, StudyRun, StudyFacts, StageSummary } from "./studyRun.js";

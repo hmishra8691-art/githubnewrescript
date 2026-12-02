@@ -240,6 +240,11 @@ export const AUDIT_EVENTS = [
   "help.escalated",
   "support.ticket_updated",
 
+  /* the study run (A11, 0119): starting it, changing its autonomy level, a person approving what waits */
+  "study_run.start",
+  "study_run.autonomy",
+  "study_run.approve",
+
   /* collaboration */
   "comment.created",
   "comment.resolved",
@@ -425,6 +430,9 @@ export function describeEvent(r: AuditRow): string {
     case "responses.purged": return `${who} permanently purged response data${d.count ? ` (${str(d.count)} rows)` : ""}`;
     case "survey.exported": return `${who} exported the survey${d.format ? ` as ${str(d.format).toUpperCase()}` : ""}`;
 
+    case "study_run.start": return `${who} started a study run${d.autonomy ? ` at “${str(d.autonomy).replace(/_/g, " ")}”` : ""}`;
+    case "study_run.autonomy": return `${who} changed the study run's autonomy${d.autonomy ? ` to “${str(d.autonomy).replace(/_/g, " ")}”` : ""}`;
+    case "study_run.approve": return `${who} approved a step of the study run`;
     case "comment.created": return `${who} left an internal note`;
     case "comment.resolved": return `${who} resolved a note`;
     case "comment.deleted": return `${who} deleted a note`;
@@ -444,7 +452,7 @@ export function auditCategory(action: string): AuditCategory {
   if (action.startsWith("comment.")) return "collaboration";
   if (action.startsWith("responses.") || action.startsWith("analytics.")) return "data";
   // recruitment is fieldwork: it belongs with the study's own events, not with access
-  if (action.startsWith("recruitment.") || action.startsWith("panel.")) return "survey";
+  if (action.startsWith("recruitment.") || action.startsWith("panel.") || action.startsWith("study_run.")) return "survey";
   if (action.startsWith("survey.") || action.startsWith("script.") || action.startsWith("version.") || action.startsWith("deployment.") || action.startsWith("quota.")) return "survey";
   return "access";
 }

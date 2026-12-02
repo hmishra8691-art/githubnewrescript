@@ -665,6 +665,10 @@
       "class": "platform",
       "why": "billing"
     },
+    "study_runs": {
+      "class": "customer",
+      "why": "a study's run through its lifecycle (0119): holds a survey's data"
+    },
     "support_tickets": {
       "class": "platform",
       "why": "support"

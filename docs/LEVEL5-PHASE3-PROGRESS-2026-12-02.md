@@ -86,13 +86,68 @@ Mode, "review it as the four specialists" or "score my survey" runs it.
 **Not done:**
 - A model-read review per specialist. When a provider is used, it will be reported beside the rubric, never mixed in.
 - A screen with the score history. The route returns it; nothing draws it yet.
+- The roadmap places the reviewers inside the agent loop, where a critic can send a proposal back before it is
+  shown. Today they review on request. Wiring them into `runAgentLoop` as a verifier is the next step.
 
 **Measured:** on the templates the review takes 0.2 to 0.7 s. On the 200-question master demo it takes 7 s without
 path coverage, and 95 s with it.
 
+### A11, the study run with autonomy levels (0323, migration 0119)
+
+`packages/engine/src/studyRun.ts` is one tracked object for the whole study. It records the stages (design,
+programming, testing, soft launch, fieldwork, cleaning, analysis, reporting), the checkpoints, what waits for a person,
+and a log of who did what and when.
+
+**Checkpoints.** A checkpoint reads the current stage's exit test.
+
+| Stage | Exit test |
+| --- | --- |
+| Design | An objective, hypotheses and an analysis plan |
+| Programming | No critical review finding |
+| Testing | Path coverage at 95% and no pre-test warning |
+| Soft launch | Live, with its completes |
+| Fieldwork | The planned sample size |
+| Cleaning | No flagged response left undecided |
+| Analysis | Analyses saved |
+| Reporting | A deliverable |
+
+The checkpoint records the result with a hash of the definition it read. A fact nobody supplied is a gate that does
+not pass. Fieldwork with no planned sample size always needs a person.
+
+**Four autonomy levels:**
+- **Ask me everything:** every step that changes anything waits for a person.
+- **Ask at each stage:** steps inside a stage run; moving to the next stage waits.
+- **Run until fieldwork:** design, programming and testing run through; moving into the soft launch, and each stage
+  after it, waits.
+- **Run until spend or publish:** everything runs except spending, publishing, deleting data for good and sending
+  data outside.
+
+**Those four always ask, at every level.** `decideStep` answers "ask" for them whatever the level, and changing the
+level does not lift it.
+
+**Resume and compare.** `resumePoint` says where to pick up. `compareRuns` puts two runs side by side, stage by stage:
+hours taken, tries the gate needed, and who approved.
+
+`/api/surveys/[id]/study-run` (migration 0119, `study_runs`, one active run per survey) does the following:
+- starts a run, changes the level, takes a checkpoint, approves what waits, and closes the run;
+- reads the gate on the survey as saved, with facts counted from the database (live, completes, flagged responses,
+  saved analyses, deliverables), and runs the pre-test and path coverage itself at the testing stage;
+- writes only if the run is unchanged since it was read;
+- requires deploy.manage to change anything;
+- puts starting a run, changing the level and each approval in the activity log.
+
+**Not done:**
+- No screen or Intelligent Mode sentence drives it yet.
+- Nothing yet performs a stage's steps on its own; the agent loop (A4) and a fieldwork agent would. Today the run is
+  the record and the rules those agents must obey.
+- "Analyses run" is counted as analyses saved, which is close but not the same.
+
 Tests:
+- `studyRun.test.ts` (8): the explicit approvals at every level and stage; the four levels step by step; gates with
+  and without facts; a full run on its own; held then approved; run until fieldwork stopping before the soft launch;
+  a failed gate and a waiting step; autonomy changes, defensive reading, and comparison.
 - `pretest.test.ts` (4);
 - `specialistReview.test.ts` (3: the rubric arithmetic, a disagreement and an agreed cut, a large survey);
 - Studio `pretestRequest.test.ts` (the sentences that ask for each, and those that do not).
 
-Templates: 191 pass. Studio: 1,368 pass.
+Templates: 191 pass. Engine: 3,047 pass. Studio: 1,368 pass.
