@@ -2151,6 +2151,9 @@ p.qs-help { margin: -2px 0 10px; }
 .ax-share-gate { max-width: 420px; margin: 80px auto; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 28px; text-align: center; }
 .ax-share-gate .input { width: 100%; margin-top: 8px; }
 .ax-share-foot { text-align: center; font-size: 12.5px; margin: 14px 0; }
+.ax-share-ask { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 0 0 14px; }
+.ax-share-answer { margin-top: 10px; display: grid; gap: 8px; }
+@media print { .ax-share-ask { display: none !important; } }
 
 /* ======================= Live View (inside the Questions editor) ============
    The Live View is a MODE of the question editor, not a place of its own: it

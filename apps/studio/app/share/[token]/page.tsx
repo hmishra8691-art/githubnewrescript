@@ -4,6 +4,7 @@ import { storyHtml, type AnalysisResult, type DashboardWidget, type ReportBlock,
 import { storyPlayerHtml, type StoryReport } from "@rescript/analytics/story";
 import { ReportView } from "@/components/analytics/ReportView";
 import { downloadBlob } from "@/components/analytics/api";
+import { ShareAsk } from "@/components/analytics/ShareAsk";
 
 /**
  * /share/<token> — THE READ-ONLY CLIENT VIEW (§19, §20, §21). Loads the
@@ -96,6 +97,7 @@ export default function SharePage({ params }: { params: { token: string } }) {
             <button className="btn small" style={{ position: "absolute", top: 8, left: 8 }} onClick={() => setPlaying(false)}>✕ Close</button>
           </div>
         </div>)}
+      <ShareAsk token={params.token} password={password || undefined} theme={data.theme} />
       <ReportView title={rep.title} subtitle={rep.subtitle} blocks={rep.widgets ? undefined : rep.blocks} widgets={rep.widgets ?? undefined} hero={rep.hero ?? undefined} bands={rep.bands ?? undefined} crossFilter={!!rep.crossFilter} results={data.results} theme={data.theme} mode="snapshot" version={data.version} publishedAt={data.publishedAt} branding={rep.branding} viewerSegments={rep.viewerSegments}
         /*
          * §36 — the filters this link is allowed to switch, and the answer

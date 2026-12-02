@@ -60,6 +60,10 @@ const PUBLIC = {
     "a report share link is given to people with no account: the TOKEN is the credential, resolved by the "
     + "security-definer function `rescript_resolve_share`, which applies expiry, revocation, password and "
     + "permission in the database. A session guard here would make the feature impossible",
+  "share/[token]/ask/route.ts":
+    "asked by the same people the share link is for, with the same credential: its first call is `resolveShare`, "
+    + "the gate the share route itself uses (token, expiry, revocation, allow-list, password), and it answers only "
+    + "from the published snapshot that gate returns, restricted to what this viewer may see",
   "cron/media-delivery/route.ts":
     "the scheduler has no session and never will: Vercel Cron calls this with a bearer token, checked against "
     + "CRON_SECRET by `timingSafeEqual` in the handler's first statement, and the route REFUSES EVERYTHING when "

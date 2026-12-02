@@ -354,7 +354,41 @@ Not done:
 - Composition caveats compare the latest wave with the baseline only, not with the wave before.
 - Segment-level changes are not narrated.
 
+### R8, ask the dashboard (0328)
+
+A viewer of a shared report asks in words and gets a sentence, a chart, a table, the base and the test.
+
+What it can answer. A share link reaches a published snapshot and nothing else. This does not change that: the
+answer is found in the snapshot, not computed. A cut nobody published cannot be asked for; the answer says so and
+lists what the report covers.
+
+- `packages/analytics/src/askSnapshot.ts`, `askSnapshot(question, frozenAnswers, { titles })`:
+  - matches the question to one analysis by its block title, name, table titles, and column and row labels; rare
+    words count for more;
+  - a viewer filter or drill-down value named in the question ("in north stores") answers from that frozen part;
+  - reads the row and column the question names, else the three largest rows; gives the base and each test with
+    whether it is significant at 5%;
+  - every number comes from the snapshot. No model is called.
+- `apps/studio/lib/shareResolve.ts`: the share link's gate (`resolveShare`) and what a viewer may receive
+  (`permittedView`: minimum base, then viewer rules), moved out of the share route so the new route uses the same
+  code and not a copy. The share route's behaviour is unchanged.
+- `POST /api/share/<token>/ask`: through that gate, answers only from the permitted view. Analysis ids stay on the
+  server. Nothing is stored.
+- The shared report page has an ask box above the report (not printed).
+
+Not done:
+
+- No new cuts: "satisfaction by age" is refused unless the report published it. Computing on request would need a
+  server-side path from a share to responses with its own rules, which does not exist.
+- Matching is by words, not meaning: a synonym the report does not use ("happy" for "satisfied") is not found.
+- The route was type-checked and its two functions are tested, but it was not run against a database here.
+- Stories (the player) have no ask box.
+- Questions are not logged, so the owner cannot see what viewers asked.
+
 Tests:
+- `askSnapshot.test.ts` (7): tokens; the answer with table, chart, base and test; a named row and column; a question
+  not covered; a filter and a drill value; a restricted viewer; block titles and an errored analysis.
+- `scripts/share-ask-browser.mjs`: 4 pass (answer, refusal with what is covered, a named filter, print).
 - `waveNarrative.test.ts` (7): the correction for measures tested; a single measure; not comparable, no data and small
   bases; every figure held by the report; composition and a real lift from generated waves; trend and baseline.
 - Studio `trackerRequest.test.ts`: the narrative section in the answer. `scripts/wave-tracker-test.mjs`: 9 pass,
