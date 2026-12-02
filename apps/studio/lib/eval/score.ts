@@ -153,7 +153,9 @@ export function scoreTurn(turn: EvalTurn, out: TurnOutcome, ctx: { defBefore: un
     }
   }
   if (e.targets?.length) {
-    const names = f.actions.flatMap(actionTargets);
+    /* a question named by its code (Q8) or its variable / ref (CITY) is the same question (eval 2026-11-28: "make it required" → target Q8 failed target:CITY) */
+    const qs = ((ctx.defBefore as { questions?: { id?: string; code?: string; variableName?: string }[] } | null)?.questions ?? []);
+    const names = f.actions.flatMap(actionTargets).flatMap((n) => { const q = qs.find((x) => x.code === n || x.variableName === n || x.id === n); return q ? [n, q.code, q.variableName, q.id].filter((x): x is string => !!x) : [n]; });
     for (const t of e.targets) c(`target:${t}`, touches(names, t), `nothing targets ${t} (targets: ${[...new Set(names)].slice(0, 12).join(", ")})`);
   }
   if (e.appliedMin !== undefined) c("applied_min", f.applied >= e.appliedMin, `${f.applied} applied (${f.refused} refused), expected ≥ ${e.appliedMin}`);

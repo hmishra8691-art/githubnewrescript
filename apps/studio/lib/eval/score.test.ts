@@ -87,3 +87,12 @@ test("a planned analysis test counts from add_analysis_test or from set_analysis
   assert.equal(check([{ op: "set_analysis_plan", tests: [{ method: "mediation", mediator: "TRUST" }] }]).ok, false);
   assert.equal(check([{ op: "set_research", question: "x" }]).ok, false);
 });
+
+test("a target named by the question's code counts for its variable name, and the other way round", () => {
+  const turn: EvalTurn = { message: "Make it required", expect: { targets: ["CITY"] } };
+  const defBefore = { questions: [{ id: "q8", code: "Q8", variableName: "CITY" }, { id: "q1", code: "Q1", variableName: "NPS" }] };
+  const by = (target: string) => scoreTurn(turn, outcome({ kind: "proposal", reply: "Done.", actions: [{ op: "update_question", target, required: true }] }), { defBefore, risk }).checks.find((c) => c.name === "target:CITY")!.ok;
+  assert.equal(by("Q8"), true);
+  assert.equal(by("CITY"), true);
+  assert.equal(by("Q1"), false);
+});
