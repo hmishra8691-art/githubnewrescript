@@ -304,6 +304,12 @@ function maxConcurrency(): number {
   return Number.isFinite(n) && n >= 1 ? Math.min(64, Math.round(n)) : 6;
 }
 /** a lane per provider and key: another key (a rotated one) starts clean */
+/** how busy a lane is right now — for the timeout log (requests in flight, the limit, requests queued) */
+export function laneSnapshot(base: string, key: string): { active: number; limit: number; waiting: number; coolingMs: number } {
+  const l = laneFor(base, key);
+  return { active: l.active, limit: l.limit, waiting: l.waiters.length, coolingMs: Math.max(0, l.cooldownUntil - Date.now()) };
+}
+
 function laneFor(base: string, key: string): Lane {
   const name = `${hostOf(base)}#${hashKey(key)}`;
   let l = lanes.get(name);

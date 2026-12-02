@@ -1,6 +1,6 @@
 import { pickCategory, pickSentiment, fakeClassify, fakeSentiment, fakeProbe, placeholderMismatch, placeholdersIn } from "@rescript/engine";
 import { approxTokens, reportUsage } from "./usage.js";
-import { ProviderError, classifyResponse, redact, DEFAULT_RETRY, fallbackProvider, isProviderError, logProvider, managedSend, type ProviderEvent, type RetryPolicy } from "./provider.js";
+import { ProviderError, classifyResponse, redact, DEFAULT_RETRY, fallbackProvider, isProviderError, laneSnapshot, logProvider, managedSend, type ProviderEvent, type RetryPolicy } from "./provider.js";
 export * from "./provider.js";
 export * from "./connection.js";
 export * from "./registry.js";
@@ -1535,7 +1535,14 @@ export async function completeJson(
   let next = 0;
   let onFallback = false;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  /*
+   * WHERE A TIMEOUT CAUGHT THE CALL (eval 2026-12-02): calls whose 180 s limit ended them only after 384 s or more.
+   * What the call was doing when the timer fired, and when the failure came back, are logged with the lane's state —
+   * queued for a place, waiting for the answer's headers, or reading its stream.
+   */
+  let phase: "queued" | "headers" | "stream" | "reading" | "done" = "queued";
+  let abortedAt: { ms: number; phase: string; lane: ReturnType<typeof laneSnapshot> } | null = null;
+  const timer = setTimeout(() => { abortedAt = { ms: Date.now() - startedAt, phase, lane: laneSnapshot(primary.base, primary.key) }; ctrl.abort(); }, timeoutMs);
   type Msg = Turn;
   const format = options.schema
     ? { type: "json_schema", json_schema: { name: options.schema.name, schema: options.schema.schema, ...(options.schema.strict ? { strict: true } : {}) } }
@@ -1574,6 +1581,7 @@ export async function completeJson(
     const label = options.operation ? `${options.operation} ${target.model}` : target.model;
     /* streamed: the same request (cache_control and all) with the stream flag; the usage arrives in the stream's own events */
     const streaming = streamIt && !!options.onText && options.stream !== false && !NO_STREAM.has(target.base);
+    phase = "headers";
     try {
       if (native) r = await postMessages(target.base, target.key, { ...anthropicRequest(target.model, limit, systemParts, messages), ...(streaming ? { stream: true } : {}) }, ctrl.signal, retry, deadline, label, options.onEvent, target.via);
       else ({ r, detail: refused } = await postChat(target.base, target.key, { model: target.model, temperature: 0, max_tokens: limit, response_format: format, messages: [{ role: "system", content: systemText }, ...messages], ...(streaming ? { stream: true, stream_options: { include_usage: true } } : {}) }, ctrl.signal, retry, deadline, label, options.onEvent, target.via));
@@ -1607,12 +1615,14 @@ export async function completeJson(
     const sse = streaming && !!r.body && /text\/event-stream/i.test(r.headers.get("content-type") ?? "");
     let s: StreamedReply | null = null;
     if (sse) {
+      phase = "stream";
       s = native ? await readAnthropicSse(r.body!, options.onText) : await readChatSse(r.body!, options.onText);
       const host = (() => { try { return new URL(target.base).host; } catch { return "provider"; } })();
       /* a failure inside the stream, or a stream cut off before its end: a failed call, which (as without streaming) reports no usage */
       if (s.error) throw streamError(s.error, host);
       if (!s.complete) throw truncatedStream(host);
     }
+    if (!s) phase = "reading";
     const j = s ? { usage: s.usage, model: s.model } as { usage?: unknown; model?: string; choices?: undefined; content?: undefined; stop_reason?: undefined } : await r.json().catch(() => null) as {
       choices?: { message?: { content?: string }; finish_reason?: string }[];
       content?: { type?: string; text?: string }[];
@@ -1686,6 +1696,8 @@ export async function completeJson(
      * number lets whoever reads the log see whether the budget was the problem.
      */
     if ((e as Error)?.name === "AbortError") {
+      const a = abortedAt as { ms: number; phase: string; lane: ReturnType<typeof laneSnapshot> } | null;
+      logProvider("timeout", { label: options.operation ?? "call", timeoutMs, abortedAtMs: a?.ms ?? null, phaseAtAbort: a?.phase ?? phase, surfacedAtMs: Date.now() - startedAt, lane: a?.lane ?? null });
       throw new ProviderError({ kind: "timeout", detail: `${Math.round(timeoutMs / 1000)} seconds`, exhausted: true });
     }
     throw e;
