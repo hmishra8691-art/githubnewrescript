@@ -32,6 +32,7 @@ import { CopilotCard, SaveFailed } from "./copilot/CopilotCard";
 import { CopilotPanel } from "./copilot/CopilotPanel";
 import { TaskStrip } from "./TaskStrip";
 import { researchRequest } from "../../lib/intelligent/researchRequest";
+import { methodProjectAnswer, methodProjectRequest, runMethodProject } from "../../lib/intelligent/methodProjectRequest";
 import { coverageAnswer, coverageRequest, coverSurvey, pretestAnswer, pretestRequest, pretestSurvey, setPendingSimulation, specialistAnswer, specialistRequest, specialistReview, simulationAnswer, simulationRequest } from "../../lib/intelligent/simulationRequest";
 import { runSimulation } from "@rescript/templates";
 import { methodologyAnswer, methodologyQuestion, setPendingMethodology } from "../../lib/intelligent/methodologyRequest";
@@ -418,6 +419,24 @@ export function IntelligentView() {
       setBusy(false); inputRef.current?.focus(); return;
     }
     /* "which method should I use to …?" — the methodology engine answers; Study design opens with the objective (2026-11-09) */
+    /* a whole project of one method, planned or opened for approval (A12): "plan a concept test project. concepts: …" */
+    const project = methodProjectRequest(sentence);
+    if (project) {
+      try {
+        const p = runMethodProject(s.def, project);
+        const detected = [{ what: "read as", value: `${p.name} project` }, { what: "method", value: p.methodology.name }];
+        if (project.mode === "build" && p.ready) {
+          const failed = p.checks.filter((c) => !c.passed).map((c) => `${c.label}: not passed. ${c.detail}`);
+          copilot.local(t, { kind: "actions", category: "research_design", understood: `Build the ${p.name} project: the research design, the ${p.methodology.name} block, demographics where missing, and the analysis plan (${p.sample.completes} completes).`, actions: p.actions, detected, targets: [], ...(failed.length ? { warnings: failed } : {}) }, heard);
+        } else {
+          const a = methodProjectAnswer(p, sentence);
+          copilot.local(t, { kind: "answer", category: "research_design", understood: `Plan a ${p.name} project end to end.`, answer: a.answer, sections: a.sections, detected }, heard);
+        }
+      } catch (e) {
+        copilot.local(t, { kind: "answer", category: "research_design", understood: "Plan a method project.", answer: `The project could not be planned: ${(e as Error).message}`, sections: [], detected: [] }, heard);
+      }
+      setBusy(false); inputRef.current?.focus(); return;
+    }
     const method = methodologyQuestion(t);
     if (method) {
       setPendingMethodology({ objective: t });

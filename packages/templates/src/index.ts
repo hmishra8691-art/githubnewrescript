@@ -164,6 +164,8 @@ export { explorePaths, comparePaths, summarizePaths } from "./paths.js";
 export { coverageGoals, coverSurvey } from "./coverage.js";
 export { pretestSurvey } from "./pretest.js";
 export { specialistReview, REVIEWERS } from "./specialistReview.js";
+export { methodProject, projectTypeFor, PROJECT_TYPES } from "./methodAgent.js";
+export type { MethodProject, ProjectStep, ProjectCheck, ProjectType, ProjectOptions } from "./methodAgent.js";
 export type { SpecialistReview, ReviewerScore, Criterion, Disagreement, Reviewer, SpecialistOptions } from "./specialistReview.js";
 export type { Pretest, PretestFinding, PretestKind, PathBurden, PretestOptions } from "./pretest.js";
 export type { CoverageGoal, CoverageReport, CoverRespondent, QuotaFeasibility, GoalKind } from "./coverage.js";

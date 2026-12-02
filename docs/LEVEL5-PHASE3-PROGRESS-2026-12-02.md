@@ -142,7 +142,76 @@ hours taken, tries the gate needed, and who approved.
   the record and the rules those agents must obey.
 - "Analyses run" is counted as analyses saved, which is close but not the same.
 
+### A12, method agents (0324)
+
+`packages/templates/src/methodAgent.ts` plans seven project types end to end: conjoint, MaxDiff, concept test, brand
+tracker, pricing, segmentation and NPS drivers. The parts existed (the methodology registry, the design calculators,
+the analysis plan, the study run). The agent puts them in order for a project type and checks its own work before
+offering it.
+
+- **Design:** records the objective, the method, and the sample the method needs with the reason (per cell where the
+  method says so). A smaller sample that was given is kept and said to be short.
+- **Programming:**
+  - the registry's own build of the method's block;
+  - demographics for the banner when the survey has none;
+  - the method's analysis in the plan (HB and part-worths for conjoint, scores for MaxDiff, factor then cluster for a
+    segmentation, NPS and drivers);
+  - the framework's crosstabs.
+- **Testing, run on the survey the plan would produce:** every action applies, the engine's review has no critical
+  finding, the interview length fits, the pre-test, path coverage, and the method's analysis is in the plan. A check
+  that does not pass is reported as not passed.
+- **Soft launch to reporting:** the registry tools each stage calls, each marked as running or asking at the
+  autonomy level chosen. Publishing, ordering sample and exporting data ask at every level.
+
+**It never invents the study's content.** A required input that was not given (attributes, concepts, brands, items) is
+asked for, and nothing is built from the registry's example values. Quota targets are a question to the researcher,
+not a guess.
+
+In Intelligent Mode:
+- "Plan a concept test project. Concepts: A; B; C. Objective: …" answers with the whole plan and names the sentence
+  that builds it.
+- "Build the concept test project. …" opens the plan's actions in the Changes review, with any failed check as a
+  warning.
+- Inputs are read only from "key: value" parts of the sentence.
+
+**Not done:**
+- The question wording is the registry's standard wording; no model rewords it for the brand or category.
+- Nothing runs the later stages on its own; they are listed with their approvals for the study run (A11).
+- A brand tracker's path coverage reads 77% with example brands (two funnel stages are never hidden by the simulated
+  respondents). The plan reports that as a check not passed rather than hiding it.
+
+### A14, briefs from several inputs (0324)
+
+`packages/engine/src/multiBrief.ts` reads documents, a past questionnaire, stimuli and a past dataset together into
+one plan. Every line carries its citations: the source, and the words, question or variable it was read from.
+
+- **Documents:** the brief reader's facts (population, sample size, markets, quota dimensions, languages, length,
+  timeline, methods) and the objective from a line that states it.
+- **A past questionnaire:** the questions that can be carried over for what the documents ask (a quota dimension, a
+  method such as NPS), wording unchanged.
+- **Stimuli:** become the concepts to test.
+- **A past dataset:** the composition of variables matching the quota dimensions, offered as targets with the caution
+  that they are what the earlier sample achieved, not the population.
+
+**Conflicts and gaps are not resolved.** Two sources that disagree (1,000 completes in the brief, 800 in an email) are
+a conflict with both citations, and that fact is not recorded. What no source states is a gap, asked of the
+researcher. Lists from several documents add up. Quota offers are never applied.
+
+`/api/surveys/[id]/brief-plan` takes up to 20 sources and returns the brief. With `plan: true` it also plans the
+method project the sources point to, with the stimuli as its concepts. A questionnaire source can be another project
+the caller can read. Read-only.
+
+**Not done:**
+- No screen to attach files; the route takes text that has already been read from them.
+- Summarising a dataset into variable counts is left to the caller.
+- The objective is found only where a line states it ("the objective is…", "we want to understand…").
+
 Tests:
+- `methodAgent.test.ts` (5): missing inputs asked for; all seven types build and their actions apply as checked; the
+  approvals at every level; the sample rules; reading the type from words.
+- `multiBrief.test.ts` (4): citations on every fact; questionnaire and dataset offers; a conflict; gaps and stimuli.
+- Studio `methodProjectRequest.test.ts` (3): the sentence read into type, mode and inputs; sentences left alone; the
+  plan answer and its build sentence.
 - `studyRun.test.ts` (8): the explicit approvals at every level and stage; the four levels step by step; gates with
   and without facts; a full run on its own; held then approved; run until fieldwork stopping before the soft launch;
   a failed gate and a waiting step; autonomy changes, defensive reading, and comparison.
@@ -150,4 +219,4 @@ Tests:
 - `specialistReview.test.ts` (3: the rubric arithmetic, a disagreement and an agreed cut, a large survey);
 - Studio `pretestRequest.test.ts` (the sentences that ask for each, and those that do not).
 
-Templates: 191 pass. Engine: 3,047 pass. Studio: 1,368 pass.
+Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
