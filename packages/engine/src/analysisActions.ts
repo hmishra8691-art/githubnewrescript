@@ -320,9 +320,22 @@ export interface AnalysisApplied { description: string; destructive?: string; to
 class ActionError extends Error {}
 const fail = (m: string): never => { throw new ActionError(m); };
 
+/**
+ * A name that is not a question, often a made-up name for one row of a grid ("SAT_FOOD" for the Food row of
+ * SAT_ATTRS, live eval 2026-12-02): the refusal names the grids a plan can use instead, closest first, so the
+ * repair needs no second guess.
+ */
+let gridsOfDef: SurveyDefinition | null = null;
+function unknownName(what: string, r: string): string {
+  const grids = (gridsOfDef?.questions ?? []).filter((q) => (q.rows ?? []).length > 1 && /^matrix|^numeric_list|^text_list/.test(q.type));
+  if (!grids.length) return `${what} names “${r}”, which is not a question in this survey`;
+  const head = r.toUpperCase().split(/[_\s]/)[0];
+  const ranked = [...grids].sort((a, b) => Number(!a.variableName.toUpperCase().startsWith(head)) - Number(!b.variableName.toUpperCase().startsWith(head)));
+  return `${what} names “${r}”, which is not a question in this survey — for a grid's rows name the grid itself (${ranked.slice(0, 4).map((q) => `${q.variableName}: ${(q.rows ?? []).slice(0, 4).map((x) => stripHtmlText(x.label)).join(", ")}${(q.rows ?? []).length > 4 ? " …" : ""}`).join("; ")}), whose rows are read as a block`;
+}
 /** every variable the model named, resolved to the question's variable name — or refused */
 function resolveVars(env: AnalysisEnv, refs: string[], what: string): string[] {
-  return refs.map((r) => (env.question(r) ?? fail(`${what} names “${r}”, which is not a question in this survey`)).variableName);
+  return refs.map((r) => (env.question(r) ?? fail(unknownName(what, r))).variableName);
 }
 function resolveVar(env: AnalysisEnv, ref: string | undefined, what: string): string | undefined {
   return ref === undefined ? undefined : resolveVars(env, [ref], what)[0];
@@ -397,6 +410,13 @@ const sameCrosstab = (a: PlannedCrosstab, b: PlannedCrosstab) => crosstabKey(a) 
 const sameTest = (a: PlannedTest, b: PlannedTest) => testKey(a) === testKey(b);
 
 export function applyAnalysisAction(def: SurveyDefinition, a: AnalysisAction, env: AnalysisEnv): AnalysisApplied {
+  /* the survey a refusal reads its grids from (unknownName) — set for this call only; the function is synchronous */
+  const was = gridsOfDef;
+  gridsOfDef = def;
+  try { return applyAnalysisActionIn(def, a, env); } finally { gridsOfDef = was; }
+}
+
+function applyAnalysisActionIn(def: SurveyDefinition, a: AnalysisAction, env: AnalysisEnv): AnalysisApplied {
   switch (a.op) {
     case "set_weighting": {
       const plan = planOf(def);
@@ -626,7 +646,7 @@ export function applyAnalysisAction(def: SurveyDefinition, a: AnalysisAction, en
  * Analytics may keep a derived variable the engine planned.
  */
 function resolvePlanVars(def: SurveyDefinition, env: AnalysisEnv, refs: string[], what: string): string[] {
-  return refs.map((r) => env.question(r)?.variableName ?? (isNonQuestionVariable(def, r) ? r : fail(`${what} names “${r}”, which is not a question in this survey`)));
+  return refs.map((r) => env.question(r)?.variableName ?? (isNonQuestionVariable(def, r) ? r : fail(unknownName(what, r))));
 }
 function checkHypotheses(def: SurveyDefinition, labels: string[]) {
   const n = def.research?.hypotheses.length ?? 0;

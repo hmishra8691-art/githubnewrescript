@@ -773,6 +773,13 @@ recording (0312):
 | method-maxdiff | One request ran 934 s although its one model call stopped at 180 s; the recording cannot show where the rest went | The failure log now records when each model call started. **Not explained yet**; needs a run with this log |
 | staged-build | 304 s against a 300 s budget: the first build named matrix-row variables (SAT_FOOD) that do not exist, and the repair pass took the extra time | Not changed |
 
+**Live eval, 2 December (Claude Sonnet 4.6, Mac kept awake with caffeinate): 53 of 54 (98.1%), $1.41.** No
+timeouts. The one failure is staged-build at 302 s against 300 s: its first build names a grid's rows ("SAT_FOOD")
+in the analysis plan and a repair pass follows. 0317 tells the model to name the grid itself and makes the refusal
+name the grid, so the repair, when needed, is right the first time. Earlier runs' stalls (a request outliving its
+180 s limit): the computer sleeping explains most; one recurred once while awake, and 0316 logs where a timeout
+catches a call for the next one.
+
 ## To apply
 
 0105 to 0115 are applied on the live database (checked in `schema_marks` on 23 November). Written and not applied, in order:
