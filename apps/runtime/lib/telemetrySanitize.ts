@@ -6,6 +6,7 @@
  * (Moved out of api/session/save/route.ts in S5b so it can be unit-tested; the S5b fields — scroll depth,
  * question visibility, answer history, idle periods — are kept only when their category is on, and listed in `disabled` when it is off.)
  */
+import { readChallenges } from "@rescript/quality/challenge";
 import { HISTORY_CAP, HISTORY_CLOSED_TYPES, HISTORY_TEXT_TYPES, historyValue, IDLE_CAP } from "./paradata.ts";
 
 export const TELEMETRY_KEYS = ["timing", "focus", "clipboard", "navigation", "interaction", "device", "network", "visibility", "answerHistory", "idle"] as const;
@@ -115,5 +116,7 @@ export function sanitizeTelemetry(t: any, cfg: any, types?: Record<string, strin
     disabled: [...disabled],
     measured,
     ...(idle ? { idle } : {}),
+    /* F7: adaptive challenges shown and their results, kept in their own shape only (at most 5) */
+    ...(readChallenges(t.challenges).length ? { challenges: readChallenges(t.challenges) } : {}),
   };
 }

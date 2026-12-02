@@ -135,6 +135,8 @@ export interface ResponseTelemetry {
   measured?: string[];
   /** S5b (TE-06): idle periods — page, start (ms since the survey started), duration; whether the prompt was shown */
   idle?: { thresholdMs: number; periods: { pageId: string; at: number; ms: number; prompted?: boolean }[]; totalMs: number; longestMs: number; prompts: number; dropped?: number };
+  /** F7: the adaptive challenges this session was shown, each with why and whether it was passed (adaptiveChallenge.ts) */
+  challenges?: import("./adaptiveChallenge.js").ChallengeRecord[];
 }
 
 /* ============================================================ inputs */

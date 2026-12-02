@@ -206,7 +206,60 @@ the caller can read. Read-only.
 - Summarising a dataset into variable counts is left to the caller.
 - The objective is found only where a line states it ("the objective is…", "we want to understand…").
 
+### F7, adaptive challenges (0325)
+
+A quick check shown only to a respondent whose session gives reason to doubt, between two pages. It is off unless the
+survey switches it on (Quality settings → Adaptive challenges, or `quality.challenges`).
+
+- **When:** `sessionDoubt` (`packages/quality/src/adaptiveChallenge.ts`) reads the telemetry so far into a score from
+  0 to 100, with the reasons.
+
+  | Sign | Points |
+  | --- | --- |
+  | Pages answered in under 1.5 seconds a question | 35 to 45 |
+  | Answers with no pointer or key event at all | 50 |
+  | Typing under 50 ms a key | 50 |
+  | A large paste into an answer | 25 |
+  | Mostly out of focus | 15 |
+
+  A category the survey does not measure is never counted. At the threshold (default 50) and under the limit per
+  interview (default 2), the next page turn shows one challenge.
+- **What:** three kinds.
+  - A re-ask of an earlier single-choice answer, with its answers in another order.
+  - A word to type.
+  - A picture to pick: four small pictures drawn inline, "which shows exactly three circles?". Nothing is fetched.
+
+  A kind not yet shown comes first. A respondent who passed is not asked again unless the doubt has grown.
+- **Result:** recorded in the telemetry (kind, why, passed, time taken) and kept by the server in that shape only. The
+  interview continues whatever is answered. The rule `challenge.failed` flags a failed one for a reviewer; it is
+  informational and never removes a response.
+
+**Measured.**
+- On the recorded automation, every scripted-browser session reaches the default threshold (24 of 24: dom_script,
+  both Playwright styles, the scripted mouse and the fast-typing agent).
+- The patient, pasting, slow and careful agents score 0 and would not be challenged (12 of 12).
+- None of the red-team corpus's 240 synthetic genuine respondents reaches it. Those are a simulation, not people.
+- In a real browser (`scripts/adaptive-challenge-browser.mjs`, 5 checks against the runtime preview):
+  - a survey answered in a quarter of a second a page gets a re-ask and then a word to type;
+  - a wrong answer and a right one are both recorded, and the interview goes on;
+  - at two seconds a page, or with challenges off, none is shown.
+
+**Not done, and limits:**
+- These checks stop scripts. A language-model agent driving a real browser can pass all three, and nothing here claims
+  otherwise.
+- The points and the threshold are working values. With no recordings of people, how often an honest respondent
+  would be challenged is not measured.
+- The wording is English only; it is not in the survey's translation tables yet.
+- Pages inside loops do not show a challenge.
+- The decision is made in the browser. A client that strips the collector shows no challenge; its empty telemetry is
+  what the other rules then see.
+
 Tests:
+- `adaptiveChallenge.test.ts` (5): doubt on the recordings; the synthetic genuine respondents; when one is chosen; the
+  three kinds; the flag and the sanitising.
+- Runtime `telemetrySanitize.test.ts`: one more, for challenges.
+- The browser suite above.
+- Quality: 154 pass. Runtime: 180 pass.
 - `methodAgent.test.ts` (5): missing inputs asked for; all seven types build and their actions apply as checked; the
   approvals at every level; the sample rules; reading the type from words.
 - `multiBrief.test.ts` (4): citations on every fact; questionnaire and dataset offers; a conflict; gaps and stimuli.

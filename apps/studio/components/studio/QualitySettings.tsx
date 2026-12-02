@@ -60,7 +60,7 @@ export function QualitySettings() {
   const level = cfg.strictness === "custom" ? "standard" : cfg.strictness;
   const [openCats, setOpenCats] = React.useState<Record<string, boolean>>({});
   /* scoring and the built-in rules open first (they decide the verdict); a group already in use opens too */
-  const [openGroups, setOpenGroups] = React.useState<Record<GroupId, boolean>>(() => rememberedGroups ?? { scoring: true, rules: true, custom: cfg.customRules.length > 0, attention: false, telemetry: false, impact: false });
+  const [openGroups, setOpenGroups] = React.useState<Record<GroupId, boolean>>(() => rememberedGroups ?? { scoring: true, rules: true, custom: cfg.customRules.length > 0, attention: false, challenges: false, telemetry: false, impact: false });
   const toggleGroup = (id: GroupId) => setOpenGroups((o) => { const next = { ...o, [id]: !o[id] }; rememberedGroups = next; return next; });
   const [impact, setImpact] = React.useState<{ busy: boolean; result?: any; error?: string }>({ busy: false });
   const hash = configFingerprint(cfg);
@@ -211,6 +211,43 @@ export function QualitySettings() {
           </QsGroup>
 
 
+          <QsGroup id="challenges" title="Adaptive challenges" desc="A quick check shown only to a respondent whose session gives reason to doubt: a re-asked question, a word to type, or a picture to pick."
+            meta={cfg.challenges?.enabled ? `on · doubt ${cfg.challenges.threshold}+ · at most ${cfg.challenges.maxPerInterview}` : "off"} open={openGroups.challenges} onToggle={toggleGroup}>
+          <p className="qs-help">
+            Off by default. When on, most respondents never see one: it appears only after signs such as pages answered faster than
+            reading allows, answers with no pointer or key event, or machine-speed typing. A failed check is a flag for a reviewer,
+            never a removal. These checks stop scripts; an AI agent driving a real browser can pass them. Shown in English for now.
+          </p>
+          <label className="qs-check">
+            <input type="checkbox" data-testid="qch-enabled" checked={cfg.challenges?.enabled === true}
+              onChange={(e) => set("adaptive challenges", (q) => { q.challenges = { ...(q.challenges ?? { threshold: 50, maxPerInterview: 2, kinds: ["reask", "typed", "image"] }), enabled: e.target.checked }; })} />
+            <span>Show a quick check to doubtful respondents</span>
+          </label>
+          {cfg.challenges?.enabled && (
+            <div className="qs-grid2" data-testid="qch-settings">
+              <label className="f"><span>Show at this doubt or above (10–100)</span>
+                <CountInput className="input" min={10} max={100} width={140} allowEmpty={false} data-testid="qch-threshold" value={cfg.challenges.threshold}
+                  onChange={(v) => set("edit challenge threshold", (q) => { q.challenges.threshold = v ?? 50; })} />
+                <span className="qs-help">Speed alone scores 35 to 45; no input events or machine typing score 50. Lower shows more checks.</span>
+              </label>
+              <label className="f"><span>At most per interview (1–3)</span>
+                <CountInput className="input" min={1} max={3} width={140} allowEmpty={false} data-testid="qch-max" value={cfg.challenges.maxPerInterview}
+                  onChange={(v) => set("edit challenge limit", (q) => { q.challenges.maxPerInterview = v ?? 2; })} />
+              </label>
+              <div className="qs-telemetry">
+                {([["reask", "Re-ask an earlier answer"], ["typed", "A word to type"], ["image", "A picture to pick"]] as const).map(([k, label]) => (
+                  <label key={k} className="qs-check">
+                    <input type="checkbox" data-testid={`qch-kind-${k}`} checked={cfg.challenges.kinds.includes(k)}
+                      disabled={cfg.challenges.kinds.length === 1 && cfg.challenges.kinds.includes(k)}
+                      onChange={(e) => set(`challenge kind ${k}`, (q) => { const have = new Set(q.challenges.kinds); if (e.target.checked) have.add(k); else have.delete(k); q.challenges.kinds = (["reask", "typed", "image"] as const).filter((x) => have.has(x)); })} />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          </QsGroup>
+
           <QsGroup id="telemetry" title="Telemetry & privacy" desc="Which behavioural signals are recorded, the idle prompt, the respondent disclosure and how long raw telemetry is kept."
             meta={`${TELEMETRY.filter(([k]) => (cfg.telemetry as any)[k] !== false).length} of ${TELEMETRY.length} signals recorded`} open={openGroups.telemetry} onToggle={toggleGroup}>
           <p className="qs-help">
@@ -307,7 +344,7 @@ export function QualitySettings() {
 
 /* ================================================================ a named, collapsible group */
 
-type GroupId = "scoring" | "rules" | "custom" | "attention" | "telemetry" | "impact";
+type GroupId = "scoring" | "rules" | "custom" | "attention" | "challenges" | "telemetry" | "impact";
 /** which groups the researcher left open — kept while the page is open, so leaving Survey Settings and coming back does not close them */
 let rememberedGroups: Record<GroupId, boolean> | null = null;
 

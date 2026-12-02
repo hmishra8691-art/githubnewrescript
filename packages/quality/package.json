@@ -12,6 +12,10 @@
     "./server": {
       "types": "./dist/server.d.ts",
       "default": "./dist/server.js"
+    },
+    "./challenge": {
+      "types": "./dist/adaptiveChallenge.d.ts",
+      "default": "./dist/adaptiveChallenge.js"
     }
   },
   "scripts": {

@@ -105,3 +105,12 @@ test("F4: the typing and pointer summaries are kept as numbers only, dropped whe
   assert.equal(off.questions.q1.typing, undefined);
   assert.equal(off.interaction.pointer, undefined);
 });
+
+test("F7: adaptive challenges are kept in their own shape; anything else a client adds to them is dropped", () => {
+  const t: any = base();
+  t.challenges = [{ id: "ch1", kind: "reask", at: 4200, pageId: "p1", doubt: 95, reasons: ["3 of 3 pages were answered in under 1.5 seconds a question"], passed: false, ms: 800, questionId: "q1", answer: "SECRET" }, { kind: "bogus" }];
+  const s = sanitizeTelemetry(t, {});
+  assert.deepEqual(s.challenges, [{ id: "ch1", kind: "reask", at: 4200, pageId: "p1", doubt: 95, reasons: ["3 of 3 pages were answered in under 1.5 seconds a question"], passed: false, ms: 800, questionId: "q1" }]);
+  assert.ok(!JSON.stringify(s).includes("SECRET"));
+  assert.equal(sanitizeTelemetry(base(), {}).challenges, undefined, "none shown: no field");
+});

@@ -208,6 +208,18 @@ export const QualityConfig = z.object({
   rules: z.record(RuleSetting).default({}),
   customRules: z.array(CustomQualityRule).default([]),
   telemetry: TelemetryConfig.default({}),
+  /**
+   * F7 (2026-12-02): adaptive challenges — a light task (a re-asked question, a word to type, a picture to pick) shown
+   * only to a respondent whose session so far gives reason to doubt, at most `maxPerInterview` times. Off unless
+   * switched on: an existing survey shows nothing new.
+   */
+  challenges: z.object({
+    enabled: z.boolean().default(false),
+    /** the session doubt (0–100) at or above which a challenge is shown */
+    threshold: z.number().int().min(10).max(100).default(50),
+    maxPerInterview: z.number().int().min(1).max(3).default(2),
+    kinds: z.array(z.enum(["reask", "typed", "image"])).min(1).default(["reask", "typed", "image"]),
+  }).default({}),
   privacy: PrivacyConfig.default({}),
   /** peers considered for similarity / clustering (newest complete responses) */
   maxPeers: z.number().int().min(50).max(20000).default(3000),
@@ -309,6 +321,7 @@ export const QUALITY_RULE_PARAMS: Readonly<Record<string, readonly string[]>> = 
   "bot.machine_timing": ["maxPageMs"],
   "bot.even_typing": ["minKeys", "maxVariation"],
   "bot.pointer_jump": ["minClicks", "share"],
+  "challenge.failed": ["count"],
   "bot.pointer_ruler": ["minClicks", "share"],
   "bot.superhuman_typing": ["minKeys", "maxCharsPerSecond"],
   "bot.no_interaction": ["share"],

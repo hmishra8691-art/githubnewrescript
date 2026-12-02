@@ -159,6 +159,8 @@ import { runScriptLifecycle, LIFECYCLE_TIMEOUT_MS, type AskFrames } from "@/lib/
 import { runLogicEvent, runCustomScriptRules, logicAsk, onChangeScheduler, LOGIC_RUN_TIMEOUT_MS, type LogicEventOutcome, type SkippedRule } from "@/lib/logicScripts";
 import { claimBalance, endPreviewBalance } from "@/lib/balanceClient";
 import type { ResponseTelemetry } from "@rescript/quality";
+import { chooseChallenge, gradeChallenge, challengeRecord } from "@rescript/quality/challenge";
+import { showChallenge } from "@/lib/challengeDialog";
 
 export interface RunnerProps {
   definition: SurveyDefinition;
@@ -1940,6 +1942,24 @@ function RunnerInner({ definition: loadedDef, mode, session: initialSession, ses
           if (req.frequency === "once") unmarkPopupSeen(state, q.id, pageStep.loop ?? null, req.code);
           return;
         }
+      }
+    }
+    /*
+     * F7 — AN ADAPTIVE CHALLENGE, when the survey switched them on and the session so far gives reason to doubt
+     * (quality/adaptiveChallenge.ts): one light task before the flow moves. The answers on this page are valid and
+     * stay as they are; whatever the respondent answers, the interview continues — the result is recorded in the
+     * telemetry for a reviewer, never acted on here.
+     */
+    const challengeCfg = def.quality?.challenges;
+    const tel = telemetryRef.current;
+    if (challengeCfg?.enabled && tel && !pageStep.loop) {
+      let seed = 0x811c9dc5;
+      for (const ch of String(session?.sessionId ?? def.meta.id)) { seed ^= ch.charCodeAt(0); seed = Math.imul(seed, 0x01000193); }
+      const pick = chooseChallenge({ def, answers: state.answers, telemetry: tel.data, config: challengeCfg, done: tel.data.challenges ?? [], pageId: pageStep.pageId, pageQuestionIds: pageStep.questionIds, seed: seed >>> 0 });
+      if (pick) {
+        const shownAt = Date.now();
+        const ans = await showChallenge(pick.spec);
+        tel.recordChallenge(challengeRecord(pick.spec, pick.doubt, gradeChallenge(pick.spec, ans.value), { at: shownAt - tel.data.startedAt, ms: ans.ms, pageId: pageStep.pageId }));
       }
     }
     /*

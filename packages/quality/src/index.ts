@@ -26,3 +26,6 @@ export * from "./crossSurvey.js";
 export * from "./trustScore.js";
 export * from "./reviewConsole.js";
 export * from "./ipRanges.js";
+
+export { sessionDoubt, chooseChallenge, gradeChallenge, challengeRecord, readChallenges, shapesSvg, DEFAULT_CHALLENGE_CONFIG } from "./adaptiveChallenge.js";
+export type { ChallengeKind, ChallengeConfig, ChallengeSpec, ChallengeRecord, SessionDoubt, DoubtReason, ChooseInput } from "./adaptiveChallenge.js";

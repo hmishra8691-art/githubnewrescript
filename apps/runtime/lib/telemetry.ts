@@ -57,6 +57,8 @@ export interface TelemetryCollector {
   onIdle(fn: ((phase: "idle" | "active") => void) | null): boolean;
   /** S5b: the prompt was shown for the current idle period */
   idlePrompted(): void;
+  /** F7: an adaptive challenge was shown and answered (at most 5 are kept) */
+  recordChallenge(rec: NonNullable<ResponseTelemetry["challenges"]>[number]): void;
   /** the coarse device description, for the server-side device hash */
   device: DeviceInfo | undefined;
 }
@@ -361,6 +363,7 @@ export function createTelemetryCollector(cfg: TelemetryConfig | undefined, sessi
     },
     onIdle(fn) { idleHandler = fn; return !!idle && (c as any).idlePrompt === true; },
     idlePrompted() { idle?.notePrompt(); },
+    recordChallenge(rec) { const list = (data.challenges ??= []); if (list.length < 5) list.push(rec); },
     dispose() {
       if (idleTimer) clearInterval(idleTimer);
       idleHandler = null;

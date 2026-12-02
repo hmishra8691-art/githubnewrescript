@@ -526,6 +526,12 @@ export const RULES: RuleDef[] = [
     params: [p("minClicks", "Judge from this many mouse clicks", lvl(12, 8, 6, 5)), p("share", "Flag when this share of clicks jumped", lvl(0.8, 0.6, 0.5, 0.4))],
   },
   {
+    id: "challenge.failed", category: "bot", title: "Failed an adaptive challenge",
+    description: "F7: the session gave reason to doubt (answers faster than reading allows, no pointer or key event, machine-speed typing, a large paste), so a light task was shown — a question re-asked, a word to type, a picture to pick — and it was answered wrongly. Evidence for a reviewer, never a removal by itself: people mis-click and mistype. Only present when the survey switched challenges on.",
+    defaultSeverity: "high", riskPoints: 25, qualityPenalty: 8, enabledIn: ALL, needs: ["interaction"], role: "informational",
+    params: [p("count", "Flag from this many failed challenges", lvl(2, 1, 1, 1))],
+  },
+  {
     id: "bot.pointer_ruler", category: "bot", title: "Pointer paths drawn with a ruler",
     description: "Most pointer paths between clicks were perfectly straight lines in equal steps. A hand curves and varies its speed; a script interpolating between two points does not. Needs the pointer summary; skipped without it and on touch.",
     defaultSeverity: "high", riskPoints: 30, qualityPenalty: 0, enabledIn: ALL, needs: ["interaction"],

@@ -297,6 +297,14 @@ export function behaviourRules(ctx: RuleContext): FlagDraft[] {
       out.push({ ruleId: "bot.pointer_jump", observed: `${ptr.teleports} of ${ptr.approaches} mouse clicks landed 80 px or more from the last one with no movement between`, expected: `under ${pct(share)}`, explanation: "The pointer was at one place and then clicked at another without travelling there. A mouse cannot do that; a script clicking by coordinates does. Voice control and switch access also click without moving a pointer, so read this with the rest of the evidence.", intensity: Math.min(1, ptr.teleports / ptr.approaches) });
     }
   }
+  /* F7: adaptive challenges the session was shown and answered wrongly */
+  if (t?.challenges?.length && ctx.enabled("challenge.failed")) {
+    const failed = t.challenges.filter((c) => !c.passed);
+    if (failed.length >= ctx.param<number>("challenge.failed", "count")) {
+      const names: Record<string, string> = { reask: "a re-asked question", typed: "a word to type", image: "a picture to pick" };
+      out.push({ ruleId: "challenge.failed", observed: `${failed.length} of ${t.challenges.length} challenge${t.challenges.length === 1 ? "" : "s"} failed (${failed.map((c) => `${names[c.kind]}, answered in ${(c.ms / 1000).toFixed(1)} s`).join("; ")}); shown because ${failed[0].reasons.slice(0, 2).join(" and ") || `the session doubt was ${failed[0].doubt}`}`, expected: "challenges passed", explanation: "The session gave reason to doubt a person was answering, a light task was shown, and it was answered wrongly. People also mis-click and mistype, so weigh this with the rest of the evidence.", ...(failed.some((c) => c.questionId) ? { questionIds: failed.map((c) => c.questionId).filter((x): x is string => !!x) } : {}), intensity: Math.min(1, failed.length / t.challenges.length) });
+    }
+  }
   if (ptr && ctx.enabled("bot.pointer_ruler")) {
     const min = ctx.param<number>("bot.pointer_ruler", "minClicks"), share = ctx.param<number>("bot.pointer_ruler", "share");
     const ruled = Math.min(ptr.straight, ptr.evenSteps);
