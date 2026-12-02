@@ -421,7 +421,47 @@ Not done:
 - Link viewers who are signed in can comment; anonymous viewers cannot, and are asked to sign in.
 - No link to `/client` in the app header yet; it is reached by its address.
 
+### R10, the research repository (0330)
+
+One search across the projects a person can open, with a citation on every hit. Built without the vector index
+the roadmap lists as its dependency, so it searches by words, not by meaning, and says so on the page.
+
+What is searched (things a team has published or curated, never raw data):
+
+- Findings: the insight sentences of each analysis in a report's current published version, and the report's
+  written text (text blocks, executive summary).
+- Stories: the main scenes of a story report (findings, conclusions, recommendations), not the appendix.
+- Quotes: the excerpts in highlight reels, redacted with the project's own names list, e-mails and numbers unless
+  the reader has contact-detail access, as the highlights screen shows them.
+
+How it works:
+
+- `packages/analytics/src/repository.ts`: `docsFromReport`, `docsFromStory`, `docsFromHighlights`, `buildRepoIndex`,
+  `searchRepo`, `citeRepo`. Ranking is BM25 over stemmed words; a title counts double; a phrase in quotes must
+  appear as written; the same sentence in two versions is one document.
+- A citation names the project, the report, story or reel and its version, where in it (chart, scene, speaker and
+  time), and the base where there is one.
+- `GET /api/repository?q=&kind=&project=`: each project goes through its own access check (`analytics.read`;
+  quotes also `responses.read`) before anything of it is read. A project a person cannot open contributes nothing.
+- `/repository`: the search box, filters by kind and project, the hits.
+
+Not done:
+
+- No vector index, so no meaning-based search: "cost" does not find "price". Adding one needs an embedding model,
+  a stored index (pgvector) and re-indexing on publish; none of that exists.
+- No stored index at all. Each search reads the projects' documents (kept in memory five minutes per reader and
+  project). It reads at most the 30 most recently updated projects, and per project 8 published reports, 6
+  stories and 20 reels; the answer says when there was more.
+- The route was type-checked and passes the access audit, but was not run against a database.
+- Not searched: unpublished reports, interview transcripts outside highlight reels, qual synthesis themes, open
+  ends, uploaded documents.
+- A hit links to its project, not to the exact chart or scene.
+- No link to `/repository` in the app header yet; it is reached by its address.
+
 Tests:
+- `repository.test.ts` (5): what a report, a story and a reel give; ranking and citations across projects; exact
+  phrases, filters and the no-match sentences; one document per repeated sentence.
+- `scripts/repository-browser.mjs`: 3 pass.
 - `clientPortal.test.ts` (5): what the shelf lists; a decision is about a version; latest decision per reviewer;
   comments and replies; what a review must contain and who may decide.
 - `scripts/client-portal-browser.mjs`: 4 pass (the shelf, comment and request changes, approve, a public link).
