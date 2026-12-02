@@ -28,6 +28,7 @@ export * from "./waveNarrative.js";
 export * from "./askSnapshot.js";
 export * from "./clientPortal.js";
 export * from "./repository.js";
+export * from "./reportMerge.js";
 export * from "./findings.js";
 export * from "./findingsReport.js";
 export * from "./posthoc.js";

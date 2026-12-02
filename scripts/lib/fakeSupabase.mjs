@@ -38,6 +38,7 @@ class Query {
   gte(col, v) { this.filters.push((r) => String(r[col]) >= v); return this; }
   lt(col, v) { this.filters.push((r) => String(r[col]) < v); return this; }
   gt(col, v) { this.filters.push((r) => String(r[col]) > v); return this; }
+  lte(col, v) { this.filters.push((r) => (typeof v === "number" ? Number(r[col]) <= v : String(r[col]) <= v)); return this; }
   delete() { this.op = "delete"; return this; }
   in(col, vs) { this.filters.push((r) => vs.includes(r[col])); return this; }
   or(expr) {
@@ -75,7 +76,7 @@ class Query {
       this.db.log.push({ op: "update", table: this.table, n: hit.length });
       return { data: this.mode === "many" ? hit : hit[0] ?? null, error: this.mode === "single" && !hit[0] ? { message: "no row" } : null };
     }
-    if (this.orderBy) { const { col, asc } = this.orderBy; hit = [...hit].sort((a, b) => (String(a[col]) < String(b[col]) ? -1 : String(a[col]) > String(b[col]) ? 1 : 0) * (asc ? 1 : -1)); }
+    if (this.orderBy) { const { col, asc } = this.orderBy; hit = [...hit].sort((a, b) => (typeof a[col] === "number" && typeof b[col] === "number" ? a[col] - b[col] : String(a[col]) < String(b[col]) ? -1 : String(a[col]) > String(b[col]) ? 1 : 0) * (asc ? 1 : -1)); }
     if (this.limitN != null) hit = hit.slice(0, this.limitN);
     if (this.head) return { data: null, error: null, count: hit.length };
     const data = hit.map((r) => structuredClone(r));

@@ -1,4 +1,5 @@
-import { infographicDashboard, isReportFormat, checkViewerRules, type ViewerRule } from "@rescript/analytics";
+import { infographicDashboard, isReportFormat, checkViewerRules, mergeReport, type ReportLike, type ViewerRule } from "@rescript/analytics";
+import { recordSave, revisionAt } from "@/lib/reportRevisions";
 import { shareView } from "@/lib/shareView";
 import { computeReport } from "@/lib/reportCompute";
 import { publishReportWith } from "@/lib/reportPublishCore";
@@ -980,8 +981,28 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string; 
    * repeated on the write itself (below), so two saves that both pass this
    * read cannot both win.
    */
-  const expected = typeof body.expectedUpdatedAt === "string" ? Date.parse(body.expectedUpdatedAt) : NaN;
+  let expected = typeof body.expectedUpdatedAt === "string" ? Date.parse(body.expectedUpdatedAt) : NaN;
   const currentStamp = typeof cur.updated_at === "string" ? (cur.updated_at as string) : null;
+  /*
+   * TWO PEOPLE IN ONE REPORT (R11). A report saved on an older copy is no longer refused outright: when the save
+   * history (0121) still holds the copy this client opened, the two sets of edits are merged block by block
+   * (mergeReport). Changes to different blocks both survive. A change to the same block is a CONFLICT, answered
+   * 409 with each one named; the client sends the save again with `resolve: "mine" | "theirs"`. Without the
+   * history the old refusal below stands. The write is still guarded by the stamp read here.
+   */
+  let merged: { mine: string; theirs: string; notes: string[]; resolved: string | null } | null = null;
+  if (head === "reports" && body.definition && Number.isFinite(expected) && currentStamp && Date.parse(currentStamp) !== expected) {
+    const base = await revisionAt(db, itemId, body.expectedUpdatedAt as string);
+    if (base) {
+      const resolve = body.resolve === "mine" || body.resolve === "theirs" ? body.resolve : null;
+      const m = mergeReport(base, normalizeReportDefinition(body.definition) as ReportLike, cur.definition as ReportLike, resolve ?? "mine");
+      if (!m.clean && !resolve) return json({ error: `Someone else changed the same part of this report: ${m.conflicts.map((c) => c.what).join(" ")} Choose whose version to keep.`, code: "conflict", conflicts: m.conflicts, mine: m.mine, theirs: m.theirs, currentUpdatedAt: currentStamp }, 409);
+      body.definition = m.merged;
+      if (typeof (m.merged as { title?: unknown }).title === "string" && (m.merged as { title: string }).title) body.name = (m.merged as { title: string }).title;
+      merged = { mine: m.mine, theirs: m.theirs, notes: m.notes, resolved: m.clean ? null : resolve };
+      expected = Date.parse(currentStamp);
+    }
+  }
   if (Number.isFinite(expected) && currentStamp && Date.parse(currentStamp) !== expected) return json({ error: "Someone else saved this since you opened it. Reload it to see their changes before saving yours.", code: "stale", currentUpdatedAt: currentStamp }, 409);
   patch.updated_at = new Date().toISOString();
   let detail: Record<string, unknown> = { name: body.name ?? cur.name };
@@ -1026,7 +1047,12 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string; 
   const { data, error } = await q.select("*").maybeSingle();
   if (error) return bad(error.message, 500);
   if (!data) return json({ error: "Someone else saved this while you were saving. Reload it to see their changes before saving yours.", code: "stale" }, 409);
-  log(ctx, coll.modified, itemId, detail);
+  log(ctx, coll.modified, itemId, merged ? { ...detail, merged: true } : detail);
+  /* R11 — the save history: what this save changed, and the copy the next person's edits can be merged from */
+  if (head === "reports" && patch.definition && ownedByProject) {
+    const rec = await recordSave(db, { surveyId, reportId: itemId, userId: ctx.user.userId, kind: merged ? "merge" : "save", before: { name: (cur.name as string) ?? null, definition: cur.definition as ReportLike, updatedAt: currentStamp }, after: { name: (data.name as string) ?? null, definition: data.definition as ReportLike, updatedAt: data.updated_at as string } });
+    return json({ item: data, revision: rec.revision, ...(merged ? { merged } : {}) });
+  }
   return json({ item: data });
 }
 

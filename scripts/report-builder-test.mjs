@@ -16,6 +16,9 @@
  *     labelled "not a finding" on screen
  *  7. empty state: no saved analyses → an actionable message, no blank report
  *
+ *  6b. two people in one report (R11): a save on an older copy is merged, a conflict is named and chosen, the
+ *     save history restores, notes are kept on the report.   RB_ONLY=collab runs this part alone
+ *
  * Needs `pnpm dev:studio` (3000).   node scripts/report-builder-test.mjs
  */
 import { chromium } from "./lib/playwright.mjs";
@@ -26,6 +29,7 @@ import { buildPptx, buildXlsx, isEmbeddableImage } from "../packages/analytics/d
 import { def, synthRows } from "../packages/analytics/dist/analyses/fixture.js";
 import { variableMetadata } from "../packages/analytics/dist/dataset.js";
 import { axTab } from "./lib/axNav.mjs";
+import { mergeReport, diffReport } from "../packages/analytics/dist/index.js";
 
 let passed = 0;
 const ok = (msg) => { passed++; console.log(`  ok   ${msg}`); };
@@ -34,7 +38,13 @@ const SURVEY = "11111111-1111-4111-8111-111111111111";
 
 /* ------------------------------------------------------------ fake backend */
 const rows = synthRows(400);
-const store = { analyses: [], charts: [], segments: [], themes: [], reports: [], shares: [], analysisVersions: [], reportVersions: [], reportTemplates: [], exports: 0, audit: [] };
+const store = { analyses: [], charts: [], segments: [], themes: [], reports: [], shares: [], analysisVersions: [], reportVersions: [], reportTemplates: [], exports: 0, audit: [], revisions: [], comments: [] };
+/* R11 — what lib/reportRevisions.recordSave keeps: the state found (once, as the baseline) and each save */
+function recordRevision(reportId, before, row, kind, restoredFrom) {
+  const of = () => store.revisions.filter((v) => v.reportId === reportId);
+  if (!of().some((v) => v.stamp === before.stamp)) store.revisions.push({ reportId, revision: of().length + 1, kind: "baseline", summary: "The report as it was when its history began.", definition: before.definition, stamp: before.stamp, by: null });
+  store.revisions.push({ reportId, revision: of().length + 1, kind, summary: kind === "restore" ? `Restored revision ${restoredFrom}.` : diffReport(before.definition, row.definition).summary, definition: structuredClone(row.definition), stamp: row.updated_at, by: store.actor ?? "Ana Lyst", restoredFrom });
+}
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 const compute = (definition) => {
@@ -205,6 +215,22 @@ async function fakeApi(route) {
   }
   if (m === "PUT") {
     const row = coll(head).find((x) => x.id === itemId);
+    /* R11 — a report saved on an older copy: the route's own rule, with the real mergeReport over the recorded copies */
+    if (head === "reports" && body.definition) {
+      const before = { definition: structuredClone(row.definition), stamp: row.updated_at };
+      let merged = null;
+      if (body.expectedUpdatedAt && body.expectedUpdatedAt !== row.updated_at) {
+        const base = store.revisions.find((v) => v.reportId === itemId && v.stamp === body.expectedUpdatedAt);
+        if (!base) return json(route, { error: "Someone else saved this since you opened it. Reload it to see their changes before saving yours.", code: "stale" }, 409);
+        const mm = mergeReport(base.definition, body.definition, row.definition, body.resolve ?? "mine");
+        if (!mm.clean && !body.resolve) return json(route, { error: "Someone else changed the same part of this report.", code: "conflict", conflicts: mm.conflicts, mine: mm.mine, theirs: mm.theirs }, 409);
+        body.definition = mm.merged; if (mm.merged.title) body.name = mm.merged.title;
+        merged = { mine: mm.mine, theirs: mm.theirs, notes: mm.notes };
+      }
+      row.definition = body.definition; if (body.name !== undefined) row.name = body.name; row.updated_at = now();
+      recordRevision(itemId, before, row, merged ? "merge" : "save");
+      return json(route, { item: row, ...(merged ? { merged } : {}) });
+    }
     if (head === "analyses" && body.definition) { const strip = (d) => { const { formatting: _f, ...o } = d.options ?? {}; return JSON.stringify({ ...d, name: 0, options: o }); }; const changed = strip(row.definition) !== strip(body.definition); row.definition = body.definition; if (changed) { row.version++; store.analysisVersions.push({ analysis_id: row.id, version: row.version, definition: body.definition, created_at: now() }); } }
     if (head === "analyses" && (body.position === null || typeof body.position === "number")) row.position = body.position;
     if (head === "charts" && body.spec) { row.spec = body.spec; row.style_version++; }
@@ -263,6 +289,25 @@ await page.route("**/api/surveys", (r) => json(r, { surveys: [{ id: SURVEY, code
 await page.route(`**/api/surveys/${SURVEY}/analytics/**`, fakeApi);
 await page.route(`**/api/surveys/${SURVEY}/analytics`, fakeApi);
 await page.route("**/api/share/**", fakeShare);
+/* R11 — the save history and the project's notes, kept in the store the way the routes keep them */
+await page.route(`**/api/surveys/${SURVEY}/report-history**`, (r) => {
+  const req = r.request(), url = new URL(req.url());
+  if (req.method() === "GET") { const id = url.searchParams.get("report"); const row = store.reports.find((x) => x.id === id); return json(r, { revisions: store.revisions.filter((v) => v.reportId === id).sort((a, b) => b.revision - a.revision).map((v) => ({ revision: v.revision, kind: v.kind, summary: v.summary, by: v.kind === "baseline" ? null : v.by, mine: v.by === "Ana Lyst", at: now(), restoredFrom: v.restoredFrom ?? null, current: v.stamp === row.updated_at })) }); }
+  const body = JSON.parse(req.postData() || "{}"); const row = store.reports.find((x) => x.id === body.reportId); const rev = store.revisions.find((v) => v.reportId === body.reportId && v.revision === body.revision);
+  if (!row || !rev) return json(r, { error: "Unknown revision." }, 404);
+  const before = { definition: structuredClone(row.definition), stamp: row.updated_at };
+  row.definition = structuredClone(rev.definition); row.name = rev.definition.title || row.name; row.updated_at = now();
+  recordRevision(row.id, before, row, "restore", body.revision);
+  return json(r, { item: row, restored: body.revision });
+});
+await page.route(`**/api/surveys/${SURVEY}/comments`, (r) => {
+  const req = r.request();
+  if (req.method() === "GET") return json(r, { threads: store.comments.filter((c) => !c.resolved), openCount: store.comments.filter((c) => !c.resolved).length, canComment: true, canResolve: true });
+  const body = JSON.parse(req.postData() || "{}");
+  if (req.method() === "PATCH") { const c = store.comments.find((x) => x.id === body.commentId); if (c) c.resolved = !!body.resolved; return json(r, { ok: true }); }
+  store.comments.push({ id: `c${store.comments.length + 1}`, body: body.body, target: body.target ?? {}, author: { name: "Ana Lyst", isMe: true }, resolved: false, createdAt: now(), replies: [] });
+  return json(r, { ok: true }, 201);
+});
 
 const text = (sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, " ").trim());
 /* AX_SHOTS=<dir> writes a screenshot at each named point — for visual review, not assertions */
@@ -297,6 +342,13 @@ const framed = (sel) => page.frameLocator(sel);
 const fx = '[data-testid="ax-story-preview"]';
 
 /* ------------------------------------------------------------------ 1 */
+/*
+ * RB_ONLY=collab runs §6b alone, on a seeded report. The whole suite needs more memory than a small container has
+ * (the dev server and the browser together pass 6 GB by §3), and §6b needs nothing §1–§6 made but a saved report.
+ */
+const COLLAB_ONLY = process.env.RB_ONLY === "collab";
+if (COLLAB_ONLY) store.reports.push({ id: uid(), survey_id: SURVEY, kind: "report", name: "Seeded report", mode: "live", published_version: null, theme_id: null, created_at: now(), updated_at: now(), definition: { title: "Seeded report", mode: "live", blocks: [{ id: "b1", type: "section", title: "Part one" }, { id: "b2", type: "text", title: "Note", markdown: "Hello." }] } });
+if (!COLLAB_ONLY) {
 console.log("\n§1 THE BUILDER — brief, review, create");
 await openReports();
 await page.click('[data-testid="ax-build-report"]');
@@ -512,6 +564,62 @@ assert.ok(!frameHtml.includes("37%"));
 ok("the review states what passed and what was dropped; the dropped sentence is nowhere in the saved report");
 store.fakeModel = null;
 
+}
+/* ------------------------------------------------------------------ 6b */
+console.log("\n§6b TWO PEOPLE IN ONE REPORT (R11) — merge, conflict, history, notes");
+{
+  const row = store.reports[0];
+  await openReport(row.name);
+  const titleInput = '[data-testid="ax-report-builder"] .ax-rb-bar input.input >> nth=0';
+  /* Ben saves an edit to another part while Ana has the report open: recorded exactly as a save of his would be */
+  const benSaves = (change) => { const before = { definition: structuredClone(row.definition), stamp: row.updated_at }; change(row.definition); row.updated_at = new Date(Date.now() + 5 + store.revisions.length).toISOString(); store.actor = "Ben"; recordRevision(row.id, before, row, "save"); store.actor = null; };
+  const lastBlock = () => row.definition.blocks[row.definition.blocks.length - 1];
+  benSaves((d) => { d.subtitle = "Ben's subtitle"; });
+  await page.fill(titleInput, "Ana's title");
+  await page.click('[data-testid="ax-report-save"]');
+  await page.waitForFunction(() => /merged with someone else/.test(document.querySelector(".ax-ok")?.textContent ?? ""));
+  assert.equal(row.definition.title, "Ana's title");
+  assert.equal(row.definition.subtitle, "Ben's subtitle", "Ben's change survived Ana's save");
+  assert.match(await text(".ax-ok"), /Theirs: Changed the subtitle\./);
+  assert.equal(store.revisions.filter((v) => v.reportId === row.id).at(-1).kind, "merge");
+  ok("a save on an older copy is merged: Ana's title and Ben's subtitle are both saved, and Ana is told what was his");
+
+  benSaves((d) => { d.title = "Ben's title"; });
+  await page.fill(titleInput, "Ana's second title");
+  await page.click('[data-testid="ax-report-save"]');
+  await page.waitForSelector('[data-testid="ax-report-conflict"]');
+  assert.match(await text('[data-testid="ax-conflict-list"]'), /You both changed the title\./);
+  assert.equal(row.definition.title, "Ben's title", "nothing is saved until Ana chooses");
+  await page.click('[data-testid="ax-conflict-mine"]');
+  await page.waitForFunction(() => !document.querySelector('[data-testid="ax-report-conflict"]'));
+  assert.equal(row.definition.title, "Ana's second title");
+  ok("the same setting changed by both is a named conflict; nothing is saved until “Keep mine”");
+
+  await page.click('[data-testid="ax-report-history-open"]');
+  await page.waitForSelector('[data-testid="ax-history-row"]');
+  const kinds = await page.$$eval('[data-testid="ax-history-row"]', (rs) => rs.map((r) => r.getAttribute("data-kind")));
+  assert.ok(kinds.includes("baseline") && kinds.filter((k) => k === "merge").length === 2, kinds.join());
+  assert.match(await text('[data-testid="ax-history-table"]'), /Ben/);
+  const first = store.revisions.find((v) => v.reportId === row.id && v.revision === 1);
+  confirmAnswer = true;
+  await page.click('[data-testid="ax-history-row"]:last-child [data-testid="ax-history-restore"]');
+  await page.waitForFunction(() => /Restored\./.test(document.querySelector(".ax-ok")?.textContent ?? ""));
+  assert.equal(JSON.stringify(row.definition), JSON.stringify(first.definition));
+  assert.equal(store.revisions.filter((v) => v.reportId === row.id).at(-1).kind, "restore");
+  assert.equal(await page.$eval(titleInput.split(" >> ")[0], (i) => i.value), first.definition.title);
+  ok(`the history lists ${kinds.length} saves (who and what changed); restoring revision 1 is itself a new revision`);
+
+  await page.fill('[data-testid="ax-report-note-text"]', "Check the base on the last chart");
+  await page.click('[data-testid="ax-report-note-add"]');
+  await page.waitForSelector('[data-testid="ax-report-note"]');
+  assert.equal(store.comments[0].target.reportId, row.id);
+  await page.click('[data-testid="ax-report-note-resolve"]');
+  await page.waitForFunction(() => !document.querySelector('[data-testid="ax-report-note"]'));
+  ok("a note is kept on the report and can be resolved");
+  void lastBlock;
+}
+
+if (COLLAB_ONLY) { console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 /* ------------------------------------------------------------------ 7 */
 console.log("\n§7 EMPTY STATE — no analyses, no blank report");
 const keep = store.analyses.splice(0, store.analyses.length);

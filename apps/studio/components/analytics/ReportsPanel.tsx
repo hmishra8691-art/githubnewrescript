@@ -7,6 +7,7 @@ import { CHART_CATALOG, DEFAULT_EXPORT_SETTINGS, describeTemplate, compactLayout
 import { AxApi, ApiError, type Row, type RunResult, timeAgo } from "./api";
 import { ReportView } from "./ReportView";
 import { ReportBuilderDialog } from "./ReportBuilderDialog";
+import { ConflictDialog, ReportHistory, ReportNotes, type SaveConflict } from "./ReportCollab";
 import { StoryPanel } from "./StoryPanel";
 import { mapImagesOnScreen } from "./ResultView";
 import { ICON_OPTIONS } from "./charts/Icons";
@@ -385,21 +386,31 @@ export function ReportsPanel({ api, analyses, themes, items, onChange, pendingAd
     }
   }, [pendingAdd, open, def, isDash, clearPending, ensure]);
 
-  const save = async (): Promise<boolean> => {
+  /* R11 — a save that met someone else's edit to the same block waits here for "keep mine" or "keep theirs" */
+  const [conflict, setConflict] = React.useState<SaveConflict | null>(null);
+  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const save = async (resolve?: "mine" | "theirs"): Promise<boolean> => {
     if (!open || !def) return false;
     setError(null);
     const sent = def;
     try {
-      const r = await api.update("reports", open.id, { definition: sent, name: (sent as ReportDefinition).title || open.name, expectedUpdatedAt: (open as { updated_at?: string }).updated_at });
-      setOpen(r.item);
+      const r = await api.update("reports", open.id, { definition: sent, name: (sent as ReportDefinition).title || open.name, expectedUpdatedAt: (open as { updated_at?: string }).updated_at, ...(resolve ? { resolve } : {}) }) as { item: Row; merged?: { mine: string; theirs: string; notes: string[] } };
+      setOpen(r.item); setConflict(null);
+      /* R11 — the save was merged with someone else's: what is saved is not what was sent, so the editor takes the merged report */
+      const wasMerged = !!r.merged && defRef.current === sent;
+      if (wasMerged) setDef(r.item.definition as ReportDefinition);
       /* edits made while the save was in flight are still unsaved */
-      setDirty(defRef.current !== sent);
-      setMsg("Saved."); onChange();
+      setDirty(!wasMerged && defRef.current !== sent);
+      setMsg(r.merged ? `Saved, and merged with someone else's changes. Theirs: ${r.merged.theirs} ${r.merged.notes.join(" ")}`.trim() : "Saved."); onChange();
       /* the saved report is what computes: refresh the numbers so they match what was just saved */
       /* by the time the save returns the researcher may be looking at a published version: that load must not be pre-empted */
       if (!viewVersionRef.current) void load(r.item);
       return true;
-    } catch (e) { setError((e as Error).message); return false; }
+    } catch (e) {
+      const b = e instanceof ApiError ? (e.body as { code?: string; conflicts?: SaveConflict["conflicts"]; mine?: string; theirs?: string }) : null;
+      if (b?.code === "conflict" && b.conflicts) { setConflict({ conflicts: b.conflicts, mine: b.mine ?? "", theirs: b.theirs ?? "" }); return false; }
+      setError((e as Error).message); return false;
+    }
   };
   const publish = async () => {
     if (!open) return;
@@ -532,7 +543,8 @@ export function ReportsPanel({ api, analyses, themes, items, onChange, pendingAd
         {!isDash && <select className="select small" value={open.mode} onChange={async (e) => { const r = await api.update("reports", open.id, { mode: e.target.value }); setOpen(r.item); setDef({ ...rd, mode: e.target.value as "live" | "snapshot" }); onChange(); }} title="Live reports recompute on open; snapshot reports show the published version"><option value="live">Live report</option><option value="snapshot">Snapshot report</option></select>}
         <span className="grow" />
         {versions.length > 0 && <select className="select small" value={viewVersion ?? ""} onChange={(e) => { const v = e.target.value ? Number(e.target.value) : null; setViewVersion(v); if (v) void load(open, v); else { setShownVersion(null); setDef(open.definition as ReportDefinition); void load(open); } }} data-testid="ax-version-select"><option value="">Editing draft (live data)</option>{versions.map((v) => <option key={v.version} value={v.version}>Published v{v.version} · {new Date(v.published_at).toLocaleDateString()}</option>)}</select>}
-        <button className="btn small" onClick={save} disabled={!dirty} data-testid="ax-report-save">{dirty ? "Save" : "Saved"}</button>
+        <button className="btn small" onClick={() => void save()} disabled={!dirty} data-testid="ax-report-save">{dirty ? "Save" : "Saved"}</button>
+        <button className="btn small" onClick={() => setHistoryOpen(true)} data-testid="ax-report-history-open" title="Every save of this draft, with Restore">History</button>
         <button className="btn primary small" onClick={publish} data-testid="ax-report-publish">Publish {open.published_version ? `v${open.published_version + 1}` : "v1"}</button>
         <button className="btn small" onClick={() => setTemplatesOpen((o) => !o)} data-testid="ax-templates">Templates</button>
         {!isDash && <button className={`btn small ${storyOpen ? "primary" : ""}`} onClick={() => setStoryOpen((o) => !o)} data-testid="ax-story-toggle" title="The animated story of this report">{rd?.story ? "Story ●" : "Story"}</button>}
@@ -754,6 +766,9 @@ export function ReportsPanel({ api, analyses, themes, items, onChange, pendingAd
           </div>
         </div>
       )}
+      {conflict && <ConflictDialog conflict={conflict} busy={false} onCancel={() => setConflict(null)} onResolve={(keep) => void save(keep)} />}
+      {historyOpen && <ReportHistory surveyId={api.surveyId} reportId={open.id} canRestore={!dirty} onClose={() => setHistoryOpen(false)} onRestored={(item) => { setHistoryOpen(false); setOpen(item as Row); setDef((item as Row).definition as ReportDefinition); setDirty(false); setMsg("Restored. The report before the restore is still in the history."); onChange(); void load(item as Row); }} />}
+      <ReportNotes surveyId={api.surveyId} reportId={open.id} block={editing ? (() => { const b = items_.find((x) => x.id === editing); return b ? { id: b.id, title: String(("title" in b && b.title) || b.type.replace(/_/g, " ")) } : null; })() : null} />
       {share && <ShareDialog api={api} report={open} onClose={() => setShare(false)} onCreated={onChange} />}
       {exp && <ExportDialog api={api} reportId={open.id} themes={themes} versions={publishedVersions} onClose={() => setExp(false)} />}
       <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>{surveyTitle}</div>

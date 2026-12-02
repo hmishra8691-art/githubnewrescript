@@ -458,7 +458,54 @@ Not done:
 - A hit links to its project, not to the exact chart or scene.
 - No link to `/repository` in the app header yet; it is reached by its address.
 
+### R11, two people in one report (0331, migration 0121)
+
+Before: a report was saved whole, and a save made on an older copy was refused ("someone else saved this,
+reload"). Reloading lost your own edits.
+
+Now:
+
+- Merging. A save on an older copy is merged with what is saved, block by block (widget by widget on a
+  dashboard). Changes to different blocks or different settings both survive, and the person saving is told what
+  the other person changed.
+- Conflicts. A change to the same block or the same setting is a conflict. Nothing is saved; each conflict is
+  named ("You both edited chart “Satisfaction”") and the person chooses Keep mine or Keep theirs. Everything that
+  does not conflict is still merged.
+- Save history. Every save of a draft is kept with what changed, who and when (newest 200 per report). An earlier
+  save can be restored; the restore is itself a new entry, so it can be undone.
+- Notes. The report editor has notes for the team, on the report or on the selected block, with Resolve. They use
+  the project's existing notes, anchored to the report.
+
+Code:
+
+- `packages/analytics/src/reportMerge.ts`: `diffReport`, `mergeReport(base, mine, theirs, prefer)`, `stableText`.
+- `apps/studio/lib/reportRevisions.ts`: `recordSave`, `revisionAt`. The copy two people started from is found by
+  the row stamp the client sends with its save.
+- The analytics route's report save: merge when the history holds the copy the client opened; 409 with
+  `code: "conflict"` and the list otherwise; the old refusal when the history does not reach that copy.
+- `GET|POST /api/surveys/[id]/report-history`.
+- `components/analytics/ReportCollab.tsx`: the conflict dialog, the history with Restore, the notes.
+- Migration `0121_report_revisions.sql`: `analytics_report_revisions`. Not applied by me. Without it a save still
+  saves, the History says it is not available, and a save on an older copy is refused as before.
+
+Not done:
+
+- This is not live co-editing. Nobody sees the other's cursor or their changes until they save.
+- The unit is the block. Two people editing different words of the same text block conflict.
+- No per-report presence: the project shows who is in it, not who has this report open.
+- A conflict is settled all one way (mine or theirs), not per block.
+- Stories (the story studio) are not merged; they keep their own version table.
+- The history shows what changed in words; there is no side-by-side view of two revisions.
+- The save handler and the history route were type-checked; their logic is tested through `recordSave` and
+  `mergeReport` over an in-memory database and through the browser test's backend, not against Postgres.
+
 Tests:
+- `reportMerge.test.ts` (7): the diff in words; edits to different blocks; a conflict on one block; removed against
+  edited; settings; order; a dashboard by widget.
+- Studio `reportRevisions.test.ts` (4): baseline then save; two people on one copy; restore and the 200 limit; no
+  migration.
+- `scripts/report-builder-test.mjs` §6b, run alone with `RB_ONLY=collab`: 4 pass. The whole suite does not finish
+  in this container, changed or not: the dev server and the browser run out of memory in §3.
 - `repository.test.ts` (5): what a report, a story and a reel give; ranking and citations across projects; exact
   phrases, filters and the no-match sentences; one document per repeated sentence.
 - `scripts/repository-browser.mjs`: 3 pass.
