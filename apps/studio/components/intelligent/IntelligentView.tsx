@@ -32,7 +32,7 @@ import { CopilotCard, SaveFailed } from "./copilot/CopilotCard";
 import { CopilotPanel } from "./copilot/CopilotPanel";
 import { TaskStrip } from "./TaskStrip";
 import { researchRequest } from "../../lib/intelligent/researchRequest";
-import { coverageAnswer, coverageRequest, coverSurvey, setPendingSimulation, simulationAnswer, simulationRequest } from "../../lib/intelligent/simulationRequest";
+import { coverageAnswer, coverageRequest, coverSurvey, pretestAnswer, pretestRequest, pretestSurvey, setPendingSimulation, specialistAnswer, specialistRequest, specialistReview, simulationAnswer, simulationRequest } from "../../lib/intelligent/simulationRequest";
 import { runSimulation } from "@rescript/templates";
 import { methodologyAnswer, methodologyQuestion, setPendingMethodology } from "../../lib/intelligent/methodologyRequest";
 import { trackerAnswer, trackerQuestion } from "../../lib/intelligent/trackerRequest";
@@ -423,6 +423,32 @@ export function IntelligentView() {
       setPendingMethodology({ objective: t });
       const a = methodologyAnswer(method);
       copilot.local(t, { kind: "answer", category: "research_design", understood: `Which research methodology fits: ${method.categoryName}`, answer: a.answer, sections: a.sections, detected: [{ what: "category", value: method.categoryName }, { what: "recommended", value: method.recommended.name }] }, heard);
+      setBusy(false); inputRef.current?.focus(); return;
+    }
+    if (specialistRequest(t)) {
+      try {
+        const r = specialistReview(s.def);
+        let stored: string | null = null;
+        if (s.surveyDbId) {
+          const res = await fetch(`/api/surveys/${encodeURIComponent(s.surveyDbId)}/design-reviews`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ definition: s.def }) }).catch(() => null);
+          const j = res ? ((await res.json().catch(() => null)) as { stored?: boolean; why?: string; error?: string } | null) : null;
+          stored = j?.stored ? "Kept with the survey's reviews." : `Not kept: ${j?.why ?? j?.error ?? "the server did not answer."}`;
+        }
+        const a = specialistAnswer(r, stored);
+        copilot.local(t, { kind: "answer", category: "testing", understood: "Review the survey as four specialists: methodologist, respondent advocate, programmer, analyst.", answer: a.answer, sections: a.sections, detected: [] }, heard);
+      } catch (e) {
+        copilot.local(t, { kind: "answer", category: "testing", understood: "Review the survey as four specialists.", answer: `The review could not run: ${(e as Error).message}`, sections: [], detected: [] }, heard);
+      }
+      setBusy(false); inputRef.current?.focus(); return;
+    }
+    if (pretestRequest(t)) {
+      try {
+        const r = pretestSurvey(s.def);
+        const a = pretestAnswer(s.def, r);
+        copilot.local(t, { kind: "answer", category: "testing", understood: "Pre-test the questionnaire with simulated respondents: ambiguity, burden per route, and leading or double-barreled wording.", answer: a.answer, sections: a.sections, detected: [] }, heard);
+      } catch (e) {
+        copilot.local(t, { kind: "answer", category: "testing", understood: "Pre-test the questionnaire.", answer: `The pre-test could not run: ${(e as Error).message}`, sections: [], detected: [] }, heard);
+      }
       setBusy(false); inputRef.current?.focus(); return;
     }
     if (coverageRequest(t)) {

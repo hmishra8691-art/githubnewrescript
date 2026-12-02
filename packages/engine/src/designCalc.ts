@@ -270,6 +270,11 @@ function secondsFor(q: AnyQ, r: LengthRates): { kind: string; seconds: number } 
   return { kind: "Other", seconds: read + r.other };
 }
 
+/** seconds one question asks of a respondent at the planning rates, and the kind it counts as (null: nothing to answer) — A13's pre-test times each simulated path with it */
+export function questionSeconds(q: { id: string; type: string; text?: string; options?: unknown[]; rows?: unknown[] }, rates: Partial<LengthRates> = {}): { kind: string; seconds: number } | null {
+  return secondsFor(q as AnyQ, { ...LENGTH_RATES, ...rates });
+}
+
 /** the interview length the questionnaire implies: a typical respondent, and one who sees everything */
 export function interviewLength(def: SurveyDefinition, rates: Partial<LengthRates> = {}): Calc<LengthEstimate> {
   const r: LengthRates = { ...LENGTH_RATES, ...rates };

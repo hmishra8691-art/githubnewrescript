@@ -1,6 +1,6 @@
 import type { SurveyDefinition } from "@rescript/schema";
 import type { SimulationConfig, SimulationRunReport } from "@rescript/templates";
-import { coverSurvey, observe, type CoverageReport } from "@rescript/templates";
+import { coverSurvey, observe, pretestSurvey, specialistReview, type CoverageReport, type Pretest, type SpecialistReview } from "@rescript/templates";
 
 /**
  * "GENERATE 100 TEST RESPONSES AND TEST EVERYTHING" (2026-11-09) — Intelligent Mode's reading of a simulation request,
@@ -64,6 +64,66 @@ export function coverageAnswer(def: SurveyDefinition, r: CoverageReport): { answ
   };
 }
 export { coverSurvey };
+
+/**
+ * THE COGNITIVE PRE-TEST ASKED FOR IN WORDS (Level 5 roadmap A13): "pre-test the questionnaire", "is anything
+ * ambiguous?", "how long will it take each route?", "check the respondent burden". Answered by pretestSurvey over
+ * simulated respondents' paths. Nothing is saved, and the answer says the respondents are simulated.
+ */
+export function pretestRequest(text: string): boolean {
+  const t = text.toLowerCase().replace(/\s+/g, " ").trim();
+  if (/\b(?:delete|remove|clear)\b/.test(t)) return false;
+  return /\b(?:cognitive )?pre-?test\b/.test(t) && /\b(?:survey|questionnaire|it|this|wording|questions?)\b/.test(t)
+    || /\b(?:respondent|survey|questionnaire)(?:'s)? burden\b|\bburden (?:of|on) (?:the )?(?:respondents?|survey|questionnaire)\b/.test(t)
+    || /\b(?:anything|which questions?|what)\b.{0,30}\b(?:ambiguous|unclear|confusing|vague)\b/.test(t)
+    || /\bread (?:it|the (?:survey|questionnaire)) (?:as|like) a respondent\b/.test(t);
+}
+
+export { pretestSurvey, specialistReview };
+
+/**
+ * SPECIALIST REVIEWERS ASKED FOR IN WORDS (Level 5 roadmap A9): "review it as the four specialists", "score my
+ * survey", "what would a methodologist say?". The review runs here (the engine's checks read by four rubrics) and is
+ * kept on the server when 0118 is applied.
+ */
+export function specialistRequest(text: string): boolean {
+  const t = text.toLowerCase().replace(/\s+/g, " ").trim();
+  if (/\b(?:delete|remove|clear)\b/.test(t)) return false;
+  return /\b(?:specialist|expert)s?\b.{0,20}\breview|\breview\b.{0,30}\b(?:as|by|from|with) (?:the )?(?:four |4 )?(?:specialists?|experts?|reviewers?)\b/.test(t)
+    || /\b(?:four|4) reviewers?\b/.test(t)
+    || /\bscore (?:my|the|this) (?:survey|questionnaire)\b/.test(t)
+    || /\bwhat would (?:a|the) (?:methodologist|analyst|programmer|respondent advocate) say\b/.test(t);
+}
+
+export function specialistAnswer(r: SpecialistReview, stored: string | null): { answer: string; sections: { title: string; items: { label: string; detail?: string }[] }[] } {
+  const answer = `Four reviewers read the survey: ${r.reviewers.map((x) => `${x.name} ${x.score}`).join(", ")} (overall ${r.overall} of 100). ${r.disagreements.length ? `${r.disagreements.length} disagreement${r.disagreements.length === 1 ? "" : "s"} between them, shown below and left to you.` : "They do not disagree on any question."} ${r.rubric}${stored ? ` ${stored}` : ""}`;
+  return {
+    answer,
+    sections: [
+      ...r.reviewers.map((x) => ({ title: `${x.name}: ${x.score}`, items: x.criteria.map((c) => ({ label: `${!c.checked ? "Not checked" : c.passed ? "Passed" : "Not passed"}: ${c.label}`, ...(c.findings.length ? { detail: c.findings.slice(0, 3).map((f) => `${f.severity}: ${f.message}`).join(" ") + (c.findings.length > 3 ? ` (+${c.findings.length - 3} more)` : "") } : {}) })) })),
+      ...(r.disagreements.length ? [{ title: "Where they disagree", items: r.disagreements.slice(0, 12).map((d) => ({ label: `${d.code}: the respondent advocate would cut it down; the ${d.needs.reviewer} needs it`, detail: `${d.advocate} Needed by: ${d.needs.because.join("; ")}.` })) }] : []),
+      ...(r.agreedCuts.length ? [{ title: `Agreed by all four: candidates to cut (${r.agreedCuts.length})`, items: r.agreedCuts.slice(0, 12).map((c) => ({ label: c.code, detail: c.why })) }] : []),
+    ],
+  };
+}
+
+export function pretestAnswer(def: SurveyDefinition, r: Pretest): { answer: string; sections: { title: string; items: { label: string; detail?: string }[] }[] } {
+  const p = r.paths;
+  const warn = r.findings.filter((f) => f.severity === "warning").length;
+  const answer = `Pre-test by ${p.respondents} simulated respondents (${p.completes} completing): a typical completing route takes about ${p.medianMinutes} minutes, one in ten more than ${p.p90Minutes}, the longest ${p.longestMinutes}. ${r.findings.length ? `${r.findings.length} finding${r.findings.length === 1 ? "" : "s"}, ${warn} of them warning${warn === 1 ? "" : "s"}, each with how many of the simulated respondents met it.` : "Nothing ambiguous, heavy or leading was found by the rules."} ${r.label}`;
+  const group = (k: string) => r.findings.filter((f) => f.kind === k);
+  const item = (f: Pretest["findings"][number]) => ({ label: f.message, detail: `${f.severity} · ${f.rule.replace(/_/g, " ")} · met by ${f.respondents} of ${p.respondents} simulated respondents` });
+  void def;
+  return {
+    answer,
+    sections: [
+      ...(group("ambiguity").length ? [{ title: "Ambiguity", items: group("ambiguity").slice(0, 15).map(item) }] : []),
+      ...(group("burden").length ? [{ title: "Burden", items: group("burden").slice(0, 10).map(item) }] : []),
+      ...(group("wording").length ? [{ title: "Wording", items: group("wording").slice(0, 10).map(item) }] : []),
+      ...(p.longest ? [{ title: "The longest simulated route", items: [{ label: `${p.longest.code}: ${p.longest.minutes} minutes, ${p.longest.questions} questions, ${p.longest.grids} grids (at most ${p.longest.gridRun} in a row), ${p.longest.openEnds} open answers` }] }] : []),
+    ],
+  };
+}
 
 /** the answer Intelligent Mode gives after a run */
 export function simulationAnswer(def: SurveyDefinition, r: SimulationRunReport): { answer: string; sections: { title: string; items: { label: string; detail?: string }[] }[] } {
