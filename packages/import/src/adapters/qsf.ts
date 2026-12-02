@@ -54,7 +54,7 @@ const ELEMENT_KINDS: Record<string, { handled: "read" | "ignored" | "unsupported
   QO: { handled: "read", note: "quotas" }, QG: { handled: "read", note: "quota groups" }, SO: { handled: "read", note: "survey options" },
   QC: { handled: "ignored", note: "question counts — derived, not needed" }, RS: { handled: "ignored", note: "response sets — not part of the questionnaire" },
   PROJ: { handled: "ignored", note: "project category — not part of the questionnaire" }, STAT: { handled: "ignored", note: "survey statistics — not part of the questionnaire" },
-  PL: { handled: "ignored", note: "preview link — not part of the questionnaire" }, SCO: { handled: "unsupported", note: "scoring — Rescript has no scoring categories; rebuild as calculated variables" },
+  PL: { handled: "ignored", note: "preview link — not part of the questionnaire" }, SCO: { handled: "read", note: "scoring — a category's Score piped into an embedded field is computed there from the graded answers; the categories are not kept as such" },
   SC: { handled: "unsupported", note: "scoring — Rescript has no scoring categories; rebuild as calculated variables" }, TR: { handled: "ignored", note: "translation statistics" },
   CS: { handled: "ignored", note: "survey-level counts" }, NT: { handled: "ignored", note: "notes" }, TB: { handled: "unsupported", note: "table of contents" },
 };
@@ -146,6 +146,8 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
     }
   }
 
+  /* scoring, now that carry-forward is known (a graded choice can be a carried one: "x17" is choice 17 of the source) */
+  readScoring(qsfQ, questions, byType("SCO"));
   /* ------------------------------------------------------------ question JavaScript that is a known pattern */
   convertKnownJs(questions, qsfQ, issues, inventory);
   /* ------------------------------------------------------------ blocks */
@@ -966,6 +968,59 @@ function blockNode(b: { id: string; description: string; pages: string[][]; opti
   return node;
 }
 
+/**
+ * QUALTRICS SCORING (2026-12-02, I2's unexplained scenarios). A scoring category gives some answers a grade
+ * (GradingData on the question: a choice, or a matrix row and column), and `${gr://SC_…/Score}` is the sum of the
+ * grades of what the respondent chose. Surveys copy it into an embedded field and branch or show questions on it
+ * ("Score_Q17_1 ≥ 1"). It was kept as the literal text, so every such condition was false and the questions behind
+ * it could never be shown. A field whose whole value is one category's Score now becomes that sum, as an expression
+ * over the graded answers. Unanswered counts 0 (what Qualtrics does with IgnoreNullValues).
+ */
+type ScoreTerm = { qid: string; row?: string | number; code: string | number; grade: number };
+let scoreTerms = new Map<string, ScoreTerm[]>();
+
+function readScoring(qsfQ: Map<string, Json>, questions: Map<string, CanonicalQuestion>, sco: Json[]): void {
+  scoreTerms = new Map();
+  /* a carried choice is "x" + its id in the question it comes from (once per step of a chain); its answer is that question's code */
+  const carried = (q: CanonicalQuestion, cid: string, into: "rows" | "options", depth = 0): string | number | undefined => {
+    if (depth > 8 || !q.carryForward || q.carryForward.into !== into || !cid.startsWith("x")) return undefined;
+    const src = questions.get(q.carryForward.questionId);
+    if (!src) return undefined;
+    const id = cid.slice(1);
+    return src.options.find((o) => o.sourceId === id)?.code ?? carried(src, id, "options", depth + 1);
+  };
+  for (const el of sco) for (const c of arr<Json>(el.Payload?.ScoringCategories)) if (c?.ID) scoreTerms.set(str(c.ID), []);
+  for (const [qid, p] of qsfQ) {
+    const q = questions.get(qid);
+    if (!q) continue;
+    for (const g of arr<Json>(p.GradingData)) {
+      for (const [sc, raw] of Object.entries<unknown>(g?.Grades ?? {})) {
+        const grade = Number(raw);
+        if (!Number.isFinite(grade) || grade === 0) continue;
+        const cid = str(g.ChoiceID), aid = g.AnswerID != null ? str(g.AnswerID) : "";
+        let term: ScoreTerm | null = null;
+        if (aid) {
+          const row = q.rows.find((r) => r.sourceId === cid)?.code ?? carried(q, cid, "rows"), col = q.options.find((o) => o.sourceId === aid);
+          if (row !== undefined && col) term = { qid, row, code: col.code, grade };
+        } else {
+          const code = q.options.find((x) => x.sourceId === cid)?.code ?? carried(q, cid, "options");
+          if (code !== undefined) term = { qid, code, grade };
+        }
+        if (!scoreTerms.has(sc)) scoreTerms.set(sc, []);
+        if (term) scoreTerms.get(sc)!.push(term);
+      }
+    }
+  }
+}
+
+/** the expression for one category's Score, or null when the file declares no such category */
+function scoreExpression(sc: string): string | null {
+  const terms = scoreTerms.get(sc);
+  if (!terms) return null;
+  if (!terms.length) return "0";
+  return terms.map((t) => `if({{@${t.qid}${t.row !== undefined ? `[${t.row}]` : ""}}} == "${String(t.code).replace(/["\\]/g, "\\$&")}", ${t.grade}, 0)`).join(" + ");
+}
+
 function embeddedField(e: Json, fid: string, issues: Issue[]): CanonicalEmbeddedField | null {
   const name = str(e.Field || e.Description);
   if (!name) return null;
@@ -973,6 +1028,9 @@ function embeddedField(e: Json, fid: string, issues: Issue[]): CanonicalEmbedded
   const vt = str(e.VariableType);
   const dataType: CanonicalEmbeddedField["dataType"] = /Date/i.test(vt) ? "date" : /Scale|Number/i.test(vt) ? "decimal" : "string";
   if (!value) return { name, source: "url", dataType, sourceType: str(e.Type) || "Custom" };
+  const score = /^\s*\$\{gr:\/\/(SC_\w+)\/Score\}\s*$/.exec(value);
+  const expr = score ? scoreExpression(score[1]) : null;
+  if (expr !== null) return { name, source: "expression", value: expr, dataType: dataType === "string" ? "decimal" : dataType, sourceType: str(e.Type), expressionOverAnswers: true };
   if (/\$\{/.test(value)) {
     // a piped value: an expression over other answers or fields
     const converted = qsfPiping(value);

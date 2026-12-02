@@ -248,6 +248,12 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
   readBy?: Set<string>;
   /** I8 lifecycle: hand back the respondent's final state (for an export) — never put in a report */
   keepState?: boolean;
+  /**
+   * I2 (2026-12-02): a multi-select is answered with every plain answer it shows (and the "deepest" look-ahead
+   * keeps that on a tie). A condition several pages on can need many answers here — a ranking carried from it, then
+   * a score over the ranks — which no look-ahead from this page can see.
+   */
+  wide?: boolean;
 } = {}): RuntimeWalk & { seen: Set<string>; state?: ResponseState; forceLost?: string[] } {
   const rnd = mulberry(seed);
   const readBy = strategy === "deepest" ? (opts.readBy ?? readByOthers(def)) : null;
@@ -258,6 +264,14 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
   const fixedHidden = new Map<string, unknown>();
   const checkFixed = () => { for (const [id, v] of fixedHidden) if (JSON.stringify(state.answers[id]) !== JSON.stringify(v) && !(walk.forceLost ??= []).includes(id)) walk.forceLost.push(id); };
   const state: ResponseState = createResponseState(def, { seed, embedded: opts.embedded ?? {} });
+  const plainCodes = (q: Question) => (q.options ?? []).filter((o) => !o.flags?.includes("exclusive") && !o.flags?.includes("other_specify") && o.logic?.visibility !== "always_hide").map((o) => o.code);
+  const wideOf = (q: Question): unknown => {
+    if (!opts.wide || (q.type !== "multi_select" && q.type !== "multi_dropdown")) return undefined;
+    const codes = plainCodes(q);
+    const max = q.validation.find((v) => v.kind === "max_selections")?.value;
+    return codes.length ? (typeof max === "number" ? codes.slice(0, max) : codes) : undefined;
+  };
+  const answer = (q: Question, step: RuntimeStep & { kind: "page" }) => { const shown = shownAs(def, q, state, step.loop); return wideOf(shown) ?? answerFor(shown, strategy, rnd); };
   try {
     /* I2: a hidden question the scenario fixes holds from the start — a flag the source's script sets before it is read, on no page the walk visits first */
     for (const [id, v] of Object.entries(opts.force ?? {})) {
@@ -301,7 +315,7 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
           answered.add(q.id);
           walk.questions++;
           /* I8: a behavioural scenario fixes some answers; every other question is answered by the strategy */
-          const v = opts.force && q.id in opts.force ? opts.force[q.id] : answerFor(shownAs(def, q, state, step.loop), strategy, rnd);
+          const v = opts.force && q.id in opts.force ? opts.force[q.id] : answer(q, step);
           if (v !== undefined) setAnswer(def, state, q.id, v, step.loop ?? null);
         }
         settleForcedAnswers(def, state, step, {});
@@ -330,6 +344,7 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
           const gridRows = isGrid ? (shownAs(def, q, state, step.loop).rows ?? []) : [];
           const values: unknown[] = isNumber ? numberCandidates(def, shownAs(def, q, state, step.loop))
             : isGrid ? cands.map((o) => Object.fromEntries(gridRows.map((r) => [String(r.code), o.code])))
+            : isMulti && opts.wide ? [cands.filter((o) => !o.flags?.includes("exclusive")).map((o) => o.code), ...cands.map((o) => [o.code])]
             : [...cands.map((o) => (isMulti ? [o.code] : o.code)), ...(isMulti ? [cands.filter((o) => !o.flags?.includes("exclusive")).map((o) => o.code)] : [])];
           if (values.length < 2) continue;
           for (const value of values) {
@@ -351,7 +366,12 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
              * already switches on ("S15 is not 5 …" is true while S15 is empty), so every answer to S05 looked
              * equally deep and the first one — the screening one — was kept.
              */
-            const ends = rest.filter((x) => x.kind === "end" && (x as { status?: string }).status !== "complete").length;
+            /*
+             * Every end counts, "complete" ones too: a panel survey ends its terms as completes that redirect with a
+             * status code (Qualtrics "End of Survey" + inbound_code), so "Under 18 → end (complete)" is a term all the
+             * same. The survey's own last end is in every candidate's list alike, so it decides nothing.
+             */
+            const ends = rest.filter((x) => x.kind === "end").length;
             const better = !best || ahead > best.ahead || (ahead === best.ahead && (ends < best.ends || (ends === best.ends && shown > best.shown)));
             if (better) best = { value, ahead, ends, shown };
           }
@@ -363,7 +383,7 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
         settleForcedAnswers(def, state, step, {});
         forceHidden();
         qs = visibleQuestions(def, step, state, {});
-        for (const q of qs.filter((x) => !answered.has(x.id))) { answered.add(q.id); walk.questions++; const v = opts.force && q.id in opts.force ? opts.force[q.id] : answerFor(shownAs(def, q, state, step.loop), strategy, rnd); if (v !== undefined) setAnswer(def, state, q.id, v, step.loop ?? null); }
+        for (const q of qs.filter((x) => !answered.has(x.id))) { answered.add(q.id); walk.questions++; const v = opts.force && q.id in opts.force ? opts.force[q.id] : answer(q, step); if (v !== undefined) setAnswer(def, state, q.id, v, step.loop ?? null); }
       }
       checkFixed();
       for (const q of qs) walk.seen.add(q.id);

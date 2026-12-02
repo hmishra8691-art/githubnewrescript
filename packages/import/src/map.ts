@@ -1,6 +1,6 @@
 import { SurveyDefinition, PanelConfig, Localization, LanguageConfig, resolveVariant, type Condition, type FlowNode, type Question, type ImportMapEntry, type Quota } from "@rescript/schema";
 import { reconstruct, type Reconstruction } from "./reconstruct.js";
-import { runQualityCheck, listBlocks, constantCondition, recordTranslation, codeGate, gateReason, ensureBranchNames, reviewSurvey } from "@rescript/engine";
+import { rowColumn, runQualityCheck, listBlocks, constantCondition, recordTranslation, codeGate, gateReason, ensureBranchNames, reviewSurvey } from "@rescript/engine";
 import type {
   CanonicalSurvey, CanonicalQuestion, CanonicalQuota, CanonicalOption, CExpr, CFlow, CSkipTarget, Issue, CanonicalKind, CanonicalEmbeddedField, InventoryItem,
 } from "./canonical.js";
@@ -638,7 +638,24 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     else mapping.push({ kind: "embedded", source: x.name, rescript: name });
     let value = x.value;
     let source = x.source;
-    if (source === "expression" && value) {
+    if (source === "expression" && value && x.expressionOverAnswers) {
+      /* an expression the adapter built over answers: each token is the answer itself (the variable, or a matrix row's column) */
+      const missing: string[] = [];
+      value = value.replace(/\{\{@(\w+)(?:\[([^\]]+)\])?\}\}/g, (whole, sid: string, row?: string) => {
+        const q = idOf.has(sid) ? built.find((b) => b.id === idOf.get(sid)) : undefined;
+        if (!q) { missing.push(sid); return whole; }
+        if (row === undefined) return q.variableName;
+        if (!q.rows.some((r) => String(r.code) === row)) { missing.push(`${sid}[${row}]`); return whole; }
+        return rowColumn(q.variableName, row);
+      });
+      if (missing.length) {
+        issues.push({ location: `Embedded ${x.name}`, type: "converted", severity: "medium", message: `Embedded variable ${x.name} is computed from answers to ${[...new Set(missing)].slice(0, 4).join(", ")}, which were not imported; it was imported as a fixed value.`, suggestion: "Rewrite its value as an expression in Architect.", autoAttempted: true });
+        source = "static";
+      } else {
+        const it = inventory.find((i) => i.feature === "embedded" && i.sourceId === x.name);
+        if (it) { it.status = "imported"; it.note = "computed from the graded answers (a Qualtrics scoring category's Score)"; }
+      }
+    } else if (source === "expression" && value) {
       const one = /^\{\{@(\w+)\}\}$/.exec(value.trim());
       if (one && idOf.has(one[1])) value = built.find((b) => b.id === idOf.get(one[1]))?.variableName ?? value;
       else if (/\{\{@/.test(value)) { issues.push({ location: `Embedded ${x.name}`, type: "converted", severity: "medium", message: `Embedded variable ${x.name} is set from “${x.value}”, which is not an expression Rescript can evaluate; it was imported as a fixed value.`, suggestion: "Rewrite its value as an expression in Architect.", autoAttempted: true }); source = "static"; }

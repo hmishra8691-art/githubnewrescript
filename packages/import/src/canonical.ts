@@ -213,6 +213,12 @@ export interface CanonicalEmbeddedField {
   dataType?: "string" | "integer" | "decimal" | "boolean" | "date" | "datetime" | "url";
   /** the source's own description of the field */
   sourceType?: string;
+  /**
+   * The value is an expression whose `{{@ID}}` / `{{@ID[row]}}` tokens are ANSWERS to read (the mapper writes each
+   * as the question's variable, or the matrix row's column), not text piped into a fixed value. Set by an adapter
+   * that built the expression itself (a Qualtrics scoring category's Score).
+   */
+  expressionOverAnswers?: boolean;
 }
 
 /** the survey flow — the architecture, not just the questions (§6) */

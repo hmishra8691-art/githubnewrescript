@@ -232,9 +232,18 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
     return { values: { [tq.id]: /^multi/.test(tq.type) ? [o.code] : o.code }, embedded: {}, given: [`${tq.code} = ${o.label}`] };
   };
 
+  /* the conditions a question's place in the flow puts on it: each branch it sits inside, each block's own display logic */
+  const enclosing = new Map<string, CExpr[]>();
+  const encl = (fs: CFlow[], conds: CExpr[]) => { for (const x of fs) {
+    if (x.t === "block") { const cs = x.displayLogic ? [...conds, x.displayLogic] : conds; for (const pg of x.pages) for (const id of pg) enclosing.set(id, cs); }
+    if ("children" in x) encl(x.children, x.t === "branch" ? [...conds, x.when] : conds);
+  } };
+  encl(c.flow, []);
+
   const add = (s: Omit<Scenario, "given">, e: CExpr) => {
-    const f = drive(e, s.met);
-    if (typeof f === "string") { out.push({ ...s, given: [], result: "not_testable", observed: f }); return; }
+    const f0 = drive(e, s.met);
+    if (typeof f0 === "string") { out.push({ ...s, given: [], result: "not_testable", observed: f0 }); return; }
+    let f: Force = f0;
     if (ran >= max || Date.now() > deadline) { out.push({ ...s, given: f.given, result: "not_run", observed: ran >= max ? `more than ${max} scenarios — not run` : "the time budget for scenarios ran out — not run" }); return; }
     ran++;
     /* a scenario about one question stops once the walk is past it; one about how the interview ends runs to the end */
@@ -246,12 +255,40 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
      * testable, never a pass by absence.
      */
     const group = target && rid.get(target) ? drawGroup.get(rid.get(target)!) : undefined;
-    const walkOnce = (seed: number) => walkSurvey(def, "deepest", seed, { force: f.values, embedded: f.embedded, readBy, ...(target && rid.get(target) ? { stopAfter: rid.get(target) } : {}) });
+    const walkOnce = (seed: number, wide = false) => walkSurvey(def, "deepest", seed, { force: f.values, embedded: f.embedded, readBy, wide, ...(target && rid.get(target) ? { stopAfter: rid.get(target) } : {}) });
     let w = walkOnce(7);
     if (group) {
       let k = 0;
       while (![...group].some((id) => w.seen.has(id)) && ++k < DRAWS) w = walkOnce(7 + k);
       if (![...group].some((id) => w.seen.has(id))) { out.push({ ...s, given: f.given, result: "not_testable", observed: `${name(target!)} is inside a randomizer that shows only some of its elements, and none of ${DRAWS} draws presented its element` }); return; }
+    }
+    /*
+     * I2 (2026-12-02): a target inside a branch is shown only on the branch's path, and the walk may well take
+     * another (an answer that enters the branch looked no deeper from where it was given). When the target is not
+     * shown, the scenario is tried once more giving also what takes the walk into each branch it sits inside.
+     */
+    const anc = s.expect.shown && s.met ? (enclosing.get(s.expect.shown) ?? []) : [];
+    if (s.expect.shown && anc.length && !w.seen.has(rid.get(s.expect.shown) ?? "")) {
+      const f2 = drive({ t: "group", op: "and", children: [...anc, e] }, true);
+      if (typeof f2 !== "string") {
+        for (const wide of [false, true]) {
+          const w2 = walkSurvey(def, "deepest", 7, { force: f2.values, embedded: f2.embedded, readBy, wide, stopAfter: rid.get(s.expect.shown) });
+          if (w2.seen.has(rid.get(s.expect.shown) ?? "")) { w = w2; f = f2; break; }
+        }
+      }
+    }
+    /*
+     * I2 (2026-12-02): an answer the scenario gives is to a question the walk never reached — its own condition
+     * depends on something several pages back (Q18_2 is asked only when a score over the ranks of Q17 is 1 or more,
+     * so only when Q15 had two or more answers). The walk is tried once more with every multi-select answered in full;
+     * if the question is still not reached, what the scenario gives never held, and it is not testable — never a fail
+     * of the rule it tests.
+     */
+    const unreached = (x: typeof w) => Object.keys(f.values).filter((id) => { const q = def.questions.find((y) => y.id === id); return !!q && !(q.settings as { hidden?: boolean } | undefined)?.hidden && !x.seen.has(id); });
+    if (s.expect.shown && unreached(w).length && !w.seen.has(rid.get(s.expect.shown) ?? "")) {
+      const w2 = walkOnce(7, true);
+      if (!unreached(w2).length) w = w2;
+      else { out.push({ ...s, given: f.given, result: "not_testable", observed: `${unreached(w2).map((id) => def.questions.find((q) => q.id === id)?.code ?? id).join(", ")}, which the scenario answers, is not reached on any walk tried — ${/^(screened|over_quota|terminated|quality)/.test(String(w2.end)) ? `every walk ends ${w2.end} before it` : "its own conditions are not met on the way"}` }); return; }
     }
     if (w.forceLost?.length) { out.push({ ...s, given: f.given, result: "not_testable", observed: `${w.forceLost.map((id) => def.questions.find((q) => q.id === id)?.code ?? id).join(", ")} is worked out again by the survey on later pages, so the value the scenario gave it does not hold` }); return; }
     const seen = (src: string) => { const id = rid.get(src); return !!id && w.seen.has(id); };
@@ -287,7 +324,8 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
   }
   const branches = (fs: CFlow[]) => { for (const f of fs) {
     if (f.t === "branch" && !f.sourceId.startsWith("unused_")) {
-      const first = firstQuestion(f.children); const end = f.children.find((x) => x.t === "end") as Extract<CFlow, { t: "end" }> | undefined;
+      /* the first question a respondent SEES in the branch — a hidden one (a variable the survey sets, hHOMvideo) is never "shown" */
+      const first = firstQuestion(f.children, (id) => !(def.questions.find((q) => q.id === rid.get(id))?.settings as { hidden?: boolean } | undefined)?.hidden); const end = f.children.find((x) => x.t === "end") as Extract<CFlow, { t: "end" }> | undefined;
       const rule = `branch ${f.description ?? f.sourceId}: ${exprText(f.when, c)}`;
       if (first && rid.has(first)) {
         add({ id: `branch:${f.sourceId}:met`, rule, kind: "branch", met: true, expect: { shown: first } }, f.when);
@@ -311,7 +349,7 @@ function flowOrder(c: CanonicalSurvey): string[] {
   if (!c.flow.length) out.push(...c.questions.map((q) => q.sourceId));
   return out;
 }
-function firstQuestion(fs: CFlow[]): string | undefined {
-  for (const f of fs) { if (f.t === "block" && f.pages[0]?.[0]) return f.pages[0][0]; if ("children" in f) { const x = firstQuestion(f.children); if (x) return x; } }
+function firstQuestion(fs: CFlow[], ok: (id: string) => boolean = () => true): string | undefined {
+  for (const f of fs) { if (f.t === "block") { const id = f.pages.flat().find(ok); if (id) return id; } if ("children" in f) { const x = firstQuestion(f.children, ok); if (x) return x; } }
   return undefined;
 }

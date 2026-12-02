@@ -128,7 +128,7 @@ baseline exists.
 | "After S1 ask how many cars they own…" proposed as "move S1 after Q10" | Fixed. It goes to the model to draft. Wrong proposals in the benchmark: 1.7% to 0 |
 | "Ask the open-end Q6 ahead of the attention check Q5" read as data cleaning | Fixed. Read as the move it is |
 | One edit on the 501-question survey at about 440 ms | **About 75 ms (27 November, 0308); the 100 ms target is met in Node.** Each edit no longer re-judges the survey it was given; zod rebuilt every recursive schema on every parse (now built once); the schema parse covers only the questions the edit changed; the quality check derives the variable dictionary once. Not yet measured in the editor in a browser |
-| How many of the 131 failing import scenarios are the scenario builder's fault | **Examined (27 November, 0310 and 0311).** Most were the builder's or the walker's; one was an engine bug that moved real respondents past pages (fixed in 0310). 58.3% → 84.8%; see “I2, examined” below |
+| How many of the 131 failing import scenarios are the scenario builder's fault | **Examined (27 November, 0310 and 0311).** Most were the builder's or the walker's; one was an engine bug that moved real respondents past pages (fixed in 0310). 58.3% → 84.8%, then 93.6% on 2 December (0321: Qualtrics scoring imported, which had made six questions unreachable); see “I2, examined” below |
 
 ### M1, the column store (2 December)
 
@@ -213,6 +213,27 @@ qualtrics_1) and are **not explained yet**.
 grid cells, values computed by an unread script), flags the survey recomputes, randomizer elements never drawn.
 
 Tests: `packages/import/src/i2Scenarios.test.ts` (five; all fail on the code before), `flowSetOnce.test.ts` (engine).
+
+**The six unexplained, explained (2 December, 0321).** After: 278 passed, 19 failed (93.6%), 122 not testable.
+
+| Scenario | Cause | Whose fault | Done |
+| --- | --- | --- | --- |
+| qualtrics_2 Q19_1, Q19_2, Q19_3 (and Q18_1 to Q18_3 before them) | A Qualtrics **scoring category**: `Score_Q17_1` is set from `${gr://SC_…/Score}` and the Q18/Q19 questions are shown when it is 1 or more. The import kept the pipe as literal text, so the condition was never true and **those six questions could never be shown to a respondent** | **Import** | A field whose value is one category's Score becomes an expression summing the grades of the chosen answers (single and multi choices, carried-forward choices, grid cells). The same pattern is in qualtrics_4 (nine categories over a grid). A Score inside other text, or another `gr://` value, is still kept as text and reported |
+| qualtrics_2 Q19_2, Q19_3, Q28 | Reaching them needs two or more answers several pages back (a ranking carried from a multi-select, then the score over its ranks); the walk answers a multi-select with one answer | Walker | When a question the scenario answers is not reached, the walk is tried again with every multi-select answered in full; if it is still not reached, the scenario is not testable ("not reached on any walk tried"), never a fail of the rule |
+| qualtrics_1 Q28.Estimated Share | Every term in this survey ends as a "complete" that redirects with a status code (a panel convention), so the walker's tie-break, which counted only non-complete ends, chose "Under 18" | Walker | Every end counts in the tie-break |
+| qualtrics_2 hQ31_pipe | The question sits inside a branch on Q11 the walk did not enter | Builder | When the target is not shown, the scenario is tried again giving also what enters each branch and block it sits inside |
+
+The same changes moved others: 15 decipher_5 scenarios pass (videos and C1 to C4 were inside branches; and one
+branch scenario expected a hidden picker to be "shown", now it checks the first question a respondent sees), and 12
+qualtrics_5 scenarios that were not testable now pass. **A correction:** I wrote above that decipher_5's failures
+were the missing quota sheet; they were not. Five decipher_4 scenarios moved from fail to not testable: their answers
+are to questions behind the GRADUATE term that every walk hits without the quota sheet.
+
+**What still fails (19):** all decipher_4, all the quota sheet. The bench baseline still records 58.3% (it is rewritten
+only by a full `pnpm bench --update-baseline`).
+
+Tests: four more in `i2Scenarios.test.ts` (a scored QSF built for the test, run through the engine; complete-status
+terms; a hidden first question; the corpus files with no failure left).
 
 ### Fraud — recorded automation, and what it showed (26 November)
 
@@ -797,7 +818,7 @@ Done means built and tested as described above, not that its Level 5 threshold i
 | AI design agents (8) | A3, A5, A6, A7, A15 | A2 (about 90 of 850 cases), A4 (loop built, no model), A8 (reasons in plans, not on screen) | |
 | Programming (6) | P2, P3 | P1 (edit target met in Node, 0308; browser not measured), P5 (engine, route and screen, 0309; route not called over HTTP) | P4, P11 |
 | Analytics (6) | M2, M3, M4 (screens tested against a fake backend), M5, M10 | M1 (column store, kernel and pre-aggregates in memory, 0319; not yet on disk) | |
-| Import (6) | I3, I5, I6 | I1 (10 of 300 files), I2 (examined: 84.8%; 40 of 46 failures need the Decipher quota sheet, 6 unexplained), I4 (stored and billed at $0.002 a response, 0302, migration 0116) | |
+| Import (6) | I3, I5, I6 | I1 (10 of 300 files), I2 (93.6%, 0321; the 19 failures left all need the Decipher quota sheet), I4 (stored and billed at $0.002 a response, 0302, migration 0116) | |
 | Reporting (6) | R1, R2, R3, R4, R5 (with republish), R6 (not run against a database) | | |
 | Qualitative (6) | Q3 (no real model or speech run), Q4, Q6, Q7 | Q5 (AI interviews; live groups wait on Q2) | Q2 |
 | Fraud (6) | F3, F4 (typing and pointer summaries collected, sanitised and read by four rules), F6, F11 | F5 (typing, paste, style and duplicate signs combined into a probability, 0320; ratios assumed, content not judged by a model) | F2 |
