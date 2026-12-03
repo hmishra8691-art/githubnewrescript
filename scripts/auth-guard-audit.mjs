@@ -18,7 +18,14 @@ import { join, relative } from "node:path";
 
 const ROOT = "apps/studio/app/api";
 /* requireApiKey (P2-13): the public API's gate — a bearer key resolved to its owner, who is then held to requireProjectFor */
-const GUARDS = ["requireUser", "requireProject", "requireProjectFor", "requireEditRight", "requireEditRightFor", "requireAdmin", "requireApiKey"];
+/*
+ * `requireDraftRight` (P7, co-editing) is a guard for ONE handler: the draft autosave. It lets a second editor write
+ * beside the lock holder when the project's owner has switched co-editing on, which is safe only because that
+ * write is refused by its revision when stale and then reconciled. No other write has that property, so the audit
+ * fails any other handler that uses it (DRAFT_RIGHT_ONLY below).
+ */
+const GUARDS = ["requireUser", "requireProject", "requireProjectFor", "requireEditRight", "requireEditRightFor", "requireDraftRight", "requireAdmin", "requireApiKey"];
+const DRAFT_RIGHT_ONLY = "surveys/[id]/draft/route.ts PUT";
 
 /**
  * SHARED GATES — helpers in `lib/` that several routes call instead of a
@@ -528,6 +535,10 @@ for (const file of files) {
      * about capability and has nothing to do with who currently holds the
      * lock.
      */
+    if (/requireDraftRight\s*\(/.test(body) && `${rel} ${verb}` !== DRAFT_RIGHT_ONLY) {
+      failures.push(`${rel} ${verb} — uses requireDraftRight, which lets a co-editor write without the lock: only the revision-guarded draft save may (P7)`);
+      continue;
+    }
     const asksForLocked = LOCKED_CAPABILITIES.filter((c) => body.includes(`"${c}"`));
     const usesEditRight = /requireEditRight(For)?\s*\(/.test(body);
     const exemptKey = `${rel} ${verb}`;

@@ -9,6 +9,9 @@
  *   P6   Tracker → Waves of this questionnaire: start tracking, track questions, limit a question to a wave,
  *        start the next wave; then, on a survey whose tracked scale was recoded since the last wave, the check
  *        names the break and the codes are put back in one edit
+ *   P7   a save refused as stale, with another editor's copy on the server (the sandbox's save seam plays the
+ *        server): their changes come into the editor, this editor's stay, the clash keeps this editor's and is
+ *        shown, and Undo takes back only this editor's own edit
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
@@ -164,6 +167,65 @@ if (run("p6")) {
     ok("the codes are put back in one edit; the rewording stays for a person to decide");
     await page.context().close();
   }
+}
+
+if (run("p7")) {
+  console.log("\nP7 — live co-editing");
+  const base = survey();
+  /* on the server, another editor has reworded Q1, added Q4, and put their own condition on Q3 */
+  const theirs = survey((d) => {
+    d.questions[0].text = "Is there a car in your household?";
+    d.questions.push({ id: "q4", code: "Q4", variableName: "Q4", type: "open_text", text: "Anything else?" });
+    d.flow[1].questionIds.push("q4");
+    d.questions[2].displayLogic = { type: "rule", source: { kind: "question", ref: "q1" }, operator: "selected", value: 1 };
+  });
+  const { page, errors, text, go } = await open(base);
+  page.on("dialog", (d) => d.accept());
+  await page.route("**/api/surveys/sandbox/versions", (r) => json(r, { versions: [{ id: "v1", version: "1.0", label: null, notes: null, created_at: "2026-12-01T10:00:00Z" }] }));
+  await page.route("**/api/surveys/sandbox/versions/v1", (r) => json(r, { version: { definition: base } }));
+  await go();
+  await openTabKey(page, "tracker");
+  await page.waitForSelector('[data-testid="wave-manager"]');
+  /* this editor's own work: start tracking waves, and limit Q3 to wave 1 (which writes display logic on Q3) */
+  await page.click('[data-testid="wave-start"]');
+  await page.waitForSelector('[data-testid="wave-sentence"]');
+  await page.click('[data-testid="wave-only"] summary');
+  await page.selectOption('[data-testid="wave-only-pick"]', "q3");
+  /* the next save will be refused as stale, with the other editor's copy in hand */
+  await page.evaluate((d) => window.__rescriptSaveFault("conflict", d), theirs);
+  await page.check('[data-testid="wave-only-Q3-W1"]');
+  await page.waitForSelector('[data-testid="coedit-notice"]', { timeout: 30_000 });
+  const said = await text('[data-testid="coedit-notice-sentence"]');
+  assert.match(said, /^2 changes from another editor's copy merged into yours \(Q4, Q1\)\. 1 thing was changed by both of you: yours is kept \(Q3 display logic\)\.$|^2 changes from another editor's copy merged into yours \(Q1, Q4\)\. 1 thing was changed by both of you: yours is kept \(Q3 display logic\)\.$/);
+  assert.match(await text('[data-testid="coedit-notice-conflicts"]'), /Q3 display logic: yours “.*WAVE.*”, theirs “.*q1.*”/);
+  assert.equal(await page.locator('[data-testid="save-conflict"], .save-state.conflict').count(), 0, "the editor is not stopped by the refusal");
+  ok("a stale save is reconciled: the other editor's two changes come in, and the one clash keeps this editor's with both values shown");
+
+  /* the editor now holds both: against the starting survey, their Q1 and Q4 and this editor's Q3 rule and waves */
+  await page.click('[data-testid="coedit-notice-close"]');
+  assert.match(await text('[data-testid="wave-sentence"]'), /is wave 1 of 1/);
+  await openTabKey(page, "versions");
+  await page.waitForSelector('[data-testid="vc-a"] option[value="v1"]', { state: "attached" });
+  const compare = async () => { await page.selectOption('[data-testid="vc-a"]', "v1"); await page.selectOption('[data-testid="vc-b"]', "__draft"); await page.click('[data-testid="vc-compare"]'); await page.waitForSelector('[data-testid="vc-summary"]'); return page.$$eval('[data-testid="vc-lines-line"]', (trs) => trs.map((t) => `${t.getAttribute("data-kind")} ${t.querySelector("th").textContent}`)); };
+  const both = await compare();
+  assert.ok(both.includes("changed Q1") && both.includes("added Q4") && both.includes("changed Q3"), both.join(" | "));
+  ok("the editor holds both people's work: their Q1 and Q4, and its own rule on Q3");
+
+  /*
+   * Undo takes back this editor's last edit (the limit on Q3). The other editor's work stays, and with this
+   * editor's rule gone the rule THEY put on Q3 is what the question now has.
+   */
+  const q3 = async () => { await compare(); return page.$$eval('[data-testid="vc-lines-line"]', (trs) => trs.filter((t) => t.querySelector("th").textContent === "Q3").map((t) => t.querySelector("td:last-child").textContent).join(" ")); };
+  assert.match(await q3(), /WAVE/);
+  await page.keyboard.press("Control+z");
+  await page.selectOption('[data-testid="vc-b"]', "v1");
+  const after = await compare();
+  assert.ok(after.includes("changed Q1") && after.includes("added Q4"), after.join(" | "));
+  const rule = await q3();
+  assert.ok(!/WAVE/.test(rule) && /Q1/.test(rule), rule);
+  assert.deepEqual(errors, []);
+  ok("Undo takes back this editor's own rule on Q3 and keeps the other editor's changes, including the rule they put there");
+  await page.context().close();
 }
 
 await browser.close();

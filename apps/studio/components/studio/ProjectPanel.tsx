@@ -17,7 +17,7 @@ interface Project {
   mediaDeliveryEmail: string | null;
   mediaDeliveryEnabled: boolean;
   locked: boolean;
-  collaboration: { requireLockToEdit?: boolean; allowConcurrentViewers?: boolean; lockMinutes?: number };
+  collaboration: { requireLockToEdit?: boolean; allowConcurrentViewers?: boolean; lockMinutes?: number; coedit?: boolean };
   updatedAt?: string;
 }
 
@@ -360,6 +360,15 @@ export function ProjectPanel() {
             onChange={(e) => void save({ collaboration: { ...p.collaboration, allowConcurrentViewers: e.target.checked } })}
           />
           <span>Others may open this project read-only while somebody is editing</span>
+        </label>
+        <label className="ax-toggle">
+          <input
+            type="checkbox" checked={p.collaboration.coedit === true}
+            disabled={!can.lockSettings || busy}
+            data-testid="pj-coedit"
+            onChange={(e) => void save({ collaboration: { ...p.collaboration, coedit: e.target.checked } })}
+          />
+          <span>Co-editing: a second editor may change the survey while somebody is editing. Their changes are merged, and a clash keeps each person&apos;s own until they look. Publishing still needs the edit lock.</span>
         </label>
         <label className="f" style={{ width: 210, marginTop: 6 }}>
           <span>The edit lock lasts (minutes)</span>

@@ -7,6 +7,7 @@ import {
 } from "@rescript/access";
 import { clearSessionCookie, loadPolicies, sessionIdFrom, type AccessPolicies } from "./authServer";
 import { decideProjectGate, type AccessRow, type MemberRow } from "./projectAccess";
+import { draftWriteVerdict } from "@rescript/engine";
 import { clientDb, platformDb, surveyDb, type Db } from "./db";
 
 /**
@@ -393,6 +394,39 @@ export async function loadLock(surveyId: string): Promise<LockRecord | null> {
     lockedByName: row.locked_by_name,
     lockedByUserCode: row.locked_by_code,
   };
+}
+
+/**
+ * CO-EDITING (P7): has the project's owner let a second editor save the draft while somebody holds the lock?
+ * Read from `surveys.collaboration.coedit`. Any failure to read it means no.
+ */
+export async function coeditEnabled(db: Db, surveyId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.from("surveys").select("collaboration").eq("id", surveyId).maybeSingle();
+    if (error || !data) return false;
+    return (data.collaboration as { coedit?: unknown } | null)?.coedit === true;
+  } catch { return false; }
+}
+
+/**
+ * THE RIGHT TO SAVE THE DRAFT — and only the draft. The lock holder has it, as before. With co-editing switched
+ * on by the owner, so has a second person whose membership allows editing while a live session holds the lock:
+ * the draft save names the revision it was made on, the database refuses a stale one, and the editor then
+ * reconciles the two sets of changes instead of overwriting (packages/engine coedit.ts). Publishing, versions and
+ * every other write still go through `requireEditRight` and need the lock itself.
+ */
+export async function requireDraftRight(req: NextRequest, surveyId: string): Promise<(ProjectContext & { lock: LockRecord; coEditor: boolean }) | GuardFailure> {
+  const ctx = await requireProject(req, surveyId, "survey.edit");
+  if (isFailure(ctx)) return ctx;
+  const lock = await loadLock(ctx.surveyId);
+  const live = !!lock && lockStatus(lock, ctx.user.policies.lock) === "held" && lock.holderSessionLive !== false;
+  if (lock && live && lock.lockedBySessionId !== ctx.user.sessionId && can(ctx.grant, "survey.edit") && (await coeditEnabled(ctx.db, ctx.surveyId))) {
+    const v = draftWriteVerdict({ canEdit: true, lock: { sessionId: lock.lockedBySessionId, userId: lock.lockedByUserId, live }, sessionId: ctx.user.sessionId, coedit: true });
+    if (v.allowed) return { ...ctx, lock, coEditor: v.as === "co_editor" };
+  }
+  const own = await requireEditRightFor(ctx, "survey.edit");
+  if (isFailure(own)) return own;
+  return { ...own, coEditor: false };
 }
 
 export async function requireEditRightFor(

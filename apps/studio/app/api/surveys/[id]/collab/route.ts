@@ -5,7 +5,8 @@ import {
   lockBanner, lockStatus, roleSourceNote, roleSummary,
   type PresenceEntry,
 } from "@rescript/access";
-import { isFailure, loadLock, requireProject, type ProjectContext } from "@/lib/guard";
+import { draftWriteVerdict } from "@rescript/engine";
+import { coeditEnabled, isFailure, loadLock, requireProject, type ProjectContext } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -152,6 +153,22 @@ async function handle(req: NextRequest, ctx: ProjectContext, report: boolean) {
   const present = activePresence(rawPresence, user.policies.presence);
   const status = lockStatus(lock, user.policies.lock);
   const iHoldLock = !!lock && lock.lockedBySessionId === user.sessionId && status === "held";
+  /*
+   * P7 — CO-EDITING. With the owner's switch on, a second person who may edit is not read-only while a live
+   * session holds the lock: they save the draft beside the holder (the same verdict the draft route applies).
+   * Everybody in a co-edited project is also told the draft's revision, so an editor that is behind fetches and
+   * reconciles without waiting to be refused.
+   */
+  const coedit = await coeditEnabled(db, surveyId);
+  const iCoEdit = !iHoldLock && coedit && draftWriteVerdict({
+    canEdit: can(ctx.grant, "survey.edit"), sessionId: user.sessionId, coedit,
+    lock: lock ? { sessionId: lock.lockedBySessionId, userId: lock.lockedByUserId, live: status === "held" && lock.holderSessionLive !== false } : null,
+  }).allowed;
+  let draftRevision: number | null = null;
+  if (coedit) {
+    const { data: rev } = await db.from("surveys").select("revision").eq("id", surveyId).maybeSingle();
+    draftRevision = typeof rev?.revision === "number" ? rev.revision : null;
+  }
 
   return NextResponse.json({
     project: { id: ctx.survey.id, code: ctx.survey.code, title: ctx.survey.title, status: ctx.survey.status, locked: ctx.survey.locked },
@@ -188,8 +205,11 @@ async function handle(req: NextRequest, ctx: ProjectContext, report: boolean) {
        * loses it mid-session falls back to read-only on the next tick rather
        * than staying editable until it tries to save.
        */
-      readOnly: !iHoldLock,
+      readOnly: !iHoldLock && !iCoEdit,
+      /** P7: editing the draft beside the lock holder */
+      coEditing: iCoEdit,
     },
+    coedit: { enabled: coedit, draftRevision },
     lock: {
       status,
       mine: iHoldLock,

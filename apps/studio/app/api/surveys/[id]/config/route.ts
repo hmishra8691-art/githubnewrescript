@@ -155,6 +155,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       const out: Record<string, unknown> = {};
       if ("requireLockToEdit" in c) out.requireLockToEdit = !!c.requireLockToEdit;
       if ("allowConcurrentViewers" in c) out.allowConcurrentViewers = !!c.allowConcurrentViewers;
+      /* P7: a second editor may save the draft beside the lock holder (their changes are merged, never overwritten) */
+      if ("coedit" in c) out.coedit = !!c.coedit;
       if ("lockMinutes" in c) {
         const n = Number(c.lockMinutes);
         if (!Number.isFinite(n) || n < 1 || n > 480) return NextResponse.json({ error: "lockMinutes must be between 1 and 480" }, { status: 400 });

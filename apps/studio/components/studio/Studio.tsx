@@ -845,6 +845,7 @@ function StudioShell({ collaboration }: { collaboration: boolean }) {
    * The sandbox has no project row and no lock, so it stays editable: it is a
    * fixture for the browser suites, not a real project.
    */
+  const coEditSaid = React.useRef(false);
   React.useEffect(() => {
     if (!collaboration) { s.setReadOnly(false); return; }
     if (collab.status !== "ready" || !collab.state) return;
@@ -866,8 +867,34 @@ function StudioShell({ collaboration }: { collaboration: boolean }) {
           : `${lock.heldBy.name} is editing this project. You have read-only access until the editing lock is released.`
         : "Preparing edit mode…";
     s.setReadOnly(me.readOnly, reason);
+    /* P7: said once when this session starts editing beside the lock holder */
+    if (me.coEditing && !coEditSaid.current) { coEditSaid.current = true; s.toast(`You are editing alongside ${lock.heldBy?.name ?? "another editor"}. Each other's changes are merged as you both save.`); }
+    if (!me.coEditing) coEditSaid.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collab.status, collab.state?.me.readOnly, collab.state?.lock.heldBy?.userId, collab.state?.me.role, s.surveyDbId]);
+  }, [collab.status, collab.state?.me.readOnly, collab.state?.me.coEditing, collab.state?.lock.heldBy?.userId, collab.state?.me.role, s.surveyDbId]);
+
+  /*
+   * P7 — CO-EDITING: the poll says the server's draft is ahead of this editor. Fetch it and reconcile now (the
+   * other person's changes come in, this editor's stay) instead of waiting for a save to be refused.
+   */
+  const serverRevision = collab.state?.coedit?.enabled ? collab.state.coedit.draftRevision : null;
+  React.useEffect(() => {
+    if (!collaboration || serverRevision === null || serverRevision === undefined) return;
+    const mine = s.currentRevision();
+    if (mine === null || serverRevision <= mine) return;
+    let live = true;
+    void (async () => {
+      try {
+        const r = await fetch(`/api/surveys/${encodeURIComponent(s.surveyDbId)}/draft`, { cache: "no-store" });
+        const d = await r.json().catch(() => null) as { draft_definition?: unknown; revision?: number | null } | null;
+        if (!live || !r.ok || !d?.draft_definition || typeof d.revision !== "number") return;
+        const other = collab.state?.presence.find((p) => !p.isMe && p.activity === "editing")?.name ?? collab.state?.lock.heldBy?.name ?? null;
+        s.syncFromServer(d.draft_definition, d.revision, other);
+      } catch { /* the next tick tries again */ }
+    })();
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serverRevision, s.surveyDbId]);
 
   /* read-only AND on a tab that edits the survey: the controls go inert */
   const roPanel = collaboration && collab.readOnly && EDITING_TABS.has(tab);
@@ -1041,6 +1068,19 @@ function StudioShell({ collaboration }: { collaboration: boolean }) {
             <p className="save-blocker-msg">Not applied — kept in the question's <strong>Notes</strong> for you to review (respondents do not see them):</p>
             <ul className="save-blocker-list" data-testid="paste-notice-review">{s.pasteNotice.review.map((a, i) => <li key={i}>{a}</li>)}</ul>
           </>)}
+        </div>
+      )}
+      {s.coeditNotice && (
+        <div className="save-blocker data-protect" role="status" data-testid="coedit-notice">
+          <div className="save-blocker-head">
+            <strong>Changes by another editor</strong>
+            <button className="btn small" data-testid="coedit-notice-close" onClick={() => s.dismissCoeditNotice()}>OK</button>
+          </div>
+          <p className="save-blocker-msg" data-testid="coedit-notice-sentence">{s.coeditNotice.sentence}</p>
+          {s.coeditNotice.conflicts.length > 0 && (
+            <ul className="save-blocker-list" data-testid="coedit-notice-conflicts">{s.coeditNotice.conflicts.slice(0, 12).map((c, i) => <li key={i}><strong>{c.where}</strong> {c.what}: yours “{c.mine}”, theirs “{c.theirs}”</li>)}</ul>
+          )}
+          <p className="save-blocker-msg muted">Undo takes back your own edits only.</p>
         </div>
       )}
       {s.dataProtectNotice && (

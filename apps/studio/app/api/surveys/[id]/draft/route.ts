@@ -4,7 +4,7 @@ import { observed } from "@rescript/storage/observe";
 import { guardLiveData } from "@/lib/liveDataGuard";
 import { SurveyDefinition, normalizeAsParsed } from "@rescript/schema";
 import { droppedFieldPaths, ensureElementIds } from "@rescript/engine";
-import { audit, isFailure, requireEditRight, requireProject } from "@/lib/guard";
+import { audit, isFailure, requireDraftRight, requireEditRight, requireProject } from "@/lib/guard";
 import { scriptAuditRows } from "@/lib/scriptAuditLog";
 import { readJsonBody } from "@/lib/compressedBody";
 
@@ -43,7 +43,8 @@ const NEEDS_GUARD_MIGRATION =
   "Autosave's stale-write guard needs supabase/migrations/0004_revisions.sql applied. Your work is safe — nothing was overwritten — but this save was not applied, to avoid silently disabling the protection that stops one editor's save from clobbering another's. Use Save version until then.";
 
 export const PUT = observed(async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
-  const gate = await requireEditRight(req, params.id, "survey.edit");
+  /* P7: the lock holder, or with co-editing on a second editor beside them (see requireDraftRight) */
+  const gate = await requireDraftRight(req, params.id);
   if (isFailure(gate)) return gate.response;
 
   // plain or gzip (the editor compresses large drafts: lib/compressedBody.ts); too large once decompressed → 413

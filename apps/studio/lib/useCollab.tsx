@@ -32,6 +32,8 @@ export interface CollabPresence {
 }
 
 export interface CollabState {
+  /** P7: co-editing on this project, and the draft's revision on the server (null when co-editing is off) */
+  coedit?: { enabled: boolean; draftRevision: number | null };
   project: { id: string; code: string; title: string; status: string; locked: boolean };
   me: {
     userId: string; userCode: string; name: string; sessionId: string;
@@ -43,6 +45,8 @@ export interface CollabState {
     canEdit: boolean; canShare: boolean; canManageMembers: boolean;
     canForceRelease: boolean; canComment: boolean;
     readOnly: boolean;
+    /** P7: editing the draft beside the lock holder (co-editing switched on by the owner) */
+    coEditing?: boolean;
   };
   lock: {
     status: "free" | "held" | "stale" | "orphaned" | "released" | "expired";

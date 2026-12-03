@@ -1051,7 +1051,60 @@ Not done:
   split this survey's own responses into waves.
 - `WAVE` is set by a fixed embedded field, so a response is marked with the wave published when it was started.
 
+### P7, live co-editing (0345)
+
+My reading: two people can change one questionnaire at the same time without one overwriting the other.
+
+What was there: one editor at a time. The edit lock belongs to one session, everyone else is read-only, and a save
+names the revision it was made on; the database refuses a stale save, and the editor then stopped with "this
+survey changed elsewhere".
+
+What is added:
+
+- **A stale save is reconciled, not refused for good.** The editor keeps the survey as it last had it in step
+  with the server. When a save is refused as stale, that copy, the editor's survey and the server's are merged
+  three ways (P8): the other person's changes come into the editor, this editor's stay, and the merged survey is
+  saved on the server's revision. A clash keeps this editor's value and is shown with both values. If the merge
+  would not give a survey that runs, the old refusal stands.
+- **Undo stays personal.** The undo history is carried across the merge, so Undo takes back this editor's own
+  edits and never the other person's.
+- **A second editor.** The project's owner can switch on "Co-editing" (Project → collaboration rules). Then a
+  second person whose membership allows editing is no longer read-only while somebody holds the lock: they save
+  the draft beside the holder. With nobody holding the lock they take it in the ordinary way.
+- **Following.** In a co-edited project the collaboration poll carries the draft's revision. An editor that is
+  behind fetches the draft and reconciles straight away; one with nothing of its own pending simply shows the
+  newer survey and stays clean.
+- **The lock still means something.** Only the draft save is opened to a co-editor
+  (`requireDraftRight`). Publishing, cutting a version, discarding the draft and every other write still need the
+  lock itself. The auth audit now fails any other route that uses the co-editor guard.
+
+Code: `packages/engine/src/coedit.ts` (`reconcileStale`, `draftWriteVerdict`); Studio `lib/guard.ts`
+(`requireDraftRight`, `coeditEnabled`), `api/surveys/[id]/draft` (PUT), `api/surveys/[id]/collab`,
+`api/surveys/[id]/config`, `components/studio/store.tsx` (`syncFromServer`, the reconcile on a stale save),
+`Studio.tsx`, `ProjectPanel.tsx`.
+
+Not done:
+
+- **It was not run with two real sessions against a database.** The engine logic is unit-tested, including a
+  chain of saves by two editors that converges. The editor's reconcile, the notice and Undo were run in a browser
+  with the sandbox's save seam playing the server. The guard, the collab changes and the poll-and-follow path were
+  type-checked only. Try it with two accounts on a test project before relying on it.
+- It is as live as saving: changes travel when a save lands (autosave, under a second after typing stops) and when
+  the poll notices a newer draft (every few seconds). There are no cursors, no character-by-character typing, and
+  no marker on the question the other person is in.
+- Two people typing in the same field at once is a clash: each keeps their own and is shown the other's. Nothing
+  merges inside a piece of text.
+- A co-editor's presence still shows as viewing: "editing" in the presence list is derived from the lock.
+- A co-editor's saves are not marked as such in the audit log (they are ordinary draft saves by that user).
+- The notice keeps the last reconcile only, and clashes are not kept anywhere after it is closed.
+- The undo history carried across a merge is the last 30 steps.
+- Co-editing is off unless the owner switches it on, per project.
+
 Tests:
+- `engine/coedit.test.ts` (5): both editors' changes survive; a clash keeps this editor's; following; a chain of
+  saves that converges; who may write the draft. `scripts/programming-phase3-browser.mjs`: 3 checks (a stale
+  save reconciled, both people's work in the editor, Undo). The auth audit refuses the co-editor guard anywhere
+  but the draft save (checked with a throwaway route).
 - `engine/waves.test.ts` (4): starting; the next wave and its baseline; a question limited to waves, through the
   real runtime visibility; the overview. `scripts/programming-phase3-browser.mjs`: 4 checks on the Tracker tab.
 - `engine/surveyMerge.test.ts` (9): list merge; fields, answers and questions merged without conflict; a conflict

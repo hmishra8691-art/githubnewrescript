@@ -2,7 +2,7 @@
 import React from "react";
 import type { Question } from "@rescript/schema";
 import { SurveyDefinition } from "@rescript/schema";
-import { normaliseQuestionOrder, canonicalizeSurveyConditions, ensureElementIds, migrateLegacyCustomCode, autoCodeAfterEdit, protectCollectedData, type ProtectedItem } from "@rescript/engine";
+import { normaliseQuestionOrder, canonicalizeSurveyConditions, ensureElementIds, migrateLegacyCustomCode, autoCodeAfterEdit, protectCollectedData, reconcileStale, mergeSurveys, type ProtectedItem } from "@rescript/engine";
 import { serialRunner, isOwnWrite, rememberSent } from "@/lib/draftSave";
 import { sendJson } from "@/lib/compressedBody";
 import { codesFrozenBy } from "@/lib/responseSummary";
@@ -208,6 +208,10 @@ export interface StudioState {
   /** true when stale-write protection is NOT active, so the header can say so */
   unguarded: boolean;
   toast(msg: string, kind?: "ok" | "err"): void;
+  /** P7: what the last reconcile with another editor's work brought in, and what clashed */
+  coeditNotice: { sentence: string; conflicts: { where: string; what: string; mine: string; theirs: string }[]; touched: string[]; at: number } | null;
+  dismissCoeditNotice(): void;
+  syncFromServer(serverDraft: unknown, serverRevision: number | null, who?: string | null): boolean;
 }
 
 const Ctx = React.createContext<StudioState | null>(null);
@@ -415,6 +419,34 @@ export function StudioProvider({
   const saveQueue = React.useRef(serialRunner<boolean>()).current;
   /** the last few definitions this editor sent — how a refusal is told from a lost answer (`isOwnWrite`) */
   const sentRef = React.useRef<SurveyDefinition[]>([]);
+  /*
+   * P7 — THE SURVEY AS THIS EDITOR LAST HAD IT IN STEP WITH THE SERVER: what it loaded, then each save the server
+   * took, then each server copy it reconciled with. It is the base of a three-way merge when a save is refused as
+   * stale or the collaboration poll says the draft has moved on (packages/engine coedit.ts).
+   */
+  const syncedRef = React.useRef<SurveyDefinition>(def);
+  const [coeditNotice, setCoeditNotice] = React.useState<{ sentence: string; conflicts: { where: string; what: string; mine: string; theirs: string }[]; touched: string[]; at: number } | null>(null);
+  /**
+   * Bring the server's copy and this editor's together. Returns false (and changes nothing) when the server's copy
+   * cannot be read or the merge would not give a survey that runs. The undo history is carried across: each kept
+   * step is merged with the server's copy too, so Undo takes back THIS editor's edits and never the other person's.
+   */
+  const reconcileRef = React.useRef<(serverRaw: unknown, serverRevision: number | null, who: string | null) => boolean>(() => false);
+  reconcileRef.current = (serverRaw, serverRevision, who) => {
+    const parsed = SurveyDefinition.safeParse(serverRaw);
+    if (!parsed.success) return false;
+    const server = ensureElementIds(parsed.data).def;
+    const base = syncedRef.current, mine = latest.current;
+    const r = reconcileStale(base, mine, server, who);
+    if (!r.ok || !r.def) return false;
+    const rebase = (stack: { def: SurveyDefinition; label: string }[]) => stack.slice(-30).flatMap((e) => { const m = mergeSurveys(base, e.def, server, { prefer: "mine" }); return m.ok && m.def ? [{ ...e, def: m.def }] : []; });
+    if (r.incoming || r.conflicts.length) setHistory(rebase(pastRef.current), rebase(futureRef.current));
+    syncedRef.current = server;
+    if (serverRevision !== null) { revisionRef.current = serverRevision; setRevision(serverRevision); }
+    if (r.def !== mine) { latest.current = r.def; setDef(r.def); }
+    if (r.incoming || r.conflicts.length) setCoeditNotice({ sentence: r.sentence, conflicts: r.conflicts.map((c) => ({ where: c.where, what: c.what, mine: c.mine, theirs: c.theirs })), touched: r.touched, at: Date.now() });
+    return true;
+  };
   const sandbox = surveyDbId === "sandbox";
   /*
    * TEST SEAM — `window.__rescriptSaveFault(kind)`, honoured ONLY in the
@@ -427,11 +459,13 @@ export function StudioProvider({
    * the save after it succeeds again. Ignored on a real survey.
    */
   const saveFault = React.useRef<"conflict" | "lock_lost" | "error" | null>(null);
+  /** P7 seam: the "server's copy" a simulated stale save is refused against, so the reconcile path runs in the sandbox */
+  const saveFaultDraft = React.useRef<unknown>(null);
   const faultShown = React.useRef(false);
   React.useEffect(() => {
     if (!sandbox) return;
-    const w = window as unknown as { __rescriptSaveFault?: (kind: string) => void };
-    w.__rescriptSaveFault = (kind) => { saveFault.current = kind === "conflict" || kind === "lock_lost" || kind === "error" ? kind : null; };
+    const w = window as unknown as { __rescriptSaveFault?: (kind: string, serverDraft?: unknown) => void };
+    w.__rescriptSaveFault = (kind, serverDraft) => { saveFault.current = kind === "conflict" || kind === "lock_lost" || kind === "error" ? kind : null; saveFaultDraft.current = kind === "conflict" ? serverDraft ?? null : null; };
     return () => { delete w.__rescriptSaveFault; };
   }, [sandbox]);
 
@@ -449,7 +483,13 @@ export function StudioProvider({
       // the /sandbox fixture has no database row — except for the fault a suite asked for (see the seam above)
       const fault = saveFault.current;
       saveFault.current = null;
-      if (fault === "conflict") setSaveState({ kind: "conflict", message: "this survey changed elsewhere; your save was refused", serverRevision: null });
+      if (fault === "conflict" && saveFaultDraft.current) {
+        /* a stale save with the server's copy in hand: reconcile exactly as the real path does */
+        const serverDraft = saveFaultDraft.current; saveFaultDraft.current = null;
+        if (reconcileRef.current(serverDraft, null, "another editor")) return true;
+        setSaveState({ kind: "conflict", message: "this survey changed elsewhere; your save was refused", serverRevision: null });
+      }
+      else if (fault === "conflict") setSaveState({ kind: "conflict", message: "this survey changed elsewhere; your save was refused", serverRevision: null });
       else if (fault === "lock_lost") setSaveState({ kind: "lock_lost", message: "This session is not currently holding the edit lock for the project.", recoverable: true, heldByName: null });
       else if (fault === "error") setSaveState({ kind: "error", message: "save failed (500)" });
       if (fault) { faultShown.current = true; return false; }
@@ -515,6 +555,15 @@ export function StudioProvider({
             setRevision(d.revision);
             return attempt(true);
           }
+          /*
+           * P7 — SOMEBODY ELSE'S WORK, NOT A DEAD END. The server's copy is merged with this editor's (their changes
+           * come in, these stay, a clash keeps this editor's and is shown), the server's revision is adopted and the
+           * merged survey is sent, once. If the merge cannot give a survey that runs, the refusal stands as before.
+           */
+          if (!retried && typeof d.revision === "number" && d.serverDraft && reconcileRef.current(d.serverDraft, d.revision, null)) {
+            console.info("[rescript:save] stale save reconciled with the server's copy", { surveyId: surveyDbId, baseRevision, serverRevision: d.revision });
+            return attempt(true);
+          }
           console.warn("[rescript:save] draft REFUSED (stale)", { surveyId: surveyDbId, baseRevision, serverRevision: d.revision, ms: Date.now() - startedAt });
           blocked.current = true;
           setSaveState({
@@ -566,6 +615,8 @@ export function StudioProvider({
           revisionRef.current = d.revision;
           setRevision(d.revision);
         }
+        /* the server now holds what was sent: that is the base for the next reconcile */
+        syncedRef.current = sent;
         if (d.unguarded) setUnguarded(true);
         /* the server kept something this editor had removed (live responses exist): lock on, and say what */
         if (Array.isArray(d.dataProtected) && d.dataProtected.length) {
@@ -917,6 +968,22 @@ export function StudioProvider({
       });
     },
     toast(msg, kind = "ok") { showToast(msg, kind); },
+    coeditNotice,
+    dismissCoeditNotice: () => setCoeditNotice(null),
+    /*
+     * P7: the collaboration poll says the server's draft has moved on. The server's copy is reconciled with this
+     * editor's now, without waiting for a save to be refused. With nothing of its own pending the editor simply
+     * shows the newer survey and stays clean; otherwise the merged survey is the next save.
+     */
+    syncFromServer(serverDraft, serverRevision, who) {
+      if (blocked.current || saveStateRef.current.kind === "saving") return false;
+      if (typeof serverRevision === "number" && revisionRef.current !== null && serverRevision <= revisionRef.current) return false;
+      const before = latest.current;
+      const hadOwn = JSON.stringify(before) !== JSON.stringify(syncedRef.current);
+      if (!reconcileRef.current(serverDraft, serverRevision, who ?? null)) return false;
+      if (hadOwn) { setDirty(true); setSaveState({ kind: "dirty" }); scheduleDraftSave(); }
+      return true;
+    },
   };
 
   /**
