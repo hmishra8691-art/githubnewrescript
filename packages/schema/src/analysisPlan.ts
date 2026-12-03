@@ -163,6 +163,54 @@ export const PlanWeighting = z.object({
 });
 export type PlanWeighting = z.infer<typeof PlanWeighting>;
 
+/**
+ * OPEN TEXT TO NUMBERS (Level 5 roadmap M9, Phase 3 — 2026-12-03): how one open-ended question becomes variables.
+ * A frame is a rule, not a result: the variables are computed from the answers every time a dataset is built
+ * (analytics textToNumbers.ts), so a new response is coded the moment it arrives and nothing stored can go stale.
+ *
+ *   codes      a code frame of words and phrases ("price" = price, cost*, "too expensive"); a code may sit in a net
+ *   list       a list of names to find, with their spellings (unaided brand awareness): mentions, first mention, count
+ *   number     the number in an answer typed as text ("about 3 or 4", "twenty-five", "£5.50")
+ *   sentiment  negative / neutral / positive, by the engine's word lists
+ */
+const FRAME_KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+export const TextFrameCode = z.object({
+  code: z.string().regex(FRAME_KEY),
+  label: z.string().min(1).max(160),
+  /** words and phrases, any of which codes the answer: a word matches a whole word; "cost*" matches by prefix; a phrase matches its words in order */
+  any: z.array(z.string().min(1).max(80)).max(80).default([]),
+  /** an answer holding any of these is not given this code */
+  not: z.array(z.string().min(1).max(80)).max(40).optional(),
+  /** do not code when the matched word is negated ("not expensive") */
+  unlessNegated: z.boolean().optional(),
+  /** the net this code counts towards */
+  net: z.string().regex(FRAME_KEY).optional(),
+});
+export const TextFrameItem = z.object({ code: z.string().regex(FRAME_KEY), label: z.string().min(1).max(160), aliases: z.array(z.string().min(1).max(80)).max(40).optional() });
+export const TextFrame = z.object({
+  id: z.string().min(1).max(60),
+  /** the open-ended variable it reads */
+  variable: z.string().min(1).max(80),
+  /** the stem of the variables it makes (default: the variable's own name) */
+  name: z.string().regex(FRAME_KEY).optional(),
+  kind: z.enum(["codes", "list", "number", "sentiment"]),
+  codes: z.array(TextFrameCode).max(120).optional(),
+  nets: z.array(z.object({ code: z.string().regex(FRAME_KEY), label: z.string().min(1).max(160) })).max(40).optional(),
+  items: z.array(TextFrameItem).max(300).optional(),
+  /** list: accept a near-miss spelling of a name of five letters or more (default true) */
+  fuzzy: z.boolean().optional(),
+  /** number: answers outside this range are treated as not a number, and counted */
+  min: z.number().optional(),
+  max: z.number().optional(),
+  /** number: a range ("2 to 3") becomes its midpoint (default), its low end or its high end */
+  range: z.enum(["mid", "low", "high"]).optional(),
+  /** number: "none", "never", "nothing" count as 0 (default true) */
+  noneIsZero: z.boolean().optional(),
+  note: z.string().max(400).optional(),
+});
+export type TextFrame = z.infer<typeof TextFrame>;
+export type TextFrameCode = z.infer<typeof TextFrameCode>;
+
 export const AnalysisPlan = z.object({
   /** IM9: the rim weighting every planned analysis runs with — see PlanWeighting */
   weightingScheme: PlanWeighting.optional(),
@@ -170,6 +218,8 @@ export const AnalysisPlan = z.object({
   tests: z.array(PlannedTest).default([]),
   derived: z.array(PlannedDerived).default([]),
   segments: z.array(PlannedSegment).default([]),
+  /** M9: open-ended questions turned into variables by rule — see TextFrame */
+  textFrames: z.array(TextFrame).optional(),
   /** who last wrote it — the engine's proposal, the copilot, or the researcher by hand */
   source: z.enum(["engine", "copilot", "researcher"]).optional(),
   updatedAt: z.string().optional(),

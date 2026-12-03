@@ -1,6 +1,7 @@
 import { stripHtmlText } from "./html.js";
 import type { AnalysisMethod, AnalysisPlan, AnalysisRole, MeasurementLevel, PlannedCrosstab, PlannedDerived, PlannedSegment, PlannedTest, Question, SurveyDefinition } from "@rescript/schema";
-import { ANALYSIS_METHODS, ANALYSIS_ROLES, MEASUREMENT_LEVELS } from "@rescript/schema";
+import { ANALYSIS_METHODS, ANALYSIS_ROLES, MEASUREMENT_LEVELS, TextFrame as TextFrameSchema } from "@rescript/schema";
+import type { TextFrame } from "@rescript/schema";
 import { buildAnalysisFramework, crosstabKey, freePlanId, isNonQuestionVariable, testKey } from "./analysisFramework.js";
 import type { IdMinter } from "./questionOps.js";
 import { advancedSuitability, gaborGrangerPattern, itemVariables, semModelFromDesign } from "./advancedMethods.js";
@@ -54,13 +55,17 @@ export type AnalysisAction =
   /** the ids in the order wanted; an id left out keeps its relative place after the ones named */
   | { op: "reorder_analysis_plan"; crosstabs?: string[]; tests?: string[] }
   /** IM9: the plan's rim weighting — variable → {option code or label: share}; shares are normalised per variable; null clears */
-  | { op: "set_weighting"; rim: { variable: string; targets: Record<string, number> }[] | null; cap?: [number, number]; basis?: string };
+  | { op: "set_weighting"; rim: { variable: string; targets: Record<string, number> }[] | null; cap?: [number, number]; basis?: string }
+  /** M9: an open-ended question turned into variables by rule (schema TextFrame); the same id replaces the frame */
+  | { op: "set_text_frame"; frame: TextFrame }
+  | { op: "remove_text_frame"; id: string };
 
 export const ANALYSIS_ACTION_OPS = [
   "set_question_analysis", "propose_analysis_plan", "set_analysis_plan",
   "add_crosstab", "remove_crosstab", "add_analysis_test", "remove_analysis_test",
   "add_derived_variable", "remove_derived_variable",
   "update_crosstab", "update_analysis_test", "reorder_analysis_plan", "set_weighting",
+  "set_text_frame", "remove_text_frame",
 ] as const;
 const OPS = new Set<string>(ANALYSIS_ACTION_OPS);
 export const isAnalysisOp = (op: string): boolean => OPS.has(op);
@@ -199,6 +204,12 @@ const list = <T,>(v: unknown, f: (x: unknown) => T | string): T[] | undefined =>
 /** The model's JSON as a typed action, a reason it was refused, or null when the op is not one of ours. */
 export function coerceAnalysisAction(op: string, o: Record<string, unknown>): AnalysisAction | string | null {
   switch (op) {
+    case "set_text_frame": {
+      const r = TextFrameSchema.safeParse(o.frame ?? o);
+      if (!r.success) return `set_text_frame needs a frame: ${r.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "frame"}: ${i.message}`).join("; ")}`;
+      return { op, frame: r.data };
+    }
+    case "remove_text_frame": { const id = str(o.id, 60); return id ? { op, id } : "remove_text_frame needs an id"; }
     case "set_weighting": case "set_weights": case "weight_data": {
       if (o.rim === null || o.clear === true) return { op: "set_weighting", rim: null };
       const raw = Array.isArray(o.rim) ? o.rim : Array.isArray(o.targets) ? o.targets : null;
@@ -418,6 +429,32 @@ export function applyAnalysisAction(def: SurveyDefinition, a: AnalysisAction, en
 
 function applyAnalysisActionIn(def: SurveyDefinition, a: AnalysisAction, env: AnalysisEnv): AnalysisApplied {
   switch (a.op) {
+    case "set_text_frame": {
+      const plan = planOf(def);
+      const f = a.frame;
+      const q = def.questions.find((x) => x.variableName === f.variable || String(x.code) === f.variable) ?? fail(`there is no question ${f.variable}`);
+      if (q.type !== "open_text" && q.type !== "long_text") fail(`${q.code} is a ${q.type.replace(/_/g, " ")} question; a text frame reads an open-ended text question`);
+      const frame: TextFrame = { ...f, variable: q.variableName };
+      if (frame.kind === "codes" && !frame.codes?.length) fail("a code frame needs at least one code");
+      if (frame.kind === "list" && !frame.items?.length) fail("a list needs at least one item");
+      for (const c of frame.codes ?? []) { if (!c.any.length) fail(`code ${c.code} has no words to look for`); if (c.net && !(frame.nets ?? []).some((n) => n.code === c.net)) fail(`code ${c.code} names the net ${c.net}, which the frame does not declare`); }
+      const stem = (frame.name ?? frame.variable).toUpperCase();
+      const frames = plan.textFrames ?? [];
+      const other = frames.find((x) => x.id !== frame.id && (x.name ?? x.variable).toUpperCase() === stem && x.kind === frame.kind);
+      if (other) fail(`the frame ${other.id} already makes ${stem}_… variables of that kind; give this one another name`);
+      const had = frames.some((x) => x.id === frame.id);
+      plan.textFrames = had ? frames.map((x) => (x.id === frame.id ? frame : x)) : [...frames, frame];
+      plan.updatedAt = env.now;
+      const what = frame.kind === "codes" ? `${frame.codes!.length} code${frame.codes!.length === 1 ? "" : "s"}` : frame.kind === "list" ? `a list of ${frame.items!.length}` : frame.kind === "number" ? "the number in the answer" : "sentiment";
+      return { description: `${had ? "Updated" : "Added"} the text frame on ${q.code} (${what}): variables ${stem}_…`, touched: [] };
+    }
+    case "remove_text_frame": {
+      const plan = planOf(def);
+      const f = (plan.textFrames ?? []).find((x) => x.id === a.id) ?? fail(`there is no text frame ${a.id}`);
+      plan.textFrames = (plan.textFrames ?? []).filter((x) => x !== f); plan.updatedAt = env.now;
+      const stem = f.name ?? f.variable;
+      return { description: `Removed the text frame on ${f.variable}`, destructive: `Removes the text frame on ${f.variable}: its variables (${stem}_…) disappear from every dataset, and analyses that use them will say so`, touched: [] };
+    }
     case "set_weighting": {
       const plan = planOf(def);
       if (a.rim === null) { if (!plan.weightingScheme) fail("the plan has no weighting"); delete plan.weightingScheme; plan.updatedAt = env.now; return { description: "Weighting removed — the analyses run unweighted", destructive: "Removes the plan's weighting", touched: [] }; }
@@ -656,6 +693,8 @@ function checkHypotheses(def: SurveyDefinition, labels: string[]) {
 
 export function describeAnalysisAction(a: AnalysisAction): string {
   switch (a.op) {
+    case "set_text_frame": return `Turn the open-ended answers to ${a.frame.variable} into variables`;
+    case "remove_text_frame": return `Remove text frame ${a.id}`;
     case "set_weighting": return a.rim ? `Weight the analyses (${a.rim.map((r) => r.variable).join(", ")})` : "Remove the weighting";
     case "set_question_analysis": return `Analysis of ${a.target}`;
     case "propose_analysis_plan": return a.merge ? "Add the engine's analysis plan" : "Plan the analysis";

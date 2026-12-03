@@ -1236,7 +1236,41 @@ Not done:
 - The export contains answers of individual respondents for the variables used. It has no ids, but open-ended or rare combinations can still identify a person; there is no disclosure check on it beyond the permission and the audit record.
 - The route was type-checked and passes the auth audit; it was not called over HTTP against a database, so the permission refusal, the read-only block and the audit record were not exercised. The browser check answers the call with the same two engine functions.
 
+### M9 — Open text to numbers (3 December)
+
+The roadmap text for M9 is not in the repository. What existed: an open-ended answer became a variable only by going through the qualitative workspace (added as a source, coded by a person or a model, then exposed as columns, 0300), or as a keyword count inside one Text analysis that no table could use. For the everyday cases that is a long road, and every new response had to walk it again.
+
+What exists now:
+
+- A **text frame**: a rule on the analysis plan (`AnalysisPlan.textFrames`, schema `TextFrame`) that turns one open-ended question into variables. Four kinds:
+  - **Code frame**: words and phrases per code, optional nets. Gives `<NAME>_<CODE>` (1/0), `<NAME>_NET_<NET>`, `<NAME>_UNCODED`, and `<NAME>_CODES` as one multiple-choice variable.
+  - **List of names** (unaided awareness): names with their spellings. Gives a 1/0 per item, `<NAME>_FIRST` (named first), `<NAME>_N` (how many), `<NAME>_UNCODED`.
+  - **A number** typed as text: `<NAME>_NUM`.
+  - **Sentiment**: `<NAME>_SENT` (−1, 0, 1), by the engine's existing word lists.
+- `packages/analytics/src/textToNumbers.ts`:
+  - The variables are computed whenever a dataset is built (`withTextVariables`, called where every analysis builds its dataset). Nothing is stored, so a new response is coded the moment it is in the data and nothing can go stale. No text is missing, never 0.
+  - Matching: a word matches a whole word ("art" is not in "smart"); `cost*` matches by prefix; a phrase matches its words in order; a code can be withheld when negated ("not good quality") and blocked by other words. A list also takes a name written as one word and, unless turned off, a near-miss spelling (one edit for a name of 5 to 8 letters, two for longer, never for shorter).
+  - Numbers: digits with separators ("1,200", "£5.50", "5k"), number words ("a hundred and twenty"), "twice", "a couple", "half a dozen", "none" as 0; a range ("2-3", "between 10 and 20", "3 or 4") as its midpoint, low or high end; a lowest and highest accepted value. Vague amounts ("a few", "lots") are not numbers.
+  - **A report per frame**: how many wrote something, how many were coded, the uncoded answers to read (most common first), the words most common in them, near-miss spellings accepted, ranges, answers outside the accepted range.
+  - `checkFrame`: a code frame scored against answers a person coded: precision and recall per code, with the answers it got wrong.
+- Engine actions `set_text_frame` and `remove_text_frame`, so a frame is saved through the plan's own path (validation, revision guard) and is available to Intelligent mode.
+- Studio: Analytics → Explore → **Open text**. Write a frame as lines (`CODE | Label | words | NET`), preview it on the data before saving, save it to the plan, edit, remove. The frame's variables appear in the variable list and work in any analysis.
+
+Not done:
+
+- **These are rules, not understanding.** A code frame finds the words it was given. It does not read sarcasm, a misspelt keyword (only a list tolerates misspelling), or an idea put in other words. There is no model in this path: no suggested code frame from the answers, no model-coded answers (the qualitative workspace still does that, separately). The uncoded list and its common words are the only help in building a frame.
+- English only in practice: the negation words, number words and sentiment lists are English. Accents are folded, so other Latin-script languages match on keywords, but number words and negation do not work there, and scripts without spaces between words are not handled.
+- Numbers: no decimal comma ("5,5"), no negative numbers, no fractions ("one and a half"), no units or conversion (it takes "3" from "3 km" and from "3 miles" alike), no dates or times. "one" is read as 1 even where it is a pronoun. With several unrelated numbers the first is taken and counted in the report.
+- Sentiment is the existing word-list scorer, three classes, with no measure of how often it is right.
+- `checkFrame` has no screen: scoring a frame against a person's coding (for example the qualitative workspace's reviewed codes) has to be done in code. There is no link between a text frame's codes and the qualitative codebook.
+- The frame's variables are **not in the response data exports** (CSV, SPSS, Excel) and not in the reproducible export's script; they exist in analysis datasets only. They are also not offered to the analysis agent as cuts beyond being ordinary single-choice variables.
+- A frame reads one open-ended question. "Other, please specify" boxes and the text fields of a grid are not offered as sources.
+- Removing or renaming a frame leaves analyses that used its variables pointing at names that no longer exist; they say so when run, and nothing warns at the moment of removal beyond the confirmation.
+- Computed on every dataset build with no cache of its own: not measured on a large study (a 120-code frame over tens of thousands of answers).
+- The two routes were type-checked and pass the auth audit; they and the save through `PUT plan` were not called over HTTP against a database. The browser check answers them with the same engine functions and the engine's own actions.
+
 Tests:
+- M9: analytics `textToNumbers.test.ts` (13: words, whole-word / prefix / phrase matching, negation and blocking, edit distance, the list with misspellings, numbers and ranges, frames as dataset variables with their bases, the reports, the variables in ordinary analyses, frames that cannot be computed, the plan and the picker's metadata, `checkFrame`); engine `textFrameActions.test.ts` (2); Studio `textFrames.test.ts` (2); `scripts/analytics-ask-test.mjs` with `ASK_ONLY=text` (4 checks).
 - M8: analytics `export/reproducible.test.ts` (18: fourteen analyses exported and their `reproduce.py` run with python3, a tampered number and tampered data fail, an uncovered kind, the package's contents and provenance, what is not scripted). The run-it tests are skipped where python3 with pandas, scipy and statsmodels is missing; here they ran. `scripts/analytics-ask-test.mjs` with `ASK_ONLY=repro` (3 checks: the download through the screen, unzipped and run).
 - M7: analytics `stats/moreModels.test.ts` (14: ordinal against statsmodels, parameter recovery, a flagged violation, refusals, the binary cut; correspondence against numpy on the smoking data, the identities, order and empty rows; the tree's multipliers, planted structure, split statistic, no tree on noise, numeric outcome, limits and missing answers) and `analyses/moreModels.test.ts` (7: the three as analyses on the fixture); `scripts/analytics-ask-test.mjs` with `ASK_ONLY=models` (3 checks). Analytics, all folders: 1,057 pass.
 - M6: analytics `analysisAgent.test.ts` (12: the planted effects are found and the unplanted one is not, the screen's p-values equal the package's own corrected as one family, every handed-over analysis runs and gives the same statistic, drivers and the re-read gap, the switch to rank tests, the two early stops, shuffled answers report nothing, a near-copy set aside, asking back, a single-choice outcome, the budget and determinism, the weighted caution); `scripts/analytics-ask-test.mjs` with `ASK_ONLY=agent` (4 checks).

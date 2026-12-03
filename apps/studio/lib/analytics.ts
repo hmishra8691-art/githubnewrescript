@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Condition, SurveyDefinition } from "@rescript/schema";
 import {
   buildDataset, runAnalysis, variableMetadata, recommendCharts, adviseChart, DEFAULT_THEME, ANALYTICS_MAX_ROWS,
-  withCodedVariables, unionVariableMetadata, definitionResolver, reviewAgainstSaved, surveyKnownNames, plannedAnalyses, runPlan, compactRun, compareRuns, nextMilestone, reportFromRun, withPlannedVariables, plannedHash, plannedIdOf, inputHashOf, runScopeOf,
+  withCodedVariables, withTextVariables, textVariableMetadata, unionVariableMetadata, definitionResolver, reviewAgainstSaved, surveyKnownNames, plannedAnalyses, runPlan, compactRun, compareRuns, nextMilestone, reportFromRun, withPlannedVariables, plannedHash, plannedIdOf, inputHashOf, runScopeOf,
   type ChartAdvice, type AnalysisDefinition, type AnalysisResult, type AnalyticsRow, type Dataset, type DatasetSpec, type ReportTheme, type SegmentDef, type VariableMeta, type AnalysisRun, type PlannedAnalysis, type ReportDefinition,
 } from "@rescript/analytics";
 import type { VersionedDefinition } from "@rescript/engine";
@@ -246,8 +246,11 @@ export async function buildFor(db: SupabaseClient, surveyId: string, ctx: Loaded
   const planned = withPlannedVariables(ctx.def as SurveyDefinition, built);
   /* Q7: open-ended answers coded in the qualitative workspace (typed, voice or video transcripts) as columns */
   const coded = coding ? await loadCodedVariables(db, surveyId, ctx.def as SurveyDefinition) : null;
-  const ds = coded ? withCodedVariables(planned.dataset, coded) : planned.dataset;
-  if (planned.warnings.length) ds.warnings = [...(ds.warnings ?? []), ...planned.warnings];
+  const withCoded = coded ? withCodedVariables(planned.dataset, coded) : planned.dataset;
+  /* M9: the plan's text frames — open-ended answers as variables by rule, computed here so every table, test, model and export of an analysis sees them */
+  const texted = withTextVariables(ctx.def as SurveyDefinition, withCoded);
+  const ds = texted.dataset;
+  if (planned.warnings.length || texted.warnings.length) ds.warnings = [...(ds.warnings ?? []), ...planned.warnings, ...texted.warnings];
   if (wasTruncated(rows)) ds.truncatedAt = MAX_ROWS;
   /* every result computed from this dataset records what the data was and which questionnaire it was read through (audit S-14) */
   ds.dataVersion = stamp; ds.surveyVersion = surveyStamp(ctx);
@@ -361,7 +364,9 @@ export async function modelInputKey(db: SupabaseClient, surveyId: string, ctx: L
 /** Variable picker payload: dictionary-derived metadata, grouped by question, plus dataset counts. */
 export async function variablesPayload(db: SupabaseClient, surveyId: string, ctx: LoadedContext) {
   const coded = (await codingStamp(db, surveyId)) ? await loadCodedVariables(db, surveyId, ctx.def as SurveyDefinition) : null;
-  const variables: VariableMeta[] = [...variableMetadata(ctx.def).filter((v) => !v.hidden), ...(coded?.variables ?? [])];
+  const own = variableMetadata(ctx.def);
+  /* M9: the variables the plan's text frames make are offered like any other */
+  const variables: VariableMeta[] = [...own.filter((v) => !v.hidden), ...(coded?.variables ?? []), ...textVariableMetadata(ctx.def as SurveyDefinition, own)];
   const counts = await Promise.all((["LIVE", "TEST"] as const).map(async (env) => {
     let q = db.from("responses").select("id", { count: "exact", head: true }).eq("survey_id", surveyId).is("deleted_at", null).eq("status", "complete");
     q = env === "TEST" ? q.eq("is_test", true) : q.eq("is_test", false);

@@ -81,3 +81,4 @@ export * from "./lineage.js";
 export * from "./fieldworkAgent.js";
 export * from "./syntheticValidation.js";
 export * from "./analysisAgent.js";
+export * from "./textToNumbers.js";

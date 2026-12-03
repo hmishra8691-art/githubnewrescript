@@ -12,7 +12,7 @@ Intelligent mode changes a survey only through ACTIONS: a closed vocabulary of o
 
 **Look and behaviour (UX)** (13): `create_style`, `update_style`, `remove_style`, `create_animation`, `update_animation`, `remove_animation`, `create_behavior`, `update_behavior`, `remove_behavior`, `set_theme`, `set_custom_html`, `set_default_value`, `set_navigation`
 
-**Analysis** (13): `set_question_analysis`, `propose_analysis_plan`, `set_analysis_plan`, `add_crosstab`, `remove_crosstab`, `add_analysis_test`, `remove_analysis_test`, `add_derived_variable`, `remove_derived_variable`, `update_crosstab`, `update_analysis_test`, `reorder_analysis_plan`, `set_weighting`
+**Analysis** (15): `set_question_analysis`, `propose_analysis_plan`, `set_analysis_plan`, `add_crosstab`, `remove_crosstab`, `add_analysis_test`, `remove_analysis_test`, `add_derived_variable`, `remove_derived_variable`, `update_crosstab`, `update_analysis_test`, `reorder_analysis_plan`, `set_weighting`, `set_text_frame`, `remove_text_frame`
 
 **Localization** (9): `add_language`, `remove_language`, `set_language_status`, `set_translations`, `approve_translations`, `confirm_translations`, `set_language_routing`, `set_glossary`, `replace_wording`
 
@@ -340,7 +340,10 @@ export type AnalysisAction =
   /** the ids in the order wanted; an id left out keeps its relative place after the ones named */
   | { op: "reorder_analysis_plan"; crosstabs?: string[]; tests?: string[] }
   /** IM9: the plan's rim weighting — variable → {option code or label: share}; shares are normalised per variable; null clears */
-  | { op: "set_weighting"; rim: { variable: string; targets: Record<string, number> }[] | null; cap?: [number, number]; basis?: string };
+  | { op: "set_weighting"; rim: { variable: string; targets: Record<string, number> }[] | null; cap?: [number, number]; basis?: string }
+  /** M9: an open-ended question turned into variables by rule (schema TextFrame); the same id replaces the frame */
+  | { op: "set_text_frame"; frame: TextFrame }
+  | { op: "remove_text_frame"; id: string };
 ```
 
 ## Localization actions

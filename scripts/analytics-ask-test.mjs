@@ -25,11 +25,12 @@
 import { chromium } from "./lib/playwright.mjs";
 import { navLabels } from "./lib/nav.mjs";
 import assert from "node:assert/strict";
-import { investigate, checkSnapshot, reportAnalysisIds, failedResult, adviseChart, buildDataset, runAnalysis, recommendCharts, DEFAULT_THEME, BUILT_IN_REPORT_TEMPLATES, BUILT_IN_DASHBOARD_TEMPLATES, applyTemplate, applyDashboardTemplate, dashboardAsTemplate, templateKind, reportPages, draftReport, regenerateScene, storyHtml, gateInterpretation, proposeFromText, parseAskOps, parseUndo, surveyKnownNames } from "../packages/analytics/dist/index.js";
+import { withTextVariables, textVariableMetadata, computeFrame, investigate, checkSnapshot, reportAnalysisIds, failedResult, adviseChart, buildDataset, runAnalysis, recommendCharts, DEFAULT_THEME, BUILT_IN_REPORT_TEMPLATES, BUILT_IN_DASHBOARD_TEMPLATES, applyTemplate, applyDashboardTemplate, dashboardAsTemplate, templateKind, reportPages, draftReport, regenerateScene, storyHtml, gateInterpretation, proposeFromText, parseAskOps, parseUndo, surveyKnownNames } from "../packages/analytics/dist/index.js";
 import { applyOps, undoRecords } from "../apps/studio/lib/analyticsAskApply.ts";
 import { memoryDb } from "./lib/memdb.mjs";
 import { buildPptx, buildXlsx, isEmbeddableImage, buildReproducible, zipReproducible } from "../packages/analytics/dist/export/index.js";
 import { spawnSync } from "node:child_process";
+import { applySurveyActions, coerceSurveyActions } from "../packages/engine/dist/index.js";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,10 +49,13 @@ const rows = synthRows(400);
 const store = { analyses: [], charts: [], segments: [], themes: [], reports: [], shares: [], analysisVersions: [], reportVersions: [], reportTemplates: [], exports: 0, audit: [] };
 const uid = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
+/* M9: the definition with the plan the fake's PUT plan writes; the dataset carries the plan's text frames, as lib/analytics buildFor does */
+const liveDef = { def };
+const datasetOf = (spec, weighting = null) => withTextVariables(liveDef.def, buildDataset(liveDef.def, rows, { spec: spec ?? { environment: "LIVE", dataset: "all" }, weighting })).dataset;
 const compute = (definition) => {
-  const ds = buildDataset(def, rows, { spec: definition.dataset ?? { environment: "LIVE", dataset: "all" }, weighting: definition.weighting ?? null });
+  const ds = datasetOf(definition.dataset, definition.weighting ?? null);
   const result = runAnalysis(definition, ds);
-  const advice = adviseChart(definition, result, variableMetadata(def));
+  const advice = adviseChart(definition, result, [...ds.byName.values()]);
   return { ...result, recommendations: advice.alternatives, advice };
 };
 const reportResults = (definition) => {
@@ -170,7 +174,19 @@ async function fakeApi(route) {
       return json(route, { undone: await undoRecords(db, SURVEY, "u1", records) });
     }
   }
-  if (head === "variables") return json(route, { variables: variableMetadata(def).filter((v) => !v.hidden), counts: { LIVE: rows.length, TEST: 0 }, surveyVersion: "1.0", revision: 3 });
+  /* M9: text frames — the list with reports, a preview, and PUT plan through the engine's own actions */
+  if (head === "text-frames" && !itemId && m === "GET") { const ds = datasetOf({ environment: url.searchParams.get("environment") ?? "LIVE", dataset: "all" }); const frames = liveDef.def.research?.analysisPlan?.textFrames ?? []; return json(route, { frames, reports: frames.map((f) => computeFrame(ds, f).report), textVariables: ds.variables.filter((v) => v.role === "text" && !v.derived && !v.hidden).map((v) => ({ name: v.name, label: v.label, questionCode: v.questionCode ?? null })), revision: store.revision ?? 1, n: ds.cases.length }); }
+  if (head === "text-frames" && itemId === "preview" && m === "POST") return json(route, { report: computeFrame(datasetOf(body.dataset), body.frame).report, n: rows.length });
+  if (head === "plan" && !itemId && m === "PUT") {
+    const { actions, rejected } = coerceSurveyActions(body.actions, 50);
+    if (!actions.length) return json(route, { error: rejected.map((r) => r.reason).join("; ") || "No actions." }, 400);
+    const out = applySurveyActions(liveDef.def, actions);
+    const results = out.results.map((r) => ({ op: r.op, ok: r.ok, description: r.description, ...(r.error ? { error: r.error } : {}) }));
+    if (!out.results.some((r) => r.ok)) return json(route, { error: out.errors.join(" ") || "Nothing could be applied.", results }, 400);
+    liveDef.def = out.def; store.revision = (store.revision ?? 1) + 1;
+    return json(route, { ok: true, plan: liveDef.def.research?.analysisPlan ?? null, revision: store.revision, results, warnings: out.warnings ?? [], savedAt: now() });
+  }
+  if (head === "variables") { const own = variableMetadata(liveDef.def); return json(route, { variables: [...own.filter((v) => !v.hidden), ...textVariableMetadata(liveDef.def, own)], counts: { LIVE: rows.length, TEST: 0 }, surveyVersion: "1.0", revision: store.revision ?? 1 }); }
   if (head === "home") return json(route, { analyses: store.analyses.filter((a) => !a.deleted_at), charts: store.charts, reports: store.reports.filter((r) => !r.deleted_at), shares: store.shares.filter((s) => !s.revoked_at) });
   /* M6: the analysis agent — the real engine over the fixture rows, as the route runs it */
   if (head === "investigate" && m === "POST") { const ds = buildDataset(def, rows, { spec: body.dataset }); return json(route, { investigation: investigate(ds, body.outcome ? { outcome: body.outcome, question: body.question } : { question: body.question }, { dataset: body.dataset }) }); }
@@ -307,8 +323,10 @@ const user = { userId: "u1", userCode: "U-0001", name: "Ana Lyst", email: "ana@e
 await page.route("**/api/auth/me", (r) => json(r, user));
 await page.route("**/api/auth/heartbeat**", (r) => json(r, { ok: true }));
 await page.route("**/api/surveys", (r) => json(r, { surveys: [{ id: SURVEY, code: "SYN", title: "Synthetic Study 2026", status: "live", myRole: "owner", roleSource: "owner", updated_at: now(), version: "1.0" }] }));
-await page.route(`**/api/surveys/${SURVEY}/analytics/**`, fakeApi);
-await page.route(`**/api/surveys/${SURVEY}/analytics`, fakeApi);
+/* a handler that throws would leave its request pending for ever (and the page never idle): say what failed and answer 500 */
+const guarded = (route) => fakeApi(route).catch((e) => { console.log(`  !!   the fake backend failed on ${route.request().method()} ${new URL(route.request().url()).pathname}: ${e.message}`); return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: e.message }) }).catch(() => {}); });
+await page.route(`**/api/surveys/${SURVEY}/analytics/**`, guarded);
+await page.route(`**/api/surveys/${SURVEY}/analytics`, guarded);
 await page.route("**/api/share/**", fakeShare);
 
 const text = (sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, " ").trim());
@@ -386,6 +404,9 @@ const R = mkReport("Quarterly report", { title: "Quarterly report", mode: "live"
 const openAsk = async () => { await page.goto(`${STUDIO}/analytics`, { waitUntil: "networkidle" }); await page.waitForSelector('[data-testid="ax-workspace"]'); await axTab(page, "ask"); await page.waitForSelector('[data-testid="ax-ask"]'); };
 const ask = async (t) => { await page.fill('[data-testid="ax-ask-input"]', t); await page.click('[data-testid="ax-ask-propose"]'); await page.waitForSelector('[data-testid="ax-ask-review"]'); await page.waitForFunction((x) => !document.querySelector('[data-testid="ax-ask-propose"]').textContent.includes("Reading"), null); };
 const items = () => page.$$eval('[data-testid="ax-ask-item"]', (es) => es.map((e) => ({ text: e.textContent.replace(/\s+/g, " ").trim(), status: e.getAttribute("data-status"), op: e.getAttribute("data-op") })));
+/* a cold dev server compiles /analytics on its first request, which can take longer than a page load is given: wait for it once */
+const warm = () => page.goto(`${STUDIO}/analytics`, { waitUntil: "domcontentloaded", timeout: 240000 }).catch(() => {});
+
 /* ------------------------------------------------------------------ M7: more models (Level 5 Phase 3) */
 async function modelChecks() {
   console.log("\nM7 — more models");
@@ -423,7 +444,7 @@ async function modelChecks() {
   assert.match(t, /describes this sample: it was not pruned or checked on respondents held back/);
   ok("a segmentation tree opens with its segments, its splits (gender first) and the note that it was not checked on held-back respondents");
 }
-if (process.env.ASK_ONLY === "models") { await modelChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
+if (process.env.ASK_ONLY === "models") { await warm(); await modelChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 /* ------------------------------------------------------------------ M8: the reproducible export (Level 5 Phase 3) */
 async function reproChecks() {
   console.log("\nM8 — the reproducible export");
@@ -460,8 +481,77 @@ async function reproChecks() {
   assert.match(b.msg, /The script does not recompute this analysis: .*“nps”/);
   ok("an analysis the script does not cover still downloads its cases and numbers, and the screen says the script does not recompute it");
 }
-if (process.env.ASK_ONLY === "repro") { await reproChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
-if (process.env.ASK_ONLY === "agent") { await agentChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
+if (process.env.ASK_ONLY === "repro") { await warm(); await reproChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
+/* ------------------------------------------------------------------ M9: open text to numbers (Level 5 Phase 3) */
+async function textChecks() {
+  console.log("\nM9 — open text to numbers");
+  await page.goto(`${STUDIO}/analytics`, { waitUntil: "networkidle" }); await page.waitForSelector('[data-testid="ax-workspace"]');
+  await axTab(page, "text");
+  await page.waitForSelector('[data-testid="ax-text-frames"]');
+  assert.match(await text('[data-testid="ax-tf-empty"]'), /No frames yet.*1 open-ended question.*Q11/);
+  await page.click('[data-testid="ax-tf-new"]');
+  await page.fill('[data-testid="ax-tf-name"]', "why");
+  await page.fill('[data-testid="ax-tf-lines"]', "PRICE | Price | expensive, value | MONEY\nSERVICE | Service | service, support\nBAD | Broken |");
+  await page.click('[data-testid="ax-tf-preview"]');
+  assert.match(await text('[data-testid="ax-tf-error"]'), /Line 3 \(BAD\): no words to look for/);
+  await page.fill('[data-testid="ax-tf-lines"]', "PRICE | Price | expensive, value | MONEY\nSERVICE | Service | service, support");
+  await page.click('[data-testid="ax-tf-preview"]');
+  await page.waitForSelector('[data-testid="ax-tf-preview-report"] [data-testid="ax-tf-coverage"]');
+  const cov = await text('[data-testid="ax-tf-preview-report"] [data-testid="ax-tf-coverage"]');
+  const m1 = /(\d+) wrote something; (\d+) \((\d+)%\) given a code; (\d+) did not/.exec(cov);
+  assert.ok(m1 && Number(m1[2]) + Number(m1[4]) === Number(m1[1]) && Number(m1[4]) > 0, cov);
+  assert.match(await text('[data-testid="ax-tf-preview-report"] [data-testid="ax-tf-variables"]'), /WHY_PRICE, WHY_SERVICE, WHY_NET_MONEY, WHY_UNCODED, WHY_CODES/);
+  const uncoded = await page.$eval('[data-testid="ax-tf-preview-report"] [data-testid="ax-tf-uncoded"]', (e) => e.textContent);
+  assert.match(uncoded, /slow delivery problem/); assert.match(uncoded, /Common words in them:.*delivery/);
+  assert.equal((liveDef.def.research?.analysisPlan?.textFrames ?? []).length, 0, "a preview saves nothing");
+  ok("a code frame is previewed on the data before it is saved: a line that cannot be read is named; the preview gives the base, what was coded, the variables it will make, and the answers it missed with their common words");
+
+  await page.click('[data-testid="ax-tf-save"]');
+  await page.waitForSelector('[data-testid="ax-tf-frame"][data-kind="codes"]');
+  assert.match(await text('[data-testid="ax-tf-msg"]'), /Added the text frame on Q11 \(2 codes\): variables WHY_…/);
+  assert.equal(liveDef.def.research.analysisPlan.textFrames[0].variable, "TEXT");
+  const before = Number(/(\d+) \(\d+%\) given a code/.exec(await text('[data-testid="ax-tf-frame"] [data-testid="ax-tf-coverage"]'))[1]);
+  /* the answers it missed said “delivery”: add a code for it and more are coded */
+  await page.click('[data-testid="ax-tf-edit"]');
+  await page.fill('[data-testid="ax-tf-lines"]', "PRICE | Price | expensive, value | MONEY\nSERVICE | Service | service, support\nDELIVERY | Delivery | deliver*");
+  await page.click('[data-testid="ax-tf-save"]');
+  await page.waitForFunction(() => /Updated the text frame/.test(document.querySelector('[data-testid="ax-tf-msg"]')?.textContent ?? ""));
+  await page.waitForSelector('[data-testid="ax-tf-count"][data-name="WHY_DELIVERY"]');
+  const after = Number(/(\d+) \(\d+%\) given a code/.exec(await text('[data-testid="ax-tf-frame"] [data-testid="ax-tf-coverage"]'))[1]);
+  assert.ok(after > before, `${before} → ${after}`);
+  ok(`saving puts the frame on the plan through the plan's own action; adding a code for what the uncoded answers said raises the coded answers from ${before} to ${after}`);
+
+  /* the new variables are ordinary variables: offered in the picker's list and usable in a crosstab */
+  const vars = await page.evaluate(async (id) => (await (await fetch(`/api/surveys/${id}/analytics/variables`)).json()).variables.map((v) => v.name), SURVEY);
+  assert.ok(vars.includes("WHY_PRICE") && vars.includes("WHY_CODES"));
+  const xt = mkAnalysis("Price mentions by gender", { kind: "crosstab", variables: ["WHY_PRICE", "GENDER"], extra: { rows: ["WHY_PRICE"], columns: ["GENDER"], measure: "pct_col", options: { significance: true } } });
+  await axTab(page, "analysis");
+  await page.goto(`${STUDIO}/analytics`, { waitUntil: "networkidle" }); await page.waitForSelector('[data-testid="ax-workspace"]'); await axTab(page, "analysis");
+  await page.click(`[data-testid="ax-rail-item"][data-id="${xt.id}"]`);
+  await page.waitForFunction((n) => (document.querySelector('[data-testid="ax-result"] .ax-result-title')?.textContent ?? "") === n, xt.name);
+  await page.click('[data-testid="ax-result"] .ax-tab:has-text("Tables")');
+  const t = await text('[data-testid="ax-result"]');
+  assert.match(t, /Mentioned/); assert.match(t, /Not mentioned/); assert.ok(!/not in this survey/.test(t), t.slice(0, 300));
+  ok("the frame's variables are in the variable list and a crosstab of “mentions price” by gender computes like any other");
+
+  /* a list frame on the same question, then removing a frame */
+  await axTab(page, "text"); await page.waitForSelector('[data-testid="ax-tf-frame"]');
+  await page.click('[data-testid="ax-tf-new"]');
+  await page.selectOption('[data-testid="ax-tf-kind"]', "number");
+  await page.fill('[data-testid="ax-tf-name"]', "N");
+  await page.click('[data-testid="ax-tf-preview"]');
+  await page.waitForSelector('[data-testid="ax-tf-preview-report"] [data-testid="ax-tf-coverage"]');
+  assert.match(await text('[data-testid="ax-tf-preview-report"] [data-testid="ax-tf-coverage"]'), /0 \(0%\) read as a number/, "the comments hold no numbers, and the preview says so before anything is saved");
+  await page.click('[data-testid="ax-tf-editor"] .btn.ghost');
+  confirmAnswer = true;
+  await page.click('[data-testid="ax-tf-remove"]');
+  await page.waitForSelector('[data-testid="ax-tf-empty"]');
+  assert.ok(dialogs.some((d) => /Remove the text frame on TEXT\? Its variables \(WHY_…\) disappear/.test(d)));
+  assert.deepEqual(liveDef.def.research.analysisPlan.textFrames, []);
+  ok("a number frame previewed on comments that hold no numbers says 0 were read; removing a frame asks first, names the variables that go, and takes it off the plan");
+}
+if (process.env.ASK_ONLY === "text") { await warm(); await textChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
+if (process.env.ASK_ONLY === "agent") { await warm(); await agentChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 const live = () => store.analyses.filter((a) => !a.deleted_at);
 
 /* ------------------------------------------------------------------ 1 */
@@ -657,6 +747,7 @@ ok("a project with AI switched off says so on the Ask tab, and the engine's prop
 await agentChecks();
 await modelChecks();
 await reproChecks();
+await textChecks();
 
 console.log(`\n${passed} checks passed`);
 await browser.close();

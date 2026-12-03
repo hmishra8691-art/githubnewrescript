@@ -1,4 +1,4 @@
-import { investigate, runAnalysis, infographicDashboard, isReportFormat, checkViewerRules, mergeReport, type ReportLike, type ViewerRule } from "@rescript/analytics";
+import { computeFrame, investigate, runAnalysis, infographicDashboard, isReportFormat, checkViewerRules, mergeReport, type ReportLike, type ViewerRule } from "@rescript/analytics";
 import { recordSave, revisionAt } from "@/lib/reportRevisions";
 import { shareView } from "@/lib/shareView";
 import { computeReport } from "@/lib/reportCompute";
@@ -13,7 +13,7 @@ import { buildReproducible, zipReproducible, buildCsv, buildPdf, buildPptx, buil
 import {
   DEFAULT_THEME, BUILT_IN_REPORT_TEMPLATES, applyTemplate, describeTemplate,
   type AnalysisDefinition, type AnalysisResult, type ChartSpec, type DatasetSpec, type ReportDefinition, type ReportTemplate, type ReportTheme, BUILT_IN_DASHBOARD_TEMPLATES, applyDashboardTemplate, dashboardAsTemplate, describeDashboardTemplate, templateKind, plannedAnalyses, reportAnalysisIds, failedResult, checkSnapshot, normalizeReportDefinition, draftReport, regenerateScene, storyHtml, variableMetadata, parseAskOps, parseUndo, analysisReadiness, type StoryDefinition } from "@rescript/analytics";
-import type { SurveyDefinition } from "@rescript/schema";
+import { TextFrame as TextFrameSchema, type SurveyDefinition } from "@rescript/schema";
 import { audit, isFailure, requireEditRight, requireProject, type ProjectContext } from "@/lib/guard";
 import { builderItems, modelInterpretation, narrateStory, parseBrief } from "@/lib/analyticsBuilder";
 import { applyOps, askContext, datasetFrom, propose as proposeAsk, undoRecords } from "@/lib/analyticsAsk";
@@ -50,6 +50,8 @@ export const maxDuration = 300; // 2026-11-07: 5× the old limit — no AI reque
  *   POST plan/apply                   APPLY the plan: saved analyses, run, charts, dashboard, findings report — idempotent
  *   GET  plan/latest · plan/runs      the analysis runs; POST plan/run · plan/report
  *   POST run                          compute an AnalysisDefinition server-side → AnalysisResult
+ *   GET  text-frames                  the plan's text frames (open-ended answers as variables by rule) with each one's report on the dataset
+ *   POST text-frames/preview          what a frame would give, before saving (saving is PUT plan with set_text_frame)
  *   POST reproduce                    one analysis as a zip to re-run outside the tool (data, codebook, numbers, script); needs responses.export too
  *   POST investigate                  the analysis agent: { question | outcome, dataset } → the steps taken, what each found, the answer; nothing is written
  *   GET  home                         recent analyses / reports / shares for the landing page
@@ -141,6 +143,16 @@ export async function GET(req: NextRequest, { params }: { params: { id: string; 
     const env = req.nextUrl.searchParams.get("environment");
     const dataset: DatasetSpec = { environment: env === "TEST" || env === "ALL" ? env : "LIVE", dataset: req.nextUrl.searchParams.get("dataset") === "clean" ? "clean" : "all" };
     return json(await cataloguePayload(db, surveyId, loaded, dataset));
+  }
+  /* OPEN TEXT TO NUMBERS (M9): the plan's text frames, each with its report on this dataset, and the open-ended questions a frame can read */
+  if (head === "text-frames" && !itemId) {
+    const ctx = await gate(req, surveyId, "analytics.read"); if (isFailure(ctx)) return ctx.response;
+    const loaded = await loadDefinition(db, surveyId); if ("error" in loaded) return bad(loaded.error, loaded.status);
+    const env = req.nextUrl.searchParams.get("environment");
+    const dataset: DatasetSpec = { environment: env === "TEST" || env === "ALL" ? env : "LIVE", dataset: req.nextUrl.searchParams.get("dataset") === "clean" ? "clean" : "all" };
+    const frames = (loaded.def as SurveyDefinition).research?.analysisPlan?.textFrames ?? [];
+    const ds = await buildFor(db, surveyId, loaded, { name: "text frames", kind: "descriptive", dataset, variables: [] });
+    return json({ frames, reports: frames.map((f) => computeFrame(ds, f).report), textVariables: ds.variables.filter((v) => v.role === "text" && !v.derived && !v.hidden).map((v) => ({ name: v.name, label: v.label, questionCode: v.questionCode ?? null })), revision: loaded.revision ?? null, n: ds.cases.length });
   }
   /* THE ANALYSIS PLAN in Data Analytics: everything the workspace shows, from stored data */
   if (head === "plan" && !itemId) {
@@ -471,6 +483,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
     const out = await interpretPayload(db, surveyId, loaded, ctx.user, { analysisId: typeof body.analysisId === "string" ? body.analysisId : undefined, definition: body.definition as AnalysisDefinition | undefined, model: body.model === true, fake: body.fake });
     if ("error" in out) return bad(out.error, out.status);
     return json(out);
+  }
+  /* M9: what a text frame would give on this dataset, before it is saved. Computes; writes nothing. The uncoded answers it returns are respondents' words, so it is for those who can read the analytics */
+  if (head === "text-frames" && itemId === "preview") {
+    const ctx = await gate(req, surveyId, "analytics.read"); if (isFailure(ctx)) return ctx.response;
+    const spec = body.dataset as DatasetSpec | undefined;
+    if (!spec || !["TEST", "LIVE", "ALL"].includes(spec.environment)) return bad("dataset.environment must be TEST, LIVE or ALL.");
+    const parsed = TextFrameSchema.safeParse(body.frame);
+    if (!parsed.success) return bad(`The frame cannot be read: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "frame"}: ${i.message}`).join("; ")}`, 422);
+    const loaded = await loadDefinition(db, surveyId); if ("error" in loaded) return bad(loaded.error, loaded.status);
+    const ds = await buildFor(db, surveyId, loaded, { name: "text frame preview", kind: "descriptive", dataset: spec, variables: [] });
+    return json({ report: computeFrame(ds, parsed.data).report, n: ds.cases.length });
   }
   /* THE ANALYSIS AGENT (M6): one question followed step by step on the dataset; computes, writes nothing. The analyses it names are saved through the ordinary analyses route */
   if (head === "investigate") {

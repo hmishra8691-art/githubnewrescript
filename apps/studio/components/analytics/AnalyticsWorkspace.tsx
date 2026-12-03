@@ -7,6 +7,7 @@ import React from "react";
 import type { AnalysisDefinition, AnalysisResult, ChartSpec, DatasetSpec, ReportTheme, VariableMeta } from "@rescript/analytics";
 import { ANALYSIS_KINDS } from "@rescript/analytics";
 import { AskPanel } from "./AskPanel";
+import { TextFramesPanel } from "./TextFramesPanel";
 import { AxApi, type Row, type RunResult, timeAgo } from "./api";
 import { AnalysisBuilder } from "./AnalysisBuilder";
 import { AnalysesRail } from "./AnalysesRail";
@@ -193,6 +194,7 @@ export function AnalyticsWorkspace(p: WorkspaceProps) {
         {tab === "simulators" && <SimulatorsPanel api={api} analyses={analyses} variables={vars} dataset={dataset} />}
         {tab === "segments" && <SegmentsPanel api={api} variables={vars} items={segments} kind="segment" onChange={() => void refresh()} />}
         {tab === "filters" && <SegmentsPanel api={api} variables={vars} items={segments} kind="filter" onChange={() => void refresh()} />}
+        {tab === "text" && <TextFramesPanel api={api} dataset={dataset} canEdit={p.canEdit} />}
         {tab === "findings" && <FindingsView api={api} dataset={dataset} analyses={analyses} onOpenAnalysis={(a) => openBuilder({ analysis: a })} onTab={(t) => setTab(t)} />}
         {tab === "present" && <PresentWorkbench api={api} surveyTitle={p.surveyTitle} canExport={p.canExport} canEdit={p.canEdit} themes={themes} onTab={(t) => setTab(t)} onSaved={() => void refresh()} />}
         {tab === "reports" && <ReportsPanel api={api} analyses={analyses} themes={themes} items={reports} onChange={() => void refresh()} pendingAdd={pendingAdd} clearPending={() => setPendingAdd(null)} surveyTitle={p.surveyTitle} />}

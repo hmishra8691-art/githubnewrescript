@@ -1,5 +1,6 @@
 "use client";
-import type { AgentRefusal, Investigation, AnalysisDefinition, AnalysisResult, AskOp, AskProposal, BuilderDraft, ChartAdvice, ChartRecommendation, ReportTemplate, StoryScene, UndoRecord, VariableMeta } from "@rescript/analytics";
+import type { TextFrameReport, AgentRefusal, Investigation, AnalysisDefinition, AnalysisResult, AskOp, AskProposal, BuilderDraft, ChartAdvice, ChartRecommendation, ReportTemplate, StoryScene, UndoRecord, VariableMeta } from "@rescript/analytics";
+import type { TextFrame } from "@rescript/schema";
 import type { planPayload, ApplyPlanOutcome } from "@/lib/analysisPlanService";
 import type { ModelJobView } from "@/lib/modelJobState";
 import type { AdvancedItemStatus } from "@/lib/advancedModelsCore";
@@ -70,6 +71,9 @@ export class AxApi {
     downloadBlob(blob, /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "reproduce.zip");
     try { return JSON.parse(decodeURIComponent(r.headers.get("x-rescript-repro") ?? "")); } catch { return { scripted: false, checks: 0, rows: 0, notes: [] }; }
   }
+  /** M9: the plan's text frames with their reports, and previewing one before it is saved (saving goes through editPlan) */
+  textFrames(dataset: { environment: string; dataset?: string }) { return this.req<{ frames: TextFrame[]; reports: TextFrameReport[]; textVariables: { name: string; label: string; questionCode: string | null }[]; revision: number | null; n: number }>(`text-frames?environment=${encodeURIComponent(dataset.environment)}${dataset.dataset === "clean" ? "&dataset=clean" : ""}`); }
+  previewTextFrame(frame: TextFrame, dataset: unknown) { return this.req<{ report: TextFrameReport; n: number }>("text-frames/preview", { method: "POST", body: JSON.stringify({ frame, dataset }) }); }
   /** the analysis agent (M6): one question followed step by step; computes and writes nothing */
   investigate(body: { question?: string; outcome?: string; dataset: unknown; maxSteps?: number }) { return this.req<{ investigation: Investigation | AgentRefusal }>("investigate", { method: "POST", body: JSON.stringify(body) }); }
   /** Intelligent Mode: words → a proposal (writes nothing) */
