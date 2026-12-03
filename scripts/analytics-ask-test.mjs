@@ -28,7 +28,12 @@ import assert from "node:assert/strict";
 import { investigate, checkSnapshot, reportAnalysisIds, failedResult, adviseChart, buildDataset, runAnalysis, recommendCharts, DEFAULT_THEME, BUILT_IN_REPORT_TEMPLATES, BUILT_IN_DASHBOARD_TEMPLATES, applyTemplate, applyDashboardTemplate, dashboardAsTemplate, templateKind, reportPages, draftReport, regenerateScene, storyHtml, gateInterpretation, proposeFromText, parseAskOps, parseUndo, surveyKnownNames } from "../packages/analytics/dist/index.js";
 import { applyOps, undoRecords } from "../apps/studio/lib/analyticsAskApply.ts";
 import { memoryDb } from "./lib/memdb.mjs";
-import { buildPptx, buildXlsx, isEmbeddableImage } from "../packages/analytics/dist/export/index.js";
+import { buildPptx, buildXlsx, isEmbeddableImage, buildReproducible, zipReproducible } from "../packages/analytics/dist/export/index.js";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRequire } from "node:module";
 import { def, synthRows } from "../packages/analytics/dist/analyses/fixture.js";
 import { variableMetadata } from "../packages/analytics/dist/dataset.js";
 import { axTab } from "./lib/axNav.mjs";
@@ -169,6 +174,8 @@ async function fakeApi(route) {
   if (head === "home") return json(route, { analyses: store.analyses.filter((a) => !a.deleted_at), charts: store.charts, reports: store.reports.filter((r) => !r.deleted_at), shares: store.shares.filter((s) => !s.revoked_at) });
   /* M6: the analysis agent — the real engine over the fixture rows, as the route runs it */
   if (head === "investigate" && m === "POST") { const ds = buildDataset(def, rows, { spec: body.dataset }); return json(route, { investigation: investigate(ds, body.outcome ? { outcome: body.outcome, question: body.question } : { question: body.question }, { dataset: body.dataset }) }); }
+  /* M8: the reproducible export — the real package and zip, as the route builds them */
+  if (head === "reproduce" && m === "POST") { const ds = buildDataset(def, rows, { spec: body.definition.dataset }); const pkg = buildReproducible(body.definition, ds, runAnalysis(body.definition, ds), { title: body.definition.name }); const zip = await zipReproducible(pkg); store.exports++; return route.fulfill({ status: 200, body: Buffer.from(zip), headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="repro.zip"`, "x-rescript-repro": encodeURIComponent(JSON.stringify({ scripted: pkg.scripted, checks: pkg.checks.length, rows: pkg.rows, notes: pkg.notes })), "access-control-expose-headers": "x-rescript-repro, content-disposition" } }); }
   if (head === "run") { try { if (store.failRunNames?.has(body.definition?.name)) throw new Error("boom"); return json(route, { result: compute(body.definition) }); } catch (e) { return json(route, { error: "The analysis could not be computed. Check that its variables exist in this survey and have answers, then try again. (ref abc123)" }, 500); } }
   if (head === "export") {
     store.exports++;
@@ -417,6 +424,43 @@ async function modelChecks() {
   ok("a segmentation tree opens with its segments, its splits (gender first) and the note that it was not checked on held-back respondents");
 }
 if (process.env.ASK_ONLY === "models") { await modelChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
+/* ------------------------------------------------------------------ M8: the reproducible export (Level 5 Phase 3) */
+async function reproChecks() {
+  console.log("\nM8 — the reproducible export");
+  const row = mkAnalysis("Satisfaction by gender, test", { kind: "test", variables: ["SAT", "GENDER"], extra: { options: { test: "t_welch" } } });
+  const nps = mkAnalysis("NPS score", { kind: "nps", variables: ["NPS"] });
+  await page.goto(`${STUDIO}/analytics`, { waitUntil: "networkidle" }); await page.waitForSelector('[data-testid="ax-workspace"]');
+  await axTab(page, "analysis");
+  const download = async (r) => {
+    await page.click(`[data-testid="ax-rail-item"][data-id="${r.id}"]`);
+    await page.waitForFunction((n) => (document.querySelector('[data-testid="ax-result"] .ax-result-title')?.textContent ?? "") === n, r.name);
+    await page.click('[data-testid="ax-stage-export"]');
+    await page.waitForSelector('[data-testid="ax-export-reproduce"]');
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-testid="ax-export-reproduce"]')]);
+    const JSZip = createRequire(new URL("../packages/analytics/package.json", import.meta.url))("jszip");
+    const zip = await JSZip.loadAsync(readFileSync(await dl.path()));
+    const dir = mkdtempSync(join(tmpdir(), "repro-ui-"));
+    const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir);
+    for (const n of names) writeFileSync(join(dir, n.split("/").pop()), await zip.files[n].async("nodebuffer"));
+    return { dir, names: names.map((n) => n.split("/").pop()).sort(), msg: await text('[data-testid="ax-msg"]') };
+  };
+  const a = await download(row);
+  assert.deepEqual(a.names, ["README.md", "analysis.json", "codebook.json", "data.csv", "expected.json", "reproduce.py", "spec.json"]);
+  assert.match(a.msg, /400 cases.*reproduce\.py, which recomputes 2 of them/);
+  assert.equal(readFileSync(join(a.dir, "data.csv"), "utf8").trim().split("\n").length, 401);
+  ok("Export → Reproducible folder downloads a zip of seven files with the 400 cases, and says the script recomputes 2 numbers");
+  const py = spawnSync("python3", ["-c", "import pandas, scipy, statsmodels"]);
+  if (py.status === 0) {
+    const r = spawnSync("python3", [join(a.dir, "reproduce.py")], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /2 of 2 numbers reproduced/);
+    ok("the downloaded folder's reproduce.py, run with python3, reproduces both numbers with scipy");
+  } else console.log("  --   python3 with pandas, scipy and statsmodels is not installed here: the downloaded script was not run");
+  const b = await download(nps);
+  assert.match(b.msg, /The script does not recompute this analysis: .*“nps”/);
+  ok("an analysis the script does not cover still downloads its cases and numbers, and the screen says the script does not recompute it");
+}
+if (process.env.ASK_ONLY === "repro") { await reproChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 if (process.env.ASK_ONLY === "agent") { await agentChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 const live = () => store.analyses.filter((a) => !a.deleted_at);
 
@@ -612,6 +656,7 @@ ok("a project with AI switched off says so on the Ask tab, and the engine's prop
 
 await agentChecks();
 await modelChecks();
+await reproChecks();
 
 console.log(`\n${passed} checks passed`);
 await browser.close();

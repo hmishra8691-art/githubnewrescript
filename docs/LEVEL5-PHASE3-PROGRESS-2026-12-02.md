@@ -1208,7 +1208,36 @@ Not done:
 - The tree had no external software to compare against here (no CHAID implementation was available), so its check is recovery of planted structure and internal identities, not a published reference.
 - None of the three produces findings for the overview or hypothesis verdicts, and the data-advice chart rules do not know them beyond the charts they recommend.
 
+### M8 — The reproducible export (3 December)
+
+The roadmap text for M8 is not in the repository. Before this, a number could be traced inside the tool (provenance, lineage, "why this number") but not checked outside it. This exports one analysis as a folder a statistician can run without the tool.
+
+What exists now:
+
+- `packages/analytics/src/export/reproducible.ts`, `buildReproducible(definition, dataset, result)` and `zipReproducible`:
+  - `data.csv`: the cases the analysis was computed on (its filter applied), one column per variable it used, as codes and numbers. No respondent ids, only a row number. A weight column on a weighted dataset.
+  - `codebook.json`, `analysis.json` (the analysis as run, with its hashes, data and survey version, engine version), `expected.json` (the numbers the tool showed, each with its tolerance, and the result's tables), `spec.json`, `README.md`.
+  - `reproduce.py`: one fixed Python script, the same in every export (no code is generated per analysis). It recomputes each number from `data.csv` with scipy and statsmodels, compares with what the tool showed, prints PASS or FAIL per number, and exits 1 on any failure.
+  - Recomputed: descriptives (n, mean, standard deviation, counts); Welch and equal-variance t, one-way ANOVA, Kruskal–Wallis, Mann–Whitney, chi-square; a crosstab of one row by one column variable (every cell count and the chi-square); Pearson and Spearman correlations; linear, logistic and ordinal regression (every coefficient and standard error, and the model test).
+  - An analysis the script does not cover still exports its data, codebook and numbers; the script then says nothing was recomputed and exits 2. It never prints a pass for something it did not compute.
+- `POST /api/surveys/<id>/analytics/reproduce`: needs the right to export reports **and** the right to export responses (the file holds respondent-level answers), respects read-only, computes the result on the same dataset it writes out (saved filters resolved as in an ordinary run), and is recorded in the audit log as a response export.
+- Studio: Analysis → Export → "Reproducible folder".
+
+The tests run the script: 14 analyses on the fixture are exported, written to a folder and run with python3; every number is reproduced. A changed expected value and a changed answer in the data each make the script fail.
+
+Not done:
+
+- **Python only.** No R script and no SPSS syntax. R was not available here to run one, and an unrun script would not be a reproducible export.
+- **One analysis at a time.** A report or a whole analysis plan cannot be exported as one reproducible package.
+- **Weighted analyses are not recomputed** (the data carries the weight; the script does not use it). Nor are: analyses with derived variables (the file holds them as the tool computed them), regressions with interaction terms, mediation and multinomial models, paired and one-sample tests, Fisher's exact test, a crosstab with a banner, a layer or a multiple-choice variable, and every other kind (NPS, top box, clustering, factor, conjoint, MaxDiff, the correspondence map, the tree, and so on).
+- Within what is recomputed: confidence intervals, effect sizes, post-hoc pairs, R² and the chart values are exported but not compared.
+- Displayed values are compared at their displayed precision (a coefficient to three decimals), so a difference below that is not detected.
+- The Python libraries are not pinned. It was run here with scipy 1.18 and statsmodels 0.15; the README names the libraries, not versions.
+- The export contains answers of individual respondents for the variables used. It has no ids, but open-ended or rare combinations can still identify a person; there is no disclosure check on it beyond the permission and the audit record.
+- The route was type-checked and passes the auth audit; it was not called over HTTP against a database, so the permission refusal, the read-only block and the audit record were not exercised. The browser check answers the call with the same two engine functions.
+
 Tests:
+- M8: analytics `export/reproducible.test.ts` (18: fourteen analyses exported and their `reproduce.py` run with python3, a tampered number and tampered data fail, an uncovered kind, the package's contents and provenance, what is not scripted). The run-it tests are skipped where python3 with pandas, scipy and statsmodels is missing; here they ran. `scripts/analytics-ask-test.mjs` with `ASK_ONLY=repro` (3 checks: the download through the screen, unzipped and run).
 - M7: analytics `stats/moreModels.test.ts` (14: ordinal against statsmodels, parameter recovery, a flagged violation, refusals, the binary cut; correspondence against numpy on the smoking data, the identities, order and empty rows; the tree's multipliers, planted structure, split statistic, no tree on noise, numeric outcome, limits and missing answers) and `analyses/moreModels.test.ts` (7: the three as analyses on the fixture); `scripts/analytics-ask-test.mjs` with `ASK_ONLY=models` (3 checks). Analytics, all folders: 1,057 pass.
 - M6: analytics `analysisAgent.test.ts` (12: the planted effects are found and the unplanted one is not, the screen's p-values equal the package's own corrected as one family, every handed-over analysis runs and gives the same statistic, drivers and the re-read gap, the switch to rank tests, the two early stops, shuffled answers report nothing, a near-copy set aside, asking back, a single-choice outcome, the budget and determinism, the weighted caution); `scripts/analytics-ask-test.mjs` with `ASK_ONLY=agent` (4 checks).
 - Programming P6–P10, final run on 3 December: schema 20, engine 3,095, templates 205, import 208, analytics 531, Studio 1,391, runtime 183, all passing; auth audit 372 handlers 0 problems, tenancy 0 problems, 122 migrations in sequence (P6–P10 add none), public docs current; browser sections p6 4, p7 3, p8 4, p9 3, p9r 4, p10 4; `logic-scripts-sandbox-test.mjs` section A (9) still passes with `api.props` added to every component.

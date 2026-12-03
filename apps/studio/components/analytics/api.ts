@@ -62,6 +62,14 @@ export class AxApi {
     try { notes = JSON.parse(decodeURIComponent(r.headers.get("x-rescript-export-notes") ?? "[]")); } catch { /* no notes */ }
     return { notes };
   }
+  /** the reproducible export (M8): a zip to re-run one analysis outside the tool; returns what the package covers */
+  async reproduce(definition: AnalysisDefinition, analysisId?: string | null): Promise<{ scripted: boolean; checks: number; rows: number; notes: string[] }> {
+    const r = await fetch(`${this.base()}/reproduce`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ definition, ...(analysisId ? { analysisId } : {}) }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new ApiError((j as { error?: string }).error ?? `The export failed (${r.status})`, r.status, j); }
+    const blob = await r.blob();
+    downloadBlob(blob, /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? "reproduce.zip");
+    try { return JSON.parse(decodeURIComponent(r.headers.get("x-rescript-repro") ?? "")); } catch { return { scripted: false, checks: 0, rows: 0, notes: [] }; }
+  }
   /** the analysis agent (M6): one question followed step by step; computes and writes nothing */
   investigate(body: { question?: string; outcome?: string; dataset: unknown; maxSteps?: number }) { return this.req<{ investigation: Investigation | AgentRefusal }>("investigate", { method: "POST", body: JSON.stringify(body) }); }
   /** Intelligent Mode: words → a proposal (writes nothing) */

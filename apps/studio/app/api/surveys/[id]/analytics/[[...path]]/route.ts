@@ -1,4 +1,4 @@
-import { investigate, infographicDashboard, isReportFormat, checkViewerRules, mergeReport, type ReportLike, type ViewerRule } from "@rescript/analytics";
+import { investigate, runAnalysis, infographicDashboard, isReportFormat, checkViewerRules, mergeReport, type ReportLike, type ViewerRule } from "@rescript/analytics";
 import { recordSave, revisionAt } from "@/lib/reportRevisions";
 import { shareView } from "@/lib/shareView";
 import { computeReport } from "@/lib/reportCompute";
@@ -8,8 +8,8 @@ import { clientDb, platformDb, surveyDb, type Db } from "@/lib/db";
 import { assertNotReadOnly, getMeter, projectContext, projectLookup, recordUsage } from "@/lib/metering";
 import type { Environment } from "@rescript/billing";
 import type { AuditEvent, Capability } from "@rescript/access";
-import { capabilitiesOf } from "@rescript/access";
-import { buildCsv, buildPdf, buildPptx, buildXlsx, checkPdf, ExportUnsupportedError, isEmbeddableImage, renderReport, REPORT_MIME } from "@rescript/analytics/export";
+import { can, capabilitiesOf } from "@rescript/access";
+import { buildReproducible, zipReproducible, buildCsv, buildPdf, buildPptx, buildXlsx, checkPdf, ExportUnsupportedError, isEmbeddableImage, renderReport, REPORT_MIME } from "@rescript/analytics/export";
 import {
   DEFAULT_THEME, BUILT_IN_REPORT_TEMPLATES, applyTemplate, describeTemplate,
   type AnalysisDefinition, type AnalysisResult, type ChartSpec, type DatasetSpec, type ReportDefinition, type ReportTemplate, type ReportTheme, BUILT_IN_DASHBOARD_TEMPLATES, applyDashboardTemplate, dashboardAsTemplate, describeDashboardTemplate, templateKind, plannedAnalyses, reportAnalysisIds, failedResult, checkSnapshot, normalizeReportDefinition, draftReport, regenerateScene, storyHtml, variableMetadata, parseAskOps, parseUndo, analysisReadiness, type StoryDefinition } from "@rescript/analytics";
@@ -17,7 +17,7 @@ import type { SurveyDefinition } from "@rescript/schema";
 import { audit, isFailure, requireEditRight, requireProject, type ProjectContext } from "@/lib/guard";
 import { builderItems, modelInterpretation, narrateStory, parseBrief } from "@/lib/analyticsBuilder";
 import { applyOps, askContext, datasetFrom, propose as proposeAsk, undoRecords } from "@/lib/analyticsAsk";
-import { buildFor, compute, hashPassword, loadDefinition, loadTheme, newToken, variablesPayload, runPlanFor, latestRun, listRuns, runById, dueMilestone, ensurePlannedAnalyses, draftFindingsReport } from "@/lib/analytics";
+import { buildFor, resolveSaved, compute, hashPassword, loadDefinition, loadTheme, newToken, variablesPayload, runPlanFor, latestRun, listRuns, runById, dueMilestone, ensurePlannedAnalyses, draftFindingsReport } from "@/lib/analytics";
 import { applyPlan, editPlan, planPayload } from "@/lib/analysisPlanService";
 import { cataloguePayload } from "@/lib/analyticsCatalogue";
 import { overviewPayload } from "@/lib/analyticsOverview";
@@ -50,6 +50,7 @@ export const maxDuration = 300; // 2026-11-07: 5× the old limit — no AI reque
  *   POST plan/apply                   APPLY the plan: saved analyses, run, charts, dashboard, findings report — idempotent
  *   GET  plan/latest · plan/runs      the analysis runs; POST plan/run · plan/report
  *   POST run                          compute an AnalysisDefinition server-side → AnalysisResult
+ *   POST reproduce                    one analysis as a zip to re-run outside the tool (data, codebook, numbers, script); needs responses.export too
  *   POST investigate                  the analysis agent: { question | outcome, dataset } → the steps taken, what each found, the answer; nothing is written
  *   GET  home                         recent analyses / reports / shares for the landing page
  *   GET|POST  analyses|charts|segments|themes|reports|shares
@@ -498,6 +499,36 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
       const result = await compute(db, surveyId, loaded, { ...def, name: def.name || def.kind }, { fresh: body.fresh === true });
       return json({ result });
     } catch (e) { const ref = Math.random().toString(36).slice(2, 8); console.error(`[analytics] run failed (${ref}):`, e); return bad(`The analysis could not be computed. Check that its variables exist in this survey and have answers, then try again. (ref ${ref})`, 500); }
+  }
+
+  /*
+   * THE REPRODUCIBLE EXPORT (M8): one analysis as a folder to re-run outside the tool — the cases it was computed on,
+   * the codebook, the analysis and its provenance, the numbers shown, and a script that recomputes them. It carries
+   * respondent-level answers (for the variables the analysis uses; no respondent ids), so it needs the right to export
+   * responses as well as reports, and is recorded as a response export.
+   */
+  if (head === "reproduce") {
+    const ctx = await gate(req, surveyId, "analytics.export"); if (isFailure(ctx)) return ctx.response;
+    if (!can(ctx.grant, "responses.export")) return bad("This export contains respondent-level answers. Your role can download reports but not export responses; ask the project owner for that permission.", 403);
+    const blocked = await assertNotReadOnly(getMeter(), projectLookup(ctx), "export");
+    if (blocked) return blocked;
+    const def = body.definition as AnalysisDefinition | undefined;
+    if (!def || !def.kind || !def.dataset || !["TEST", "LIVE", "ALL"].includes(def.dataset.environment)) return bad("A definition with kind and dataset is required.");
+    const ready = analysisReadiness({ ...def, variables: Array.isArray(def.variables) ? def.variables : [] });
+    if (!ready.ready) return json({ error: ready.missing.join(" "), code: "incomplete_definition", missing: ready.missing }, 422);
+    const loaded = await loadDefinition(db, surveyId); if ("error" in loaded) return bad(loaded.error, loaded.status);
+    try {
+      /* saved filters and segments resolved, and the survey version stamped, as an ordinary run does (lib/analytics compute) */
+      const resolved = await resolveSaved(db, surveyId, { ...def, name: def.name || def.kind });
+      const runDef: AnalysisDefinition = { ...resolved, surveyVersion: resolved.surveyVersion ?? loaded.version ?? undefined };
+      /* computed here, on the dataset that is written out: the numbers and the rows cannot be from different moments */
+      const ds = await buildFor(db, surveyId, loaded, runDef);
+      const pkg = buildReproducible(runDef, ds, runAnalysis(runDef, ds), { title: runDef.name });
+      const buf = await zipReproducible(pkg);
+      const file = `${String(runDef.name).replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) || "analysis"}_reproduce.zip`;
+      void audit({ action: "responses.exported", userId: ctx.user.userId, sessionId: ctx.user.sessionId, surveyId: ctx.surveyId, customerId: ctx.user.customerId, entity: "analytics", entityId: typeof body.analysisId === "string" ? body.analysisId : null, detail: { via: "reproducible_export", analysis: runDef.name, kind: runDef.kind, rows: pkg.rows, columns: pkg.columns.filter((c) => c !== "case"), scripted: pkg.scripted, environment: def.dataset.environment } });
+      return new NextResponse(new Uint8Array(buf), { status: 200, headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${file}"`, "cache-control": "no-store", "x-rescript-repro": encodeURIComponent(JSON.stringify({ scripted: pkg.scripted, checks: pkg.checks.length, rows: pkg.rows, notes: pkg.notes })) } });
+    } catch (e) { const ref = Math.random().toString(36).slice(2, 8); console.error(`[analytics] reproducible export failed (${ref}):`, e); return bad(`The reproducible export could not be built (ref ${ref}).`, 500); }
   }
 
   if (head === "export") {

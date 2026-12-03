@@ -43,6 +43,16 @@ function prepareLayerUnsafe(def: AnalysisDefinition, source: Dataset): { dataset
   return { dataset: layer.dataset, layer };
 }
 
+/**
+ * The dataset an analysis is computed on: its derived variables added (the analysis layer) and its own filter applied,
+ * exactly as `runAnalysis` prepares it. The reproducible export (M8) writes these cases, so a script outside the tool
+ * starts from the same rows.
+ */
+export function analysisDataset(def: AnalysisDefinition, source: Dataset): Dataset {
+  const { dataset } = prepareLayer(def, source);
+  return def.filter ? filterDataset(dataset, def.filter) : dataset;
+}
+
 function runAnalysisCore(def: AnalysisDefinition, source: Dataset, prepared = prepareLayer(def, source)): AnalysisResult {
   const runner = RUNNERS[def.kind];
   const { dataset, layer } = prepared;
