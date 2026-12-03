@@ -88,7 +88,7 @@ export function ConfigEditor(p: { definition: AnalysisDefinition; variables: Var
       )}
       {d.kind === "regression" && (
         <div className="axa-config-slot"><div className="axa-config-label">Model</div>
-          <select className="select small" value={String(d.options?.model ?? "linear")} onChange={(e) => setD({ ...d, options: { ...d.options, model: e.target.value } })}>{["linear", "logistic", "multinomial", "mediation"].map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
+          <select className="select small" value={String(d.options?.model ?? "linear")} onChange={(e) => setD({ ...d, options: { ...d.options, model: e.target.value } })}>{["linear", "logistic", "ordinal", "multinomial", "mediation"].map((t) => <option key={t} value={t}>{t}</option>)}</select></div>
       )}
       <div className="axa-config-slot">
         <div className="axa-config-label">Filter <button className="btn small ghost" onClick={() => setFilterOpen((o) => !o)} data-testid="axa-config-filter">{filterOpen ? "hide" : d.filter && !isEmptyCondition(d.filter) ? "edit" : "add"}</button></div>

@@ -379,6 +379,44 @@ const R = mkReport("Quarterly report", { title: "Quarterly report", mode: "live"
 const openAsk = async () => { await page.goto(`${STUDIO}/analytics`, { waitUntil: "networkidle" }); await page.waitForSelector('[data-testid="ax-workspace"]'); await axTab(page, "ask"); await page.waitForSelector('[data-testid="ax-ask"]'); };
 const ask = async (t) => { await page.fill('[data-testid="ax-ask-input"]', t); await page.click('[data-testid="ax-ask-propose"]'); await page.waitForSelector('[data-testid="ax-ask-review"]'); await page.waitForFunction((x) => !document.querySelector('[data-testid="ax-ask-propose"]').textContent.includes("Reading"), null); };
 const items = () => page.$$eval('[data-testid="ax-ask-item"]', (es) => es.map((e) => ({ text: e.textContent.replace(/\s+/g, " ").trim(), status: e.getAttribute("data-status"), op: e.getAttribute("data-op") })));
+/* ------------------------------------------------------------------ M7: more models (Level 5 Phase 3) */
+async function modelChecks() {
+  console.log("\nM7 — more models");
+  const ord = mkAnalysis("Satisfaction, ordinal model", { kind: "regression", variables: ["SAT", "GENDER", "ITEMS_c"], extra: { options: { model: "ordinal" } } });
+  const map = mkAnalysis("Country by satisfaction, map", { kind: "correspondence", variables: ["COUNTRY", "SAT"] });
+  const tree = mkAnalysis("Who is satisfied, tree", { kind: "tree", variables: ["SAT", "REGION", "GENDER", "AGE", "COUNTRY"] });
+  await page.goto(`${STUDIO}/analytics`, { waitUntil: "networkidle" }); await page.waitForSelector('[data-testid="ax-workspace"]');
+  await axTab(page, "analysis");
+  const tab = (name) => page.click(`[data-testid="ax-result"] .ax-tab:has-text("${name}")`);
+  const open = async (row, expect) => {
+    await page.click(`[data-testid="ax-rail-item"][data-id="${row.id}"]`);
+    await page.waitForFunction((n) => (document.querySelector('[data-testid="ax-result"] .ax-result-title')?.textContent ?? "") === n, row.name);
+    await tab("Tables");
+    await page.waitForFunction((t) => (document.querySelector('[data-testid="ax-result"]')?.textContent ?? "").includes(t), expect);
+    return text('[data-testid="ax-result"]');
+  };
+  const o = await open(ord, "Cut points between the levels");
+  assert.match(o, /odds of a higher Overall satisfaction/);
+  assert.match(o, /Is the effect the same at every cut of the scale/);
+  ok("an ordinal regression opens with its odds ratios, the cut points between the levels and the per-cut check");
+
+  const m = await open(map, "Points on the map");
+  assert.match(m, /% of association/);
+  await tab("Chart");
+  await page.waitForSelector('[data-testid="ax-result"] [data-testid="ax-chart-origin"]');
+  const labels = await page.$$eval('[data-testid="ax-result"] svg text', (es) => es.map((e) => e.textContent));
+  assert.ok(labels.includes("Germany") && labels.includes("France"), labels.slice(0, 30).join("|"));
+  /* the map is centred on the origin (that one unit is the same length on both axes follows from the drawing code and is not measured here) */
+  const unit = await page.$eval('[data-testid="ax-result"] [data-testid="ax-chart-origin"]', (g) => { const [v, h] = g.querySelectorAll("line"); return { vx: +v.getAttribute("x1"), vy1: +v.getAttribute("y1"), vy2: +v.getAttribute("y2"), hy: +h.getAttribute("y1"), hx1: +h.getAttribute("x1"), hx2: +h.getAttribute("x2") }; });
+  assert.ok(Math.abs(unit.vx - (unit.hx1 + unit.hx2) / 2) < 1 && Math.abs(unit.hy - (unit.vy1 + unit.vy2) / 2) < 1, "the origin is the centre of the plot");
+  ok("a correspondence map opens with its dimensions and points; the chart is drawn through the origin with every row and column labelled");
+
+  const t = await open(tree, "The segments the tree ends in");
+  assert.match(t, /The splits, in the order they were made.*Everyone.*Gender/);
+  assert.match(t, /describes this sample: it was not pruned or checked on respondents held back/);
+  ok("a segmentation tree opens with its segments, its splits (gender first) and the note that it was not checked on held-back respondents");
+}
+if (process.env.ASK_ONLY === "models") { await modelChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 if (process.env.ASK_ONLY === "agent") { await agentChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 const live = () => store.analyses.filter((a) => !a.deleted_at);
 
@@ -573,6 +611,7 @@ store.aiOff = false;
 ok("a project with AI switched off says so on the Ask tab, and the engine's proposal still stands");
 
 await agentChecks();
+await modelChecks();
 
 console.log(`\n${passed} checks passed`);
 await browser.close();

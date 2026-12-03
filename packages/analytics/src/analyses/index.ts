@@ -12,12 +12,13 @@ import { conjoint, maxdiff } from "./choice.js";
 import { hb, lca, sem } from "./advanced.js";
 import { iat, sequentialMonadic, shelf } from "./experimental.js";
 import { kano } from "./kano.js";
+import { correspondenceAnalysis, segmentationTree } from "./moreModels.js";
 
 export type AnalysisRunner = (def: AnalysisDefinition, ds: Dataset, totalCases: number) => AnalysisResult;
 
 export const RUNNERS: Record<AnalysisDefinition["kind"], AnalysisRunner> = {
   descriptive, topbox, crosstab, test: statisticalTest, correlation, regression, segmentation, cluster, factor, reliability, trend,
-  nps, csat, turf, gap, pricing, brand, ranking, allocation, text, quality, weighting, conjoint, maxdiff, hb, lca, sem, sequential_monadic: sequentialMonadic, iat, shelf, kano,
+  nps, csat, turf, gap, pricing, brand, ranking, allocation, text, quality, weighting, conjoint, maxdiff, hb, lca, sem, sequential_monadic: sequentialMonadic, iat, shelf, kano, correspondence: correspondenceAnalysis, tree: segmentationTree,
 };
 
 /**
@@ -129,4 +130,5 @@ export * from "./choice.js";
 export * from "./advanced.js";
 export * from "./pricingModels.js";
 export * from "./experimental.js";
+export * from "./moreModels.js";
 export { hashDefinition } from "./common.js";

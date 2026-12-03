@@ -57,7 +57,9 @@ export type AnalysisKind =
   | "nps" | "csat" | "turf" | "gap" | "pricing" | "brand" | "ranking" | "allocation"
   | "text" | "quality" | "weighting" | "conjoint" | "maxdiff"
   /* advanced models (2026-10-18): hierarchical Bayes, latent class, structural equations */
-  | "hb" | "lca" | "sem" | "iat" | "sequential_monadic" | "shelf" | "kano";
+  | "hb" | "lca" | "sem" | "iat" | "sequential_monadic" | "shelf" | "kano"
+  /* M7 (2026-12-03): a map of a crosstab, and a CHAID-style segmentation tree */
+  | "correspondence" | "tree";
 
 export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string; description: string }[] = [
   { kind: "descriptive", label: "Descriptive", group: "Basics", description: "Frequencies, means, medians, spread, percentiles and confidence intervals" },
@@ -91,6 +93,8 @@ export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string;
   { kind: "hb", label: "Hierarchical Bayes (HB)", group: "Advanced models", description: "Individual-level utilities for CBC, ACBC, menu-based conjoint or MaxDiff (HB-MNL, MCMC) with convergence diagnostics, importances and simulation" },
   { kind: "lca", label: "Latent class", group: "Advanced models", description: "Latent class analysis of categorical indicators: 1..K classes, BIC / AIC / entropy, class profiles and membership" },
   { kind: "sem", label: "SEM / CFA", group: "Advanced models", description: "Confirmatory factor and structural equation models (ML) from lavaan-style syntax, with fit indices and indirect effects" },
+  { kind: "correspondence", label: "Correspondence map", group: "Advanced models", description: "A map of the rows and columns of a table (brands × attributes, segments × reasons): which go together, how much of the association the map shows, how well each point is placed" },
+  { kind: "tree", label: "Segmentation tree", group: "Segments", description: "A CHAID-style tree: the rules that best separate an outcome, with categories merged where they do not differ and p-values adjusted for the merging" },
 ];
 
 export interface AnalysisDefinition {
@@ -164,6 +168,8 @@ export interface ChartData {
   series?: { name: string; values: (number | null)[]; errors?: (number | null)[]; ci?: ([number, number] | null)[]; sig?: string[]; meta?: Record<string, unknown> }[];
   matrix?: { rows: string[]; columns: string[]; values: (number | null)[][]; rowBases?: number[] };
   points?: { x: number; y: number; label?: string; size?: number; group?: string }[];
+  /** the points are a map: draw both axes on one scale, centred on the origin (correspondence analysis) */
+  equalAxes?: boolean;
   nodes?: { id: string; label: string; value?: number; group?: string }[];
   links?: { source: string; target: string; value: number }[];
   tree?: TreeNode[];

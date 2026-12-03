@@ -7,6 +7,7 @@ import {
 } from "../stats/tests.js";
 import { correlate, correlationInterval, correlationMatrix } from "../stats/correlation.js";
 import { logistic, mediation, multinomialLogistic, ols, type Coefficient } from "../stats/regression.js";
+import { ordinalLogistic } from "../stats/ordinal.js";
 import { failedChecks, linearModelChecks, logisticModelChecks } from "../modelChecks.js";
 import { cronbachAlpha, factorAnalysis, hierarchical, kMeans, standardize } from "../stats/multivariate.js";
 import { fmtNum, fmtP, fmtPct, isOrdered, makeResult, opt, pct, refused, round } from "./common.js";
@@ -277,7 +278,7 @@ function predictorColumns(ds: Dataset, name: string): { name: string; values: (n
 }
 
 export function regression(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
-  const model = opt(def, "model", "linear") as "linear" | "logistic" | "multinomial" | "mediation";
+  const model = opt(def, "model", "linear") as "linear" | "logistic" | "multinomial" | "mediation" | "ordinal";
   const [y, ...xs] = def.variables;
   const warnings: string[] = [];
   const insights: string[] = [];
@@ -382,6 +383,36 @@ export function regression(def: AnalysisDefinition, ds: Dataset, totalCases: num
     const assumptions = logisticModelChecks(fit, spec, yv);
     warnings.push(...failedChecks(assumptions));
     return { ...makeResult(def, ds, { tables, chart, tests, insights, warnings, recommendedCharts: ["forest", "coefficient_plot", "bar_horizontal"], totalCases }), assumptions };
+  }
+  if (model === "ordinal") {
+    /* M7: the proportional-odds model for an ordered outcome (a rating scale). The order is the code frame's own. */
+    const cats = categoriesOf(ds, y);
+    const role = ds.byName.get(y)?.role;
+    if (role !== "scale" && role !== "categorical") return refused(def, ds, totalCases, `Ordinal regression needs an ordered outcome (a rating scale), and ${labelOf(ds, y)} is ${role === "numeric" ? "a number: use linear regression" : `a ${role} variable`}.`, ["coefficient_plot"]);
+    const numericCodes = cats.every((c) => Number.isFinite(Number(c.code)));
+    const ordered = numericCodes ? [...cats].sort((a, b) => Number(a.code) - Number(b.code)) : cats;
+    const raw = categoricalColumn(ds, y);
+    const yv = raw.map((v) => { if (v == null || Array.isArray(v)) return null; const i = ordered.findIndex((c) => c.code === v); return i < 0 ? null : i; });
+    const fit = ordinalLogistic(yv, ordered.map((c) => c.label), spec);
+    if ("error" in fit) return makeResult(def, ds, { tables, chart, warnings: [fit.error], recommendedCharts: ["coefficient_plot"], totalCases });
+    if (role === "categorical" && !numericCodes) warnings.push(`${labelOf(ds, y)} is not marked as a scale: its answers were taken in the order the questionnaire lists them (${fit.levels.join(" < ")}). If that is not an order, this model does not apply.`);
+    tables.push({ id: "fit", title: "Model fit", columns: [{ key: "stat", label: "Statistic" }, { key: "value", label: "Value", type: "number", decimals: 3 }], rows: [{ stat: "McFadden pseudo-R²", value: round(fit.mcFaddenR2, 3) }, { stat: "LR χ²", value: round(fit.lrChiSquare, 2) }, { stat: "LR df", value: fit.lrDf }, { stat: "LR p", value: round(fit.lrP, 4) }, { stat: "Log-likelihood", value: round(fit.logLikelihood, 2) }, { stat: "AIC", value: round(fit.aic, 1) }, { stat: "n", value: fit.n }] });
+    tables.push(coefTable("coef", `Coefficients — odds of a higher ${labelOf(ds, y)}`, fit.coefficients, true));
+    tables.push({ id: "thresholds", title: "Cut points between the levels", columns: [{ key: "cut", label: "Between" }, { key: "estimate", label: "Estimate", type: "number", decimals: 3 }, { key: "se", label: "SE", type: "number", decimals: 3 }, { key: "n", label: "Answers at the lower level", type: "count" }],
+      rows: fit.thresholds.map((t, j) => ({ cut: `${t.between[0]} | ${t.between[1]}`, estimate: round(t.estimate, 3), se: round(t.se, 3), n: fit.counts[j] })) });
+    tables.push({ id: "parallel", title: "Is the effect the same at every cut of the scale? (a check, not a formal test)", columns: [{ key: "term", label: "Term" }, { key: "pooled", label: "Pooled", type: "number", decimals: 3 }, ...fit.thresholds.map((t, j) => ({ key: `c${j}`, label: `${t.between[0]} | ${t.between[1]}`, type: "number" as const, decimals: 3 })), { key: "gap", label: "Largest gap (SE)", type: "number", decimals: 2 }, { key: "flag", label: "" }],
+      rows: fit.parallel.map((r) => ({ term: r.term, pooled: round(r.pooled, 3), ...Object.fromEntries(r.byCut.map((c, j) => [`c${j}`, round(c.estimate, 3)])), gap: round(r.maxGapInSe, 2), flag: r.flagged ? "differs" : "" })) });
+    tests.push({ test: "lr_model", statistic: fit.lrChiSquare, df: fit.lrDf, p: fit.lrP, note: "Likelihood-ratio vs. the model with no predictors" });
+    const sig = fit.coefficients.filter((t) => t.p != null && t.p < 0.05);
+    insights.push(`Ordinal (proportional-odds) model of ${labelOf(ds, y)} over ${fit.levels.length} levels with answers: McFadden R² = ${fmtNum(fit.mcFaddenR2, 3)}, n = ${fit.n}.`);
+    if (sig.length) insights.push(`Significant predictors: ${sig.map((t) => `${t.term} (odds of a higher answer × ${fmtNum(t.oddsRatio, 2)}, p ${fmtP(t.p)})`).join("; ")}.`);
+    const flagged = fit.parallel.filter((r) => r.flagged);
+    if (flagged.length) warnings.push(`The effect of ${flagged.map((r) => r.term).join(", ")} is not the same at every cut of the scale (the gap between a cut's own estimate and the pooled one exceeds two standard errors). One odds ratio does not describe it: look at the per-cut estimates, or use a multinomial model.`);
+    warnings.push(...fit.parallelNotes);
+    if (fit.emptyLevels.length) warnings.push(`Nobody answered ${fit.emptyLevels.map((l) => `“${l}”`).join(", ")}: the model is over the ${fit.levels.length} levels that were used.`);
+    if (ds.weighted) warnings.push("The ordinal model is fitted on unweighted answers.");
+    chart = { categories: fit.coefficients.map((t) => t.term), series: [{ name: "Odds ratio", values: fit.coefficients.map((t) => round(t.oddsRatio, 3)), ci: fit.coefficients.map((t) => (t.ci95 ? [round(Math.exp(t.ci95[0]), 3)!, round(Math.exp(t.ci95[1]), 3)!] as [number, number] : null)) }] };
+    return makeResult(def, ds, { tables, chart, tests, insights, warnings, recommendedCharts: ["forest", "coefficient_plot", "bar_horizontal"], totalCases });
   }
   // multinomial
   const col = categoricalColumn(ds, y).map((v) => (v == null || Array.isArray(v) ? null : v));

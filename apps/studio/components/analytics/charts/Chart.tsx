@@ -357,7 +357,10 @@ function ScatterChart({ ctx, inner, data, type }: { ctx: Ctx; inner: { x: number
   const pad = { l: 46, r: 16, t: 10, b: 36 };
   const px = inner.x + pad.l, py = inner.y + pad.t, pw = inner.w - pad.l - pad.r, ph = inner.h - pad.t - pad.b;
   const xsv = pts.map((p) => p.x), ysv = pts.map((p) => p.y);
-  const xmin = Math.min(...xsv), xmax = Math.max(...xsv), ymin = Math.min(...ysv), ymax = Math.max(...ysv);
+  /* a map (correspondence analysis): one unit is the same length on both axes and the centre is the origin, or distances on the picture would not be distances in the result */
+  const eq = data.equalAxes === true;
+  const half = eq ? Math.max(...xsv.map(Math.abs), ...ysv.map(Math.abs)) || 1 : 0, side = Math.min(pw, ph) || 1;
+  const xmin = eq ? -half * (pw / side) : Math.min(...xsv), xmax = eq ? half * (pw / side) : Math.max(...xsv), ymin = eq ? -half * (ph / side) : Math.min(...ysv), ymax = eq ? half * (ph / side) : Math.max(...ysv);
   const xr = xmax - xmin || 1, yr = ymax - ymin || 1;
   const X = (v: number) => px + ((v - (xmin - xr * 0.05)) / (xr * 1.1)) * pw, Y = (v: number) => py + ph - ((v - (ymin - yr * 0.05)) / (yr * 1.1)) * ph;
   const groups = [...new Set(pts.map((p) => p.group ?? ""))];
@@ -370,6 +373,7 @@ function ScatterChart({ ctx, inner, data, type }: { ctx: Ctx; inner: { x: number
     <g fontFamily={ctx.font} fontSize={ctx.fs - 2}>
       {ticks(xmin, xmax, 5).map((v, i) => <g key={i}><line x1={X(v)} x2={X(v)} y1={py} y2={py + ph} stroke={ctx.grid} /><text x={X(v)} y={py + ph + 14} textAnchor="middle" fill={ctx.subtle}>{fmt(v, 1)}</text></g>)}
       {ticks(ymin, ymax, 5).map((v, i) => <g key={i}><line x1={px} x2={px + pw} y1={Y(v)} y2={Y(v)} stroke={ctx.grid} /><text x={px - 6} y={Y(v) + 4} textAnchor="end" fill={ctx.subtle}>{fmt(v, 1)}</text></g>)}
+      {eq && <g data-testid="ax-chart-origin"><line x1={X(0)} x2={X(0)} y1={py} y2={py + ph} stroke={ctx.subtle} strokeDasharray="4 3" /><line x1={px} x2={px + pw} y1={Y(0)} y2={Y(0)} stroke={ctx.subtle} strokeDasharray="4 3" /></g>}
       {ipa && <g><line x1={X(mx)} x2={X(mx)} y1={py} y2={py + ph} stroke={ctx.subtle} strokeDasharray="4 3" /><line x1={px} x2={px + pw} y1={Y(my)} y2={Y(my)} stroke={ctx.subtle} strokeDasharray="4 3" />
         <text x={px + 4} y={py + 12} fill={ctx.subtle} fontSize={ctx.fs - 3}>Possible overkill</text><text x={px + pw - 4} y={py + 12} textAnchor="end" fill={ctx.subtle} fontSize={ctx.fs - 3}>Keep up the good work</text>
         <text x={px + 4} y={py + ph - 6} fill={ctx.subtle} fontSize={ctx.fs - 3}>Low priority</text><text x={px + pw - 4} y={py + ph - 6} textAnchor="end" fill={ctx.theme.colors.accent} fontSize={ctx.fs - 3} fontWeight={700}>Concentrate here</text></g>}
