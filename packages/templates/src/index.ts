@@ -158,6 +158,8 @@ export type {
   TestCase, TestCaseInput, TestCaseResult, TestExpectations, TestOutcome,
   TestVerdict, OutcomeChange, SuiteResult, SuiteSummary,
 } from "./testCases.js";
+export { debugRun, whyNotShown, compareRuns } from "./debugRun.js";
+export type { DebugInput, DebugRun, DebugStep, DebugQuestion, DebugChange, DebugSkipped, Breakpoint } from "./debugRun.js";
 export { productionTest, startingCounts } from "./productionTest.js";
 export type { ProductionTestOptions, ProductionTestReport, ProductionQuotaCell, QuotaFill } from "./productionTest.js";
 export { explorePaths, comparePaths, summarizePaths } from "./paths.js";

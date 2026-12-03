@@ -11,7 +11,7 @@
  * plausible default for its type, so a required question never blocks the
  * walk for want of an answer that has nothing to do with what is being tested.
  */
-import type { LoopContext, QuotaCounts, ListFillCounts, ValidationError } from "@rescript/engine";
+import type { LoopContext, QuotaCounts, ListFillCounts, ValidationError, RuntimeStep, NavigationResult } from "@rescript/engine";
 import {
   advance, answerKey, applyListFillDestinations, createResponseState, decideListFill, effectiveQuestion, listFillVariables,
   pendingListFills, resolvePiping, questionTextTemplate, runScripts, setAnswer, settleForcedAnswers, start, validatePage, visibleQuestions, designRowsFor,
@@ -50,6 +50,14 @@ export interface SimulationOptions {
   listFillCounts?: ListFillCounts;
   /** stop after this many pages — a guard, not a feature */
   maxPages?: number;
+  /**
+   * P10 (the debugger): told about each page once it has been answered, and about each move to the next. The walk
+   * itself is unchanged; an observer only reads. `page` returning true stops the walk there (a breakpoint).
+   */
+  observe?: {
+    page?(e: { step: Extract<RuntimeStep, { kind: "page" }>; visible: Question[]; state: ReturnType<typeof createResponseState>; given: Record<string, "set" | "default" | "kept"> }): boolean | void;
+    advanced?(e: { fromPageId: string; nav: NavigationResult; state: ReturnType<typeof createResponseState> }): void;
+  };
 }
 
 export interface VisitedPage {
@@ -267,6 +275,7 @@ export function simulateRespondent(def: SurveyDefinition, opts: SimulationOption
     let visible = visibleQuestions(def, step, state, quotaCounts);
     const visited: VisitedPage = { pageId: step.pageId, loop, questionIds: visible.map((q) => q.id), texts: {} };
     const answeredHere = new Set<string>();
+    const givenHow: Record<string, "set" | "default" | "kept"> = {};
     for (let pass = 0; pass < 5; pass++) {
     for (const q of visible) {
       if (answeredHere.has(q.id)) continue;
@@ -276,10 +285,10 @@ export function simulateRespondent(def: SurveyDefinition, opts: SimulationOption
       const already = state.answers[key];
       const given = opts.answers[q.id];
       let value: unknown;
-      if (typeof given === "function") value = (given as AnswerFn)(loop, q, { def, state, loop });
-      else if (given !== undefined) value = given;
-      else if (already !== undefined) value = already; // punched / list-fill-written / defaulted earlier
-      else value = defaultAnswer(def, q, { state, loop });
+      if (typeof given === "function") { value = (given as AnswerFn)(loop, q, { def, state, loop }); givenHow[q.id] = "set"; }
+      else if (given !== undefined) { value = given; givenHow[q.id] = "set"; }
+      else if (already !== undefined) { value = already; givenHow[q.id] = "kept"; } // punched / list-fill-written / defaulted earlier
+      else { value = defaultAnswer(def, q, { state, loop }); givenHow[q.id] = "default"; }
       if (value !== undefined && value !== null) {
         setAnswer(def, state, q.id, value, loop);
         const r = runScripts(def, state, "on_change", { scopeRef: [q.id, step.pageId.split("@")[0]], loop });
@@ -297,6 +306,7 @@ export function simulateRespondent(def: SurveyDefinition, opts: SimulationOption
     // piped texts as the respondent would have seen them
     for (const q of visible) visited.texts[q.id] = resolvePiping(questionTextTemplate(q, { def, state, loop, quotaCounts }), { def, state, loop, quotaCounts });
     out.pages.push(visited);
+    if (opts.observe?.page?.({ step, visible, state, given: givenHow }) === true) { out.endStatus = undefined; return out; }
 
     const errors = validatePage(def, visible, { def, state, loop, quotaCounts });
     // as the runner does: on_validate first (its purpose is to add errors), then on_submit — for the page and every question on it
@@ -321,6 +331,7 @@ export function simulateRespondent(def: SurveyDefinition, opts: SimulationOption
       out.listFills.push({ listFillId: lf.id, items: res.items.map((it) => ({ code: it.code, label: it.label })) });
     }
     nav = advance(def, state, quotaCounts, { fromPageId: step.pageId });
+    opts.observe?.advanced?.({ fromPageId: step.pageId, nav, state });
   }
   out.endStatus = nav.endStatus ?? state.status;
   return out;

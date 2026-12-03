@@ -12,6 +12,10 @@
  *   P7   a save refused as stale, with another editor's copy on the server (the sandbox's save seam plays the
  *        server): their changes come into the editor, this editor's stay, the clash keeps this editor's and is
  *        shown, and Undo takes back only this editor's own edit
+ *   P10  Tests → Debugger: a respondent is walked through the draft; a question hidden by its own condition shows
+ *        the condition with the value it saw; a block that was passed over says which condition kept it out; a
+ *        stop on a question halts the walk there; "why was this not asked" answers and jumps to the step; after
+ *        an edit to the draft the comparison names the step where the path changed
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
@@ -225,6 +229,60 @@ if (run("p7")) {
   assert.ok(!/WAVE/.test(rule) && /Q1/.test(rule), rule);
   assert.deepEqual(errors, []);
   ok("Undo takes back this editor's own rule on Q3 and keeps the other editor's changes, including the rule they put there");
+  await page.context().close();
+}
+
+if (run("p10")) {
+  console.log("\nP10 — the debugger");
+  const def = survey((d) => {
+    d.questions.push({ id: "q4", code: "Q4", variableName: "Q4", type: "open_text", text: "Why so young?", displayLogic: { type: "rule", source: { kind: "question", ref: "q3" }, operator: "lt", value: 25 } });
+    d.questions.push({ id: "q5", code: "Q5", variableName: "Q5", type: "open_text", text: "Which car?" });
+    d.flow = [{ type: "page", id: "p1", questionIds: ["q1", "q2"] },
+      { type: "block", id: "b_car", title: "Car owners", visibleIf: { type: "rule", source: { kind: "question", ref: "q1" }, operator: "eq", value: 1 }, children: [{ type: "page", id: "p_car", questionIds: ["q5"] }] },
+      { type: "page", id: "p2", questionIds: ["q3", "q4"] }, { type: "end", id: "e", status: "complete" }];
+  });
+  const { page, errors, text, go } = await open(def);
+  await go();
+  await openTabKey(page, "tests");
+  await page.waitForSelector('[data-testid="debugger"]');
+  await page.fill('[data-testid="dbg-answers"]', "Q1=No, Q3=40, Nope=1");
+  await page.fill('[data-testid="dbg-watch"]', "Q3");
+  await page.click('[data-testid="dbg-run"]');
+  await page.waitForSelector('[data-testid="dbg-result"]');
+  assert.equal(await text('[data-testid="dbg-status"]'), "complete");
+  assert.match(await text('[data-testid="dbg-unknown"]'), /Nope/);
+  assert.equal((await page.$$('[data-testid="dbg-step-chip"]')).length, 2, "two pages: the car block is passed over");
+  const over = await text('[data-testid="dbg-passed"]');
+  assert.match(over, /Car owners/);
+  assert.match(await page.$eval('[data-testid="dbg-question"][data-code="Q2"] [data-testid="dbg-answer-from"]', (e) => e.textContent), /filled in by the tool/);
+  ok("a walk ends complete in two steps; the unknown answer is reported, the unanswered question is marked as filled in, and the passed-over block names its condition");
+
+  await page.click('[data-testid="dbg-next"]');
+  assert.equal(await page.getAttribute('[data-testid="dbg-question"][data-code="Q4"]', "data-shown"), "no");
+  const trace = await page.$eval('[data-testid="dbg-question"][data-code="Q4"] [data-testid="dbg-trace"]', (e) => e.textContent);
+  assert.match(trace, /40/, trace);
+  assert.match(await text('[data-testid="dbg-watch-values"]'), /Q3 = 40/);
+  assert.match(await page.$eval('[data-testid="dbg-question"][data-code="Q3"] [data-testid="dbg-answer-from"]', (e) => e.textContent), /your answer/);
+  ok("stepping forward: Q4 is not shown and its condition carries the 40 it saw; the watched variable reads 40");
+
+  await page.selectOption('[data-testid="dbg-why-pick"]', "q5");
+  assert.match(await text('[data-testid="dbg-why"]'), /Q5's page was passed over after step 1.*Car owners/);
+  await page.click('[data-testid="dbg-why-go"]');
+  assert.match(await text('[data-testid="dbg-position"]'), /Step 1 of 2/);
+  ok("“why was Q5 not asked” names the block condition and jumps to the step where it was passed over");
+
+  await page.fill('[data-testid="dbg-answers"]', "Q1=Yes, Q3=40");
+  await page.selectOption('[data-testid="dbg-stop-question"]', "q5");
+  await page.click('[data-testid="dbg-run"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="dbg-status"]')?.textContent === "Stopped");
+  assert.match(await text('[data-testid="dbg-stopped-at"]'), /Q5 is shown/);
+  assert.match(await text('[data-testid="dbg-position"]'), /Step 2 of 2/);
+  assert.match(await text('[data-testid="dbg-compare"]'), /part at step 2/);
+  await page.click('[data-testid="dbg-run-through"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="dbg-status"]')?.textContent === "complete");
+  assert.equal((await page.$$('[data-testid="dbg-step-chip"]')).length, 3);
+  assert.deepEqual(errors, []);
+  ok("with a different answer and a stop on Q5 the walk halts on step 2 and the comparison names where the two runs part; “Run to the end” finishes in three steps");
   await page.context().close();
 }
 

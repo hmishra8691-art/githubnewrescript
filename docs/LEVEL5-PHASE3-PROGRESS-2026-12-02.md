@@ -1100,7 +1100,31 @@ Not done:
 - The undo history carried across a merge is the last 30 steps.
 - Co-editing is off unless the owner switches it on, per project.
 
+### P10 — The debugger (3 December)
+
+The roadmap text for P10 is not in the repository, so this is my reading of "debugger": one respondent walked through the draft by the real engine, a page at a time, with the reason for everything.
+
+What exists now:
+
+- `packages/templates/src/debugRun.ts`: `debugRun(def, input)` walks one respondent with `simulateRespondent` (the same walk the test suite and the production-like test use; it gained an `observe` hook, nothing else changed) and records for every page: each question on it, shown or not, what decided that, the question's condition in words and its trace with the value at every step, the answer and where it came from (given, filled in by the tool, or already set); every variable, calculation and embedded field that changed since the page before; where the respondent went next and why (the skip rule that fired, a full quota, the end); and the pages passed over on the way with the reason for each (the block or branch condition that kept it out, with its trace; the earlier branch arm that was taken instead; a skip jump; the end).
+- Stops: on a question being shown, on a page, on a variable changing or reaching a value. Watches: named variables carried on every step.
+- `whyNotShown(def, run, questionId)`: the first thing that kept a question from being asked on this walk, in a sentence, with the step to look at.
+- `compareRuns(before, after)`: the walk is seeded, so the same answers give the same steps; after an edit, this names the step where the path changed.
+- Studio: Tests → Debugger (`DebuggerPanel.tsx`). Answers typed as `Q1=34, Q2=Yes`, or started from a saved test case; seed, embedded data, watches, stops; Run, Run to the end, Step back, Step forward, a chip per step, "Why was this question not asked?" with "Go to that step", and the comparison with the run before. It runs in the browser against the draft on screen. Nothing is saved and no response is created.
+
+Not done:
+
+- It is a recorded walk that is stepped through, not a paused engine: the answers are given before the run, and an answer cannot be changed halfway and the walk continued from that page. Changing an answer means running again (the comparison then shows what moved).
+- It does not replay a real stored response. A collected respondent's answers have to be typed in or saved as a test case first.
+- Custom scripts are run and their errors listed, but there is no stepping inside a script and no script-level stop.
+- Quota counts and list-fill counts are taken as empty; there is no field in the panel to set them, so "quota full" paths cannot be reproduced from the panel (`debugRun` accepts the counts; the panel does not pass them).
+- Inside a loop, the step shows the loop pass and the answers for it, but stops and "why not asked" work per question, not per pass.
+- Option-level reasons (why one answer option was hidden) are not in the step view; the existing page inspector still holds those.
+- "Passed over" lists at most 60 pages per step, and on a page whose questions were all hidden by their own conditions it says so without listing each question's condition.
+- Tested in the browser on a three-page seeded survey only; not tried on a large production questionnaire.
+
 Tests:
+- P10: templates `debugRun.test.ts` (9: the walk matches the engine's own, shown/why/answer source, changes and watches, passed-over reasons for a block and both branch arms, a terminating skip, why-not-shown in four situations, three kinds of stop, a refused answer, determinism and compare after an edit); `scripts/programming-phase3-browser.mjs` `PRG_ONLY=p10` (4 checks). Templates: 205 pass.
 - `engine/coedit.test.ts` (5): both editors' changes survive; a clash keeps this editor's; following; a chain of
   saves that converges; who may write the draft. `scripts/programming-phase3-browser.mjs`: 3 checks (a stale
   save reconciled, both people's work in the editor, Undo). The auth audit refuses the co-editor guard anywhere

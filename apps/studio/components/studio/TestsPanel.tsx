@@ -2,6 +2,7 @@
 import React from "react";
 import type { SuiteSummary, TestCaseResult, TestExpectations } from "@rescript/templates";
 import { useStudio } from "./store";
+import { DebuggerPanel } from "./DebuggerPanel";
 import { SimulationPanel } from "./SimulationPanel";
 
 /**
@@ -90,7 +91,7 @@ const when = (iso: string | null) =>
 
 /** Research tools → Tests: simulated respondents (2026-11-09), then the regression test cases */
 export function TestsPanel() {
-  return <><SimulationPanel /><TestCasesPanel /></>;
+  return <><DebuggerPanel /><SimulationPanel /><TestCasesPanel /></>;
 }
 
 function TestCasesPanel() {
