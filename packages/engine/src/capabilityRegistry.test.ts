@@ -21,7 +21,7 @@ test("S3a: every rs method has a signature; every logic helper and the component
   assert.deepEqual(Object.keys(LOGIC_HELPER_DOCS).sort(), [...LOGIC_HELPERS].sort(), "a helper added to LOGIC_HELPERS must be documented");
   for (const [k, v] of Object.entries(LOGIC_HELPER_DOCS)) { assert.ok(v.sig.startsWith(k), k); assert.ok(v.effect.length > 8, k); }
   for (const w of ["set", "setCalc", "setEmbedded", "flag"] as const) assert.equal(LOGIC_HELPER_DOCS[w].write, true, w);
-  assert.deepEqual(Object.keys(COMPONENT_API).sort(), ["api", "api.getValue", "api.onChange", "api.question", "api.setValue", "el"]);
+  assert.deepEqual(Object.keys(COMPONENT_API).sort(), ["api", "api.getValue", "api.onChange", "api.props", "api.question", "api.setValue", "el"]);
 });
 
 test("every script event is in the registry, validate and submit included", () => {

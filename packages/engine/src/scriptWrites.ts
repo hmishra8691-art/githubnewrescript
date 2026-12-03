@@ -55,6 +55,7 @@ import { allEmbeddedFields, coerceEmbedded, embeddedTypeOf } from "./embedded.js
 import { effectiveQuestion } from "./carryforward.js";
 import { gridScaleOptions } from "./gridAxes.js";
 import type { EvalContext } from "./evaluate.js";
+import { checkKitAnswer } from "./componentKit.js";
 
 export type ScriptWrite =
   | { kind: "answer"; ref: string; value: unknown; loopKey?: string | null }
@@ -185,7 +186,10 @@ export function scriptValueFor(def: SurveyDefinition, state: ResponseState, q: Q
   if (q.type === "custom_component") {
     if (value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) return { value: null };
     const bad = sizeProblem(value);
-    return bad ?? { value: JSON.parse(JSON.stringify(value)) };
+    if (bad) return bad;
+    /* P9: a component installed from a kit stores only what the kit declared */
+    if (q.kit?.answer) { const fit = checkKitAnswer(q.kit.answer, value); if (!fit.ok) return `${q.code} (${q.kit.name}) cannot store that: ${fit.reason}`; }
+    return { value: JSON.parse(JSON.stringify(value)) };
   }
   if (RESPONDENT_ONLY.has(model)) return `${q.code} is a ${model === "none" ? "display-only item" : `${model} question`} — only the respondent can answer it`;
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) return { value: null }; // clearing an answer is a write too

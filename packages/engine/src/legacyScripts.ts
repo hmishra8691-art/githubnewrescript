@@ -119,13 +119,14 @@ export function migrateLegacyCustomCode(input: SurveyDefinition): LegacyScriptMi
  *   api.setValue(v)   rs.setAnswer(<own question>, v) — a REQUEST the engine checks (allowed while on screen: it is
  *                     the script's own question); resolves { ok, reason }
  *   api.onChange(fn)  fn(value) whenever the answer changes
+ *   api.props         the kit's property values for this question (componentKit.ts); {} without a kit
  *
  * The code gate's COMPONENT flavour still decides before anything runs (`codeGate(customJs, "component")`).
  */
 export const COMPONENT_BEHAVIOR_PREFIX = "uxb_component_";
 export const isComponentBehavior = (b: { id: string }) => b.id.startsWith(COMPONENT_BEHAVIOR_PREFIX);
 
-export function wrapComponentScript(q: { id: string; code: string | number }, code: string): string {
+export function wrapComponentScript(q: { id: string; code: string | number; kit?: { props?: Record<string, string | number | boolean> } }, code: string): string {
   const qs = JSON.stringify(String(q.code)), qid = JSON.stringify(q.id);
   return [
     `// ${q.code}'s component code, run in the sandbox: \`el\` is the component's element, \`api\` its answer.`,
@@ -138,7 +139,9 @@ export function wrapComponentScript(q: { id: string; code: string | number }, co
     `    getValue: function () { return has ? local : rs.getAnswer(${qs}); },`,
     `    setValue: function (v) { local = v === undefined ? null : v; has = true; return rs.setAnswer(${qs}, local).then(function (r) { if (!r || !r.ok) has = false; return r; }); },`,
     `    onChange: function (fn) { if (typeof fn === "function") rs.listen("change", "self", function (e) { fn(e && e.value); }); },`,
-    `    question: { id: ${qid}, code: ${qs} }`,
+    `    question: { id: ${qid}, code: ${qs} },`,
+    /* P9: a kit's property values for this question; an empty object on a component with no kit */
+    `    props: ${JSON.stringify(q.kit?.props ?? {}).replace(/</g, "\\u003c")}`,
     `  };`,
     `})());`,
   ].join("\n");

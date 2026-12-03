@@ -125,6 +125,8 @@ function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
   if (v.optionCode != null && (t === "multi_select" || t === "multi_dropdown" || t === "image_select" || t === "matrix_multi")) return "categorical"; // 0/1 flag
   if (t === "multi_select" || t === "multi_dropdown" || t === "matrix_multi") return "multi";
   if (t === "image_select" && ((q?.settings?.maxSelections ?? 1) as number) > 1) return "multi";
+  /* P9: a custom component from a kit declares what it stores, so its columns are ordinary ones (engine componentKit.ts) */
+  if (t === "custom_component" && q?.kit?.answer) return v.valueCodes.length ? "categorical" : v.dataType === "numeric" ? "numeric" : "text";
   if (COMPLEX_TYPES.has(t)) return "complex";
   if (v.dataType === "date" || v.dataType === "time") return "date";
   if (v.valueCodes.length && (t === "single_select" || t === "dropdown" || t === "matrix_single" || t === "matrix_dropdown" || t === "image_select")) {

@@ -16,12 +16,20 @@
  *        the condition with the value it saw; a block that was passed over says which condition kept it out; a
  *        stop on a question halts the walk there; "why was this not asked" answers and jumps to the step; after
  *        an edit to the draft the comparison names the step where the path changed
+ *   P9   a Custom component's properties → Custom question kit: a starter kit is put in the question with its
+ *        properties set, the panel says what it stores and which columns; a bad property is refused; replacing a
+ *        kit says what changes; the component is saved as a kit file, and that file loads back as a new version;
+ *        a file whose script would be refused, and a file that is not a kit, are refused
+ *   P9r  (the runtime on :3001, RUNTIME_URL) the four starter kits on a respondent's page: taps store the declared
+ *        answers, and a kit whose script tries to store a value outside its declaration is refused by the survey
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
 import { openTabKey, switchMode } from "./lib/nav.mjs";
 import { SurveyDefinition } from "../packages/schema/dist/index.js";
-import { startTracking, startWave, setTracked } from "../packages/engine/dist/index.js";
+import { startTracking, startWave, setTracked, installKit, STARTER_KITS } from "../packages/engine/dist/index.js";
+import { readFileSync } from "node:fs";
+import { sendPreview } from "./lib/preview.mjs";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
 const ONLY = process.env.PRG_ONLY ?? "";
@@ -45,7 +53,7 @@ const survey = (f = () => {}) => {
 const browser = await chromium.launch();
 const open = async (seed) => {
   const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
-  page.setDefaultTimeout(60_000);
+  page.setDefaultTimeout(Number(process.env.PRG_TIMEOUT ?? 60_000));
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   if (seed) await page.addInitScript((d) => { window.__rescriptSandboxSeed = d; }, seed);
@@ -284,6 +292,99 @@ if (run("p10")) {
   assert.deepEqual(errors, []);
   ok("with a different answer and a stop on Q5 the walk halts on step 2 and the comparison names where the two runs part; “Run to the end” finishes in three steps");
   await page.context().close();
+}
+
+if (run("p9")) {
+  console.log("\nP9 — the custom question kit (Studio)");
+  const def = survey((d) => { d.questions.push({ id: "c1", code: "C1", variableName: "C1", type: "custom_component", text: "Rate the service" }); d.flow[1].questionIds.push("c1"); });
+  const { page, errors, text, go } = await open(def);
+  await go();
+  for (let i = 0; i < 3 && !(await page.$('[data-testid="psec-head-component-code"]')); i++) {
+    await page.click('.qcard:has-text("C1")', { force: i > 0 }).catch(() => {});
+    await page.waitForSelector('[data-testid="psec-head-component-code"]', { timeout: 8000 }).catch(() => {});
+  }
+  if (!(await page.$('[data-testid="psec-body-component-code"]'))) await page.click('[data-testid="psec-head-component-code"]');
+  await page.waitForSelector('[data-testid="kit-pick"]');
+  await page.selectOption('[data-testid="kit-pick"]', "star-rating");
+  await page.fill('[data-testid="kit-prop-count"]', "20");
+  await page.click('[data-testid="kit-put"]');
+  assert.match(await text('[data-testid="kit-problems"]'), /at most 10/);
+  assert.equal(await page.$('[data-testid="kit-current"]'), null);
+  await page.fill('[data-testid="kit-prop-count"]', "7");
+  assert.match(await text('[data-testid="kit-will-store"]'), /whole number from 1 to 7/);
+  await page.click('[data-testid="kit-put"]');
+  await page.waitForSelector('[data-testid="kit-current"][data-kit="star-rating"][data-state="as_installed"]');
+  assert.match(await text('[data-testid="kit-stores"]'), /whole number from 1 to 7/);
+  assert.match(await text('[data-testid="kit-columns"]'), /Data columns: C1$/);
+  ok("a starter kit is refused with 20 stars (the property's own limit), and with 7 it is put in: the panel says it stores a whole number from 1 to 7 in column C1");
+
+  await page.selectOption('[data-testid="kit-pick"]', "before-after");
+  await page.click('[data-testid="kit-put"]');
+  await page.waitForSelector('[data-testid="kit-current"][data-kit="before-after"]');
+  assert.match(await text('[data-testid="kit-columns"]'), /C1_before, C1_after/);
+  assert.match(await text('[data-testid="kit-notes"]'), /Star rating is replaced by Before and after.*data columns change/);
+  ok("replacing it with another kit says which kit replaced which and that the data columns change (C1_before, C1_after)");
+
+  const [dl] = await Promise.all([page.waitForEvent("download"), (async () => { await page.click('[data-testid="kit-save-as"]'); await page.fill('[data-testid="kit-save-name"]', "My before after"); await page.click('[data-testid="kit-save-go"]'); })()]);
+  assert.equal(dl.suggestedFilename(), "my-before-after.kit.json");
+  const saved = JSON.parse(readFileSync(await dl.path(), "utf8"));
+  assert.equal(saved.format, "rescript.component-kit"); assert.equal(saved.id, "my-before-after"); assert.equal(saved.props.length, 2); assert.equal(saved.answer.kind, "record");
+  /* the saved file, with a new version, loads back and offers the update */
+  await page.setInputFiles('[data-testid="kit-file"]', { name: "k.kit.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...saved, id: "before-after", version: "1.1" })) });
+  await page.waitForFunction(() => /Update to version 1\.1/.test(document.querySelector('[data-testid="kit-put"]')?.textContent ?? ""));
+  await page.click('[data-testid="kit-put"]');
+  await page.waitForFunction(() => /1\.1/.test(document.querySelector('[data-testid="kit-current"]')?.textContent ?? ""));
+  await page.setInputFiles('[data-testid="kit-file"]', { name: "bad.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...saved, js: "fetch('https://x.example')" })) });
+  await page.waitForSelector('[data-testid="kit-check"]');
+  assert.match(await text('[data-testid="kit-check"]'), /cannot be used.*would be refused/);
+  assert.equal(await page.$('[data-testid="kit-put"]'), null);
+  await page.setInputFiles('[data-testid="kit-file"]', { name: "no.json", mimeType: "application/json", buffer: Buffer.from("{\"hello\":1}") });
+  assert.match(await text('[data-testid="kit-file-problems"]'), /not a kit file/);
+  assert.deepEqual(errors, []);
+  ok("the component is saved as a kit file with its properties and answer; the file loads back as version 1.1 and updates the question; a file whose script would be refused cannot be put in; a file that is not a kit is refused");
+  await page.context().close();
+}
+
+if (ONLY === "p9r") {
+  console.log("\nP9r — the starter kits on a respondent's page");
+  const RUNTIME = process.env.RUNTIME_URL ?? "http://localhost:3001";
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const bad = structuredClone(STARTER_KITS.find((k) => k.id === "star-rating")); bad.id = "bad-stars"; bad.name = "Bad stars"; bad.js = bad.js.replace("api.setValue(v);", "api.setValue(v + 100);");
+  const kits = [["c_star", "star-rating", { count: 7 }], ["c_step", "stepper", { min: 2, max: 4, unit: "cups" }], ["c_thumb", "thumbs", {}], ["c_ba", "before-after", {}], ["c_bad", bad, {}]];
+  const base = { meta: { id: "kits", code: "KITS", title: "Kits", version: "1" }, questions: kits.map(([id]) => ({ id, code: id.toUpperCase(), variableName: id.toUpperCase(), type: "custom_component", text: `Kit ${id}` })), flow: [{ type: "page", id: "p1", questionIds: kits.map(([id]) => id) }, { type: "end", id: "e", status: "complete" }] };
+  const def = SurveyDefinition.parse(base);
+  def.questions = def.questions.map((q, i) => { const k = kits[i][1]; const r = installKit(q, typeof k === "string" ? STARTER_KITS.find((x) => x.id === k) : k, kits[i][2]); assert.ok(r.ok, JSON.stringify(r)); return r.question; });
+  const pv = await browser.newPage({ viewport: { width: 1100, height: 1300 } });
+  const lines = []; pv.on("console", (m) => lines.push(m.text()));
+  for (let i = 0; ; i++) { try { await pv.goto(`${RUNTIME}/preview`, { waitUntil: "networkidle", timeout: 120000 }); break; } catch (e) { if (i >= 3) throw e; await sleep(6000); } }
+  await sendPreview(pv, { definition: JSON.parse(JSON.stringify(def)) });
+  const st = () => pv.evaluate(() => JSON.parse(JSON.stringify(window.__rescriptState?.answers ?? {})));
+  const until = async (fn, what) => { for (let i = 0; i < 80; i++) { if (fn(await st())) return; await sleep(100); } throw new Error(`timed out: ${what} — ${JSON.stringify(await st())}\n${lines.filter((l) => /component|script|refus|cannot/i.test(l)).slice(-8).join("\n")}`); };
+  const tap = async (sel, fn, what) => { await pv.waitForSelector(sel, { timeout: 30000 }); for (let i = 0; ; i++) { await pv.click(sel); try { await until(fn, what); return; } catch (e) { if (i >= 2) throw e; } } };
+  await pv.waitForSelector('[data-rs-component="c_star"] .rk-star', { timeout: 60000 });
+  await sleep(600);
+  assert.equal((await pv.$$('[data-rs-component="c_star"] .rk-star')).length, 7);
+  await tap('[data-rs-component="c_star"] .rk-star[data-value="6"]', (a) => a.c_star === 6, "six stars");
+  assert.equal((await pv.$$('[data-rs-component="c_star"] .rk-star.rk-on')).length, 6);
+  assert.equal(await pv.$eval('[data-rs-component="c_star"] .rk-star.rk-on', (e) => getComputedStyle(e).color), "rgb(245, 166, 35)", "the kit's own style reaches the page");
+  ok("star rating with the property count = 7 draws seven stars; tapping the sixth stores 6 and lights six");
+  await tap('[data-rs-component="c_step"] [data-step="up"]', (a) => a.c_step === 2, "stepper starts at its minimum");
+  await tap('[data-rs-component="c_step"] [data-step="up"]', (a) => a.c_step >= 3, "stepper goes up");
+  for (let i = 0; i < 4; i++) { await pv.click('[data-rs-component="c_step"] [data-step="up"]'); await sleep(150); }
+  await until((a) => a.c_step === 4, "stepper stops at its maximum");
+  assert.match(await pv.textContent('[data-rs-component="c_step"] .rk-step-value'), /4 cups/);
+  ok("stepper with min 2, max 4 and the unit “cups”: starts at 2, stops at 4, shows “4 cups”");
+  await tap('[data-rs-component="c_thumb"] .rk-thumb[data-code="2"]', (a) => a.c_thumb === 2, "thumbs down");
+  await tap('[data-rs-component="c_ba"] [data-field="before"][data-value="2"]', (a) => a.c_ba?.before === 2, "before");
+  await tap('[data-rs-component="c_ba"] [data-field="after"][data-value="5"]', (a) => a.c_ba?.before === 2 && a.c_ba?.after === 5, "after");
+  ok("thumbs stores the code 2; before and after stores the record { before: 2, after: 5 }");
+  await pv.waitForSelector('[data-rs-component="c_bad"] .rk-star[data-value="3"]');
+  await pv.click('[data-rs-component="c_bad"] .rk-star[data-value="3"]');
+  await sleep(1500);
+  const a = await st();
+  assert.ok(a.c_bad === undefined || a.c_bad === null, `the out-of-range write was stored: ${JSON.stringify(a.c_bad)}`);
+  ok("a kit whose script asks to store 103 where it declared 1 to 5 stores nothing: the survey refuses the write");
+  await pv.close();
 }
 
 await browser.close();

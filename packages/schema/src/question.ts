@@ -10,6 +10,7 @@ import { normalizeQuestion } from "./questionContent.js";
 import { ExactBalance } from "./balance.js";
 import { Timer } from "./timer.js";
 import { QuestionAssessment } from "./assessment.js";
+import { KitUse } from "./componentKit.js";
 
 /**
  * Question model.
@@ -1747,6 +1748,8 @@ const QuestionObject = z.object({
    * editor writes it any more.
    */
   customHtml: z.string().optional(),
+  /** P9: this Custom Component was installed from a kit — its properties and the answer it declares (componentKit.ts) */
+  kit: KitUse.optional(),
 
   notes: z.string().optional(),
   meta: z.record(z.any()).optional(),

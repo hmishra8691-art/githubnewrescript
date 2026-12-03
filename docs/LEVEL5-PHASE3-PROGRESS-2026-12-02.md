@@ -1123,7 +1123,38 @@ Not done:
 - "Passed over" lists at most 60 pages per step, and on a page whose questions were all hidden by their own conditions it says so without listing each question's condition.
 - Tested in the browser on a three-page seeded survey only; not tried on a large production questionnaire.
 
+### P9 — The custom question kit (3 December)
+
+The roadmap text for P9 is not in the repository, so this is my reading of "custom question kit". Before this, a Custom Component was markup, a script and an answer that could be anything: the data file got one text column of whatever the script stored, the component could not be configured without editing its code, and using it twice meant pasting it twice. (Reusing a whole question across surveys already exists through libraries, P5.)
+
+What exists now:
+
+- A kit file format (`packages/schema/src/componentKit.ts`, `"format": "rescript.component-kit"`): the component's markup, script and style; **properties** a programmer sets per question without touching the code (text, number, yes/no, choice; defaults, ranges); a **declared answer** (a number in a range, text, one code, several codes, or a record of named fields); and sample answers.
+- `packages/engine/src/componentKit.ts`:
+  - `parseKit`, `checkKit`: the same code check a Custom Component's script passes before it runs; properties the script reads against the ones declared (and the other way round); the answer declaration; every sample against it; a `<script>` tag or inline handler in the markup.
+  - `installKit`: puts the kit in a Custom Component question with the property values; a limit bound to a property (`"max": "prop:count"`) becomes a number. The script is the kit's, unchanged; it reads its properties as `api.props`.
+  - The engine's write channel refuses a stored value that does not fit the declaration (`scriptValueFor`), so a kit question holds only what it declared.
+  - Data: the variable dictionary declares, and the flattened response fills, real columns: a numeric column, a coded column with value labels, one 0/1 column per code, one column per record field. In analysis these have ordinary roles (numeric, categorical) instead of "complex". A component with no kit is unchanged: one text column.
+  - `kitInstallState`: whether the code was edited after the kit was put in. `kitFromQuestion`: any Custom Component as a kit file.
+- Four starter kits that work as they are (`componentKitStarters.ts`): star rating, stepper, thumbs up or down, before and after. Each passes its own check with nothing to report.
+- Studio: a "Custom question kit" card at the top of a Custom Component's "Component code" section: choose a starter or load a kit file, see the check's findings, fill in the properties, see what it will store, put it in; the question then shows the kit, its version, whether the code was edited since, what it stores and its data columns; "Detach from the kit"; "Save as a kit file".
+
+Not done:
+
+- There is no kit library in the workspace. A kit travels as a file (or inside a library survey through P5); nothing lists "the kits our organisation has", nothing notifies a survey that a newer version of a kit exists, and updating means loading the newer file into each question.
+- Properties can be changed only while the kit is at hand (a starter, or its file loaded in this session). A question whose kit file is not loaded shows the kit and what it stores, and its properties cannot be edited until the file is loaded again.
+- "Save as a kit file" for a hand-written component offers only text or a number as the declared answer, and declares no properties. Codes, record fields and properties have to be written into the file by hand. There is no kit editor.
+- A kit cannot use the question's own answer options, rows or piped text: its properties are fixed values, not survey content, and they are not translated. A kit with labels shows the same labels in every language.
+- The declared answer is enforced when the component writes it. Required/validation rules specific to a kit (for example "both fields of the record must be filled") are not there: "required" treats any stored value as answered, so a record with one field filled passes.
+- Three places still leave every Custom Component out, kit or not: the analysis plan's automatic roles (`planBridge.ts`), questions asked of the data in words (`dataQuestion.ts`), and the analysis framework's "asked" list. A kit question's columns are in the data file and can be tabulated by hand; they are not suggested automatically.
+- Intelligent mode has no action for kits; it can still write component code as before.
+- The quality check does not flag a kit question whose code was edited; only the properties panel shows it.
+- The edited-after-install notice and "Detach" were tested in unit tests and by hand-reading, not in the browser check. The browser checks cover: putting in, a refused property, replacing, saving and reloading a file, refused files (Studio); and all four starters plus a refused out-of-range write on a respondent's preview page (runtime). The saved-response row for a kit question on a launched test link was not checked end to end.
+- Answers collected before a kit's declared answer changed are not converted.
+
 Tests:
+- Programming P6–P10, final run on 3 December: schema 20, engine 3,095, templates 205, import 208, analytics 531, Studio 1,391, runtime 183, all passing; auth audit 372 handlers 0 problems, tenancy 0 problems, 122 migrations in sequence (P6–P10 add none), public docs current; browser sections p6 4, p7 3, p8 4, p9 3, p9r 4, p10 4; `logic-scripts-sandbox-test.mjs` section A (9) still passes with `api.props` added to every component.
+- P9: engine `componentKit.test.ts` (12: the starters pass their check, a file read back, seven kinds of finding, properties read through an alias, property values, install, refusals and notes, the answer check, the write channel, dictionary and flatten agree, `api.props`, a hand-written component as a kit); analytics `kitRoles.test.ts` (1); `scripts/programming-phase3-browser.mjs` `PRG_ONLY=p9` (3 checks, Studio) and `PRG_ONLY=p9r` (4 checks, runtime preview on :3001).
 - P10: templates `debugRun.test.ts` (9: the walk matches the engine's own, shown/why/answer source, changes and watches, passed-over reasons for a block and both branch arms, a terminating skip, why-not-shown in four situations, three kinds of stop, a refused answer, determinism and compare after an edit); `scripts/programming-phase3-browser.mjs` `PRG_ONLY=p10` (4 checks). Templates: 205 pass.
 - `engine/coedit.test.ts` (5): both editors' changes survive; a clash keeps this editor's; following; a chain of
   saves that converges; who may write the draft. `scripts/programming-phase3-browser.mjs`: 3 checks (a stale

@@ -320,6 +320,8 @@ export * from "./diary.js";
 export * from "./surveyMerge.js";
 export * from "./waves.js";
 export * from "./coedit.js";
+export * from "./componentKit.js";
+export * from "./componentKitStarters.js";
 export * from "./insights.js";
 export * from "./achievements.js";
 

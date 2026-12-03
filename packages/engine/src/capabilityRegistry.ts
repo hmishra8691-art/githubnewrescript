@@ -319,6 +319,7 @@ export const COMPONENT_API: Record<string, { sig: string; effect: string }> = {
   "api.setValue": { sig: "api.setValue(value)", effect: "REQUEST the answer — checked by the survey; resolves { ok, reason }" },
   "api.onChange": { sig: "api.onChange(fn)", effect: "fn(value) whenever the answer changes" },
   "api.question": { sig: "api.question", effect: "{ id, code } of this question" },
+  "api.props": { sig: "api.props", effect: "the kit's property values for this question; {} when the component is not from a kit" },
 };
 
 /* ------------------------------------------------------------ the variants and their settings */

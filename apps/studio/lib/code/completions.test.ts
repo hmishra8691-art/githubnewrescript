@@ -73,7 +73,7 @@ test("logic scripts: the ctx helpers of the registry, and get(\"…\") offers qu
 
 test("components: el and api, then api.getValue / setValue / onChange", () => {
   assert.deepEqual(at("component", "a|")!.labels, ["el", "api"]);
-  assert.deepEqual(at("component", "api.|")!.labels.sort(), ["getValue", "onChange", "question", "setValue"]);
+  assert.deepEqual(at("component", "api.|")!.labels.sort(), ["getValue", "onChange", "props", "question", "setValue"]);
   assert.equal(at("component", "rs.|"), null);
 });
 

@@ -28,6 +28,7 @@ import { InlineRichText, RichTextEditor } from "./RichTextEditor";
 import { AiQuestionSection } from "./AiQuestionSection";
 import { AssessmentQuestionSection } from "./AssessmentQuestionSection";
 import { CodeEditor } from "./code/CodeEditor";
+import { ComponentKitSection } from "./ComponentKitSection";
 import { useScriptTools } from "./code/ScriptTools";
 import { DynamicLogicEditor } from "./DynamicLogicEditor";
 import { ScriptHealthChip } from "./ScriptHealth";
@@ -2058,6 +2059,7 @@ function PropertiesPanelBody() {
         <p className="muted" style={{ fontSize: 12.5 }}>
           A Custom Component is the one question type whose JavaScript IS the question: it receives the component element and the answer, so it can read and write its own answer. Everything else uses scripts in Styles, animations &amp; scripts.
         </p>
+        <ComponentKitSection q={q} patch={patch} readOnly={s.readOnly} />
         <div className="f"><span>Component HTML (the template your script drives)</span>
           <CodeEditor language="html" value={q.customHtml ?? ""} testId="component-html" label={`${q.code} component HTML`} minHeight={60} readOnly={s.readOnly}
             onChange={(v) => patch({ customHtml: v || undefined })} /></div>
@@ -2099,7 +2101,7 @@ export function ComponentJsField({ code, onSave, label, readOnly, header, itemKe
   };
   return (
     <div>
-      <div className="f"><span>Component JavaScript (receives el and api: api.getValue(), api.setValue(v)). Checked before it is saved and before it runs: it works on el and api — no window, constructor, network or storage; document only to create elements; loops stop after 100,000 rounds.</span>
+      <div className="f"><span>Component JavaScript (receives el and api: api.getValue(), api.setValue(v), api.props for a kit's properties). Checked before it is saved and before it runs: it works on el and api — no window, constructor, network or storage; document only to create elements; loops stop after 100,000 rounds.</span>
         <CodeEditor language="js" kind="component" value={draft} testId="component-js" label={label} header={<>{header}{tools.buttons}</>} minHeight={90} readOnly={readOnly} extraDiagnostics={tools.diagnostics}
           onChange={setDraft} onCommit={save} />{tools.panels}</div>
       {dirty && <div className="row" style={{ gap: 6, marginTop: 4 }}>

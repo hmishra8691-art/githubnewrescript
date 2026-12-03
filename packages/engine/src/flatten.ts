@@ -1,4 +1,5 @@
 import { fixedAlternativesOf, isFixedOtherKey, FIXED_OTHER_SUFFIX } from "./conjointFixed.js";
+import { flattenKitAnswer } from "./componentKit.js";
 import { isVideoRecording, videoAnswerTranscript } from "./videoRecording.js";
 import { maxdiffTaskOptOut } from "./maxdiffOptOut.js";
 import { dontKnowEnabled, responseStatus } from "./dontKnow.js";
@@ -533,6 +534,11 @@ function flattenQuestion(q: Question, value: unknown, varName: string, out: Flat
       }
       break;
     }
+    case "custom_component":
+      /* P9: the columns the kit's answer declares (variables.ts declares the same ones) */
+      if (q.kit?.answer) flattenKitAnswer(q.kit.answer, value, varName, out);
+      else out[varName] = value;
+      break;
     default:
       out[varName] = value;
   }

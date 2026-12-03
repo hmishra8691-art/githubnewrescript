@@ -1,4 +1,5 @@
 import { fixedAlternativesOf } from "./conjointFixed.js";
+import { kitColumns } from "./componentKit.js";
 import { isVideoRecording } from "./videoRecording.js";
 import { maxdiffOptOutsOf, MAXDIFF_OPT_OUT_MEANING } from "./maxdiffOptOut.js";
 import { GAMIFICATION_VARIABLES } from "./gamification.js";
@@ -601,6 +602,17 @@ export function questionVariables(
         name: q.variableName, label: strip(q.text) || `${q.code} — assigned arm`, dataType: "text",
         valueLabels: Object.fromEntries((q.settings.arms ?? []).map((a) => [String(a.code), a.label])),
       });
+      break;
+    }
+    case "custom_component": {
+      /* P9: a component from a kit declares what it stores, so it gets real columns; without a kit, one text column as before */
+      if (!q.kit?.answer) { push({ name: q.variableName, label: strip(q.text) || q.code, dataType: "text" }); break; }
+      for (const c of kitColumns(q.kit.answer)) {
+        const label = c.suffix ? `${q.code} — ${c.label}` : strip(q.text) || q.code;
+        if (c.flagFor !== undefined) push({ name: `${q.variableName}${c.suffix}`, label, dataType: "numeric", valueCodes: [0, 1], valueLabels: { "0": "Not selected", "1": "Selected" }, optionCode: c.flagFor });
+        else if (c.codes) push({ name: `${q.variableName}${c.suffix}`, label, dataType: c.dataType, valueCodes: c.codes.map((x) => (c.dataType === "numeric" ? Number(x.code) : String(x.code))), valueLabels: Object.fromEntries(c.codes.map((x) => [String(x.code), x.label])) });
+        else push({ name: `${q.variableName}${c.suffix}`, label, dataType: c.dataType });
+      }
       break;
     }
     default:
