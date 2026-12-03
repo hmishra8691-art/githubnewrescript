@@ -874,7 +874,54 @@ Not done:
   two calls with the same functions the routes call.
 - The corpus is synthetic.
 
+### I10, export adapters (0341)
+
+My reading: a survey built or migrated here can be taken out again in another platform's format, with an exact
+list of what did not go.
+
+- **Formats:** a Qualtrics survey file (QSF), a Decipher survey XML, and a Triple-S definition (the interchange
+  standard for the data's variables; it has no routing).
+- **What is written:** single and multiple choice, drop-downs, grids of single or multiple choice, numbers and
+  text with their common checks, text shown to the respondent, required answers, shuffled answers, exclusive and
+  "other, specify" answers, pages and blocks, embedded data (QSF), pipes of a question's answer, and logic that is
+  a comparison of answers joined by AND or OR: display logic, screen-out branches, simple skips. Decipher also
+  takes nested conditions and number comparisons. Answer codes are kept (QSF recode values, Decipher row values,
+  Triple-S codes).
+- **The loss list.** Everything else is named with where it is: a question type with no counterpart becomes a text
+  placeholder that says so; quotas, scripts, calculations, translations, other loops and randomizers are listed.
+- **Nothing is approximated.** A condition that cannot be written exactly is left off and reported as lost. A
+  screen-out branch whose condition cannot be written is left out whole, and the report says nobody is screened
+  out by it in the file.
+- **Read back.** Each file is read with this platform's own importer and compared with the survey: questions
+  found, and how many are identical in type, answers, codes and required setting. A loss already named is not
+  reported twice.
+- Where: Export → "For another platform". The loss list and the read-back are shown before the download. The
+  export is recorded in the audit log.
+
+Code: `packages/import/src/exportAdapters.ts` (`exportSurvey`, `exportQsf`, `exportDecipher`, `exportTripleS`,
+`verifyExport`, `EXPORT_FORMATS`); Studio `api/surveys/[id]/export/platform`, `components/studio/ExportDialog.tsx`.
+
+Not done:
+
+- **No file has been loaded into Qualtrics or Decipher.** The files follow the structure this platform's importer
+  reads from those platforms' exports, and the read-back proves only that round trip. A real import there may
+  reject or reinterpret something. This is the main gap.
+- QSF logic is one level only (all-AND or all-OR of answers and embedded fields). Nested conditions, number
+  comparisons and "answered" tests are left off in QSF and reported.
+- Not written in any format: quotas, custom scripts, calculations, translations, timers, validation beyond
+  min/max, whole number, email and minimum selections, media, list fills, carry-forward and masking.
+- Grids keep their scale codes but not their row codes. Loops are written only as "over the chosen answers of one
+  question" (QSF); other loops and all Decipher loops are written once, without the loop.
+- A branch's "otherwise" part is written unconditionally.
+- Forsta, SurveyMonkey and Alchemer, which the importer reads, have no export adapter.
+- The route was not called over HTTP against a database (it needs a project, as the Word export does). The
+  browser check answers it with the functions it calls.
+
 Tests:
+- `import/exportAdapters.test.ts` (7): QSF with codes, logic and a screen-out, read back identical; Decipher;
+  Triple-S; losses named and nothing approximated; a branch left out whole; an imported QSF back out; the
+  read-back catching a cut file. `scripts/import-phase3-browser.mjs`: 2 checks on the Export dialog. Import
+  package suite: 201.
 - Studio `import/importTests.test.ts` (5): tests from a screener, all passing on it; the suite catches an edit
   that breaks a rule; nothing to test and the limit; cases rebuilt from the wire; storing with a duplicate and a
   changed survey. `scripts/import-phase3-browser.mjs`: 1 check on the import card. Import package suite: 194.

@@ -11,13 +11,16 @@
  *        calls by a stub that records what the page sent
  *   I9   Intelligent mode: a QSF with screening logic is imported in the sandbox; "Generate regression tests" lists
  *        the tests, each naming a rule of the source (run with --experimental-strip-types; see the section)
+ *   I10  Export → For another platform: a Decipher XML and a QSF are written from the editor's survey (the route
+ *        needs a project, so it is answered by the functions it calls),
+ *        what is not in the file is listed before the download, and the read-back is reported
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
 import { openTabKey, switchMode } from "./lib/nav.mjs";
 import { readFileSync } from "node:fs";
 import { SurveyDefinition } from "../packages/schema/dist/index.js";
-import { assessFile, planPortfolio, PORTFOLIO_RATES, detectFormat, readSource, mapCanonical, buildReport, workload } from "../packages/import/dist/index.js";
+import { assessFile, planPortfolio, PORTFOLIO_RATES, exportSurvey, verifyExport, detectFormat, readSource, mapCanonical, buildReport, workload } from "../packages/import/dist/index.js";
 import { qsfFixture } from "../packages/import/dist/fixtures.js";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
@@ -213,6 +216,50 @@ if (run("i9")) {
   assert.equal(await page.locator('[data-testid="iqi-tests-store"]').count(), 0, "nothing to store into before a project exists");
   assert.deepEqual(errors, []);
   ok(`${n} tests are generated on request, each naming a rule of the source and what it checks; none is stored before a project exists`);
+  await page.context().close();
+}
+
+if (run("i10")) {
+  console.log("\nI10 — export for another platform");
+  const seed = tracker();
+  seed.questions.push({ ...seed.questions[0], id: "q9", code: "Q9", variableName: "RANK", type: "ranking", text: "Rank the brands" });
+  seed.flow[0].questionIds.push("q9");
+  seed.questions[2].displayLogic = { type: "rule", source: { kind: "question", ref: "q1" }, operator: "selected", value: 2 };
+  const { page, errors, text } = await open(SurveyDefinition.parse(seed));
+  /* the route needs a project (as the Word export beside it does); it is answered here by the functions it calls */
+  await page.route("**/api/surveys/sandbox/export/platform", async (r) => {
+    const body = r.request().postDataJSON();
+    const def = SurveyDefinition.parse(body.definition);
+    const out = exportSurvey(def, body.format);
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, export: out, check: await verifyExport(def, out) }) });
+  });
+  await page.click('button[aria-label="Export"]');
+  await page.waitForSelector('[data-testid="export-dialog"]');
+  await page.click('[data-testid="fmt-decipher"]');
+  await page.waitForSelector('[data-testid="export-platform"]');
+  assert.equal(await page.locator('[data-testid="preset-spec"]').count(), 0, "the Word and JSON field choices do not apply to another platform's format");
+  await page.click('[data-testid="do-export"]');
+  await page.waitForSelector('[data-testid="export-platform-result"]', { timeout: 120_000 });
+  assert.match(await text('[data-testid="export-platform-sentence"]'), /Decipher survey XML: 3 questions written with 1 rule, 1 as a placeholder\. 1 thing is NOT in the file\. It has not been loaded into the other platform\./);
+  assert.match(await text('[data-testid="export-platform-losses"]'), /RANK.*“ranking” question has no counterpart/);
+  assert.match(await text('[data-testid="export-platform-check"]'), /Read back with this platform's importer: \d of 4 questions found, 3 identical/);
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-testid="export-platform-download"]')]);
+  assert.equal(dl.suggestedFilename(), "TRK.xml");
+  const xmlText = readFileSync(await dl.path(), "utf8");
+  assert.match(xmlText, /<number label="AGE"[^>]*cond="BRAND\.r2">/);
+  ok("Decipher: the loss list and the read-back are shown before the download; the file carries the condition");
+
+  await page.click('[data-testid="fmt-qsf"]');
+  await page.waitForSelector('[data-testid="export-platform-result"]', { state: "detached" });
+  await page.click('[data-testid="do-export"]');
+  await page.waitForSelector('[data-testid="export-platform-result"]', { timeout: 120_000 });
+  assert.match(await text('[data-testid="export-platform-sentence"]'), /^Qualtrics survey file \(QSF\): 3 questions written with 1 rule/);
+  const [dl2] = await Promise.all([page.waitForEvent("download"), page.click('[data-testid="export-platform-download"]')]);
+  const qsf = JSON.parse(readFileSync(await dl2.path(), "utf8"));
+  assert.equal(qsf.SurveyEntry.SurveyName, "Brand tracker");
+  assert.equal(qsf.SurveyElements.filter((e) => e.Element === "SQ").length, 4);
+  assert.deepEqual(errors, []);
+  ok("QSF: changing the format clears the earlier result; the new file downloads with its four questions");
   await page.context().close();
 }
 
