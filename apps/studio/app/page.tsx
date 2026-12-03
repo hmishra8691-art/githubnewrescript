@@ -799,6 +799,7 @@ export default function Dashboard() {
               );
             })()}
             <div style={{ fontSize: 13 }}><a href="/templates" data-testid="open-template-library">Browse the advanced research templates</a> — methods, guides and demonstration data.</div>
+            <div style={{ fontSize: 13 }}><a href="/migrate" data-testid="open-migrate">Migrate a portfolio</a>: assess many surveys from another platform at once before importing them.</div>
             <label className="f"><span>Theme</span>
               <select className="select" value={theme} onChange={(e) => setTheme(e.target.value)}>
                 <option value="">Default</option>

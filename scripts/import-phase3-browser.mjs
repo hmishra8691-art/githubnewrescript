@@ -5,11 +5,17 @@
  *   I7   Tracker → Continuity with an earlier wave: an earlier wave whose scale ran the other way and whose brand
  *        variable had another name is uploaded; the report names the break, the fix is applied through the server
  *        and lands in the editor as one edit; the report then shows the trend continuing
+ *   I8   /migrate: four files (two waves of one tracker, a copy, a file that is not a survey) assessed
+ *        and planned; then the chosen ones imported as draft projects. The API needs an account, so the two
+ *        portfolio calls are answered here by the real assessFile and planPortfolio, and the import and create
+ *        calls by a stub that records what the page sent
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
 import { openTabKey, switchMode } from "./lib/nav.mjs";
 import { SurveyDefinition } from "../packages/schema/dist/index.js";
+import { assessFile, planPortfolio, PORTFOLIO_RATES } from "../packages/import/dist/index.js";
+import { qsfFixture } from "../packages/import/dist/fixtures.js";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
 const ONLY = process.env.IMP_ONLY ?? "";
@@ -77,6 +83,81 @@ if (run("i7")) {
   assert.deepEqual(errors, []);
   ok("the crosswalk downloads as a CSV");
   await page.context().close();
+}
+
+if (run("i8")) {
+  console.log("\nI8 — portfolio migration");
+  const user = { userId: "u1", userCode: "U-0001", name: "Ana Lyst", email: "ana@example.com", platformRole: "user", isPlatformAdmin: false, sessionId: "s1", unread: 0, policies: { heartbeatSeconds: 600 } };
+  const ctx = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
+  await ctx.addCookies([{ name: "rescript_session", value: "fake", url: STUDIO }]);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(60_000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("dialog", (d) => d.accept());
+  const json = (r, body, status = 200) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  /* the files: a QSF, the same questionnaire under another name (a later wave), an exact copy, and noise */
+  const base = qsfFixture();
+  const wave2 = structuredClone(base);
+  const flat = (v) => new TextEncoder().encode(JSON.stringify(v));
+  const bytes = { "tracker-w1.qsf": flat(base), "tracker-w2.qsf": flat({ ...wave2, SurveyEntry: { ...wave2.SurveyEntry, SurveyName: "Tracker wave 2" } }), "tracker-w1 (copy).qsf": flat(base), "notes.bin": new Uint8Array([1, 2, 3, 250, 251, 252, 9]) };
+  const sent = { portfolio: 0, analyze: [], created: [] };
+  await page.route("**/api/auth/me", (r) => json(r, user));
+  await page.route("**/api/auth/heartbeat**", (r) => json(r, { ok: true }));
+  await page.route("**/api/notifications**", (r) => json(r, { items: [], unread: 0 }));
+  await page.route("**/api/surveys", async (r) => {
+    if (r.request().method() === "GET") return json(r, { surveys: [{ id: "11111111-1111-4111-8111-111111111111", title: "Migration budget" }], stats: {} });
+    const body = r.request().postDataJSON();
+    sent.created.push(body);
+    return json(r, { id: `new-${sent.created.length}` });
+  });
+  await page.route("**/api/import/portfolio", async (r) => {
+    sent.portfolio++;
+    const req = r.request();
+    if ((req.headers()["content-type"] ?? "").includes("application/json")) return json(r, { ok: true, plan: planPortfolio(req.postDataJSON().entries), rates: PORTFOLIO_RATES });
+    /* the multipart body is not parsed here: the file names in it say which fixtures to assess */
+    const raw = req.postDataBuffer().toString("latin1");
+    const names = [...raw.matchAll(/filename="([^"]+)"/g)].map((m) => m[1]);
+    return json(r, { ok: true, entries: await Promise.all(names.map((n) => assessFile(bytes[n], n))) });
+  });
+  await page.route("**/api/import/analyze", async (r) => {
+    const raw = r.request().postDataBuffer().toString("latin1");
+    const name = /filename="([^"]+)"/.exec(raw)?.[1];
+    sent.analyze.push({ name, billTo: /name="surveyId"\r\n\r\n([^\r]+)/.exec(raw)?.[1], phase: /name="phase"\r\n\r\n([^\r]+)/.exec(raw)?.[1] });
+    return json(r, { ok: true, definition: { meta: { title: `Imported ${name}` }, imports: [{ fingerprint: "fp" }] }, report: { created: { questions: 10 }, review: [] }, detection: { label: "Qualtrics QSF", format: "qsf", platform: "qualtrics" }, session: null });
+  });
+  await page.goto(`${STUDIO}/migrate`);
+  await page.waitForSelector('[data-testid="pf-files"]', { state: "attached" });
+  await page.setInputFiles('[data-testid="pf-files"]', Object.entries(bytes).map(([name, b]) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(b) })));
+  await page.click('[data-testid="pf-assess"]');
+  await page.waitForSelector('[data-testid="pf-plan"]');
+  const sentence = await page.textContent('[data-testid="pf-sentence"]');
+  assert.match(sentence, /3 surveys with \d+ questions \(1 duplicate file set aside\)/);
+  assert.match(sentence, /1 unreadable/);
+  assert.match(sentence, /1 family of versions or waves/);
+  assert.match(await page.textContent('[data-testid="pf-duplicates"]'), /tracker-w1 \(copy\)\.qsf \(a copy of tracker-w1\.qsf\)/);
+  assert.match(await page.textContent('[data-testid="pf-family"]'), /tracker-w1\.qsf, tracker-w2\.qsf/);
+  assert.equal(await page.getAttribute('[data-testid="pf-row"][data-name="notes.bin"]', "data-tier"), "unreadable");
+  assert.equal(await page.locator('[data-testid="pf-row"][data-name="notes.bin"] [data-testid="pf-choose"]').count(), 0);
+  assert.match(await page.textContent('[data-testid="pf-rates"]'), /planning estimate, not a measurement/);
+  ok("four files become three surveys: the copy is set aside, the two waves are one family, the noise is unreadable and cannot be chosen");
+
+  /* nothing is imported until a project to charge is chosen; then only the chosen files go, one at a time */
+  assert.equal(await page.isDisabled('[data-testid="pf-create-go"]'), true);
+  assert.equal(sent.analyze.length, 0);
+  for (const name of ["tracker-w1.qsf", "tracker-w2.qsf"]) { const box = page.locator(`[data-testid="pf-row"][data-name="${name}"] [data-testid="pf-choose"]`); if (!(await box.isChecked())) await box.check(); }
+  await page.locator('[data-testid="pf-row"][data-name="tracker-w2.qsf"] [data-testid="pf-choose"]').uncheck();
+  await page.selectOption('[data-testid="pf-billto"]', "11111111-1111-4111-8111-111111111111");
+  await page.click('[data-testid="pf-create-go"]');
+  await page.waitForSelector('[data-testid="pf-row"][data-name="tracker-w1.qsf"] [data-testid="pf-made"] a');
+  assert.deepEqual(sent.analyze, [{ name: "tracker-w1.qsf", billTo: "11111111-1111-4111-8111-111111111111", phase: "run" }]);
+  assert.equal(sent.created.length, 1);
+  assert.equal(sent.created[0].strict, true);
+  assert.equal(sent.created[0].import.fileName, "tracker-w1.qsf");
+  assert.equal(await page.getAttribute('[data-testid="pf-row"][data-name="tracker-w1.qsf"] [data-testid="pf-made"] a', "href"), "/studio/new-1");
+  assert.deepEqual(errors, []);
+  ok("the chosen file goes through the ordinary import, charged to the chosen project, and becomes a draft project with a link; the others are untouched");
+  await ctx.close();
 }
 
 await browser.close();

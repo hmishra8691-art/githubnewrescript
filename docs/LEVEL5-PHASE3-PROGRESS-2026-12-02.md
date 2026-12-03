@@ -789,7 +789,50 @@ Not done:
 - The thresholds (60% for wording, 80% for an answer label) are my choices and are not validated against real
   trackers. All test files are synthetic.
 
+### I8, portfolio migration (0339)
+
+My reading: a team changing platform moves a folder of surveys, and needs to see the whole folder before importing
+any of it.
+
+- **Assess.** At `/migrate` (linked from the new-project dialog) up to 80 files are read with the importer itself,
+  a few per request. For each: the platform, the questions, logic and custom logic, how the questions came across,
+  and a tier: *ready* (nothing to review), *review* (imports, with items to check), *rebuild* (over a quarter of
+  the questions have no equivalent, or no survey could be built), *unreadable*.
+- **Plan.** The files together: exact copies set aside (same bytes); families (files sharing 60% or more of their
+  question texts: versions or waves of one questionnaire); questions asked in three or more unrelated surveys; the
+  hours of checking; and an order (ready, then review, then rebuild; the later members of a family after its
+  first, with a pointer to tracker continuity).
+- **Import.** The chosen files are imported one at a time through the ordinary import (`/api/import/analyze`, then
+  `/api/surveys`), so each is charged, recorded in the import history and validated exactly as a single import
+  is. An import is charged to a project, so the page asks which project to charge. Each file becomes its own
+  draft project; nothing is published.
+- Assessing and planning create, store and charge nothing, and read no database.
+
+Code: `packages/import/src/portfolio.ts` (`assessFile`, `planPortfolio`, `PORTFOLIO_RATES`); Studio
+`lib/import/portfolio.ts`, `api/import/portfolio`, `app/migrate/page.tsx`.
+
+Not done:
+
+- The hours are a planning estimate from rates I chose (0.5 min for a question that came across, 4 to review, 8
+  ambiguous, 20 with no equivalent, 30 per piece of custom logic, 30 per survey). They are shown on the page as an
+  estimate and are not measured against real migrations.
+- Imports run one after another in the browser. Closing the page stops the rest; what was imported stays. There is
+  no background job, no resume and no single report file of the whole run.
+- Clarifications and review are not done in bulk: each draft is opened and reviewed in its own project as usual.
+- Recurring questions are listed. Nothing merges them into a shared library.
+- Families are found by identical question text after removing case and punctuation. A wave whose questions were
+  reworded falls out of its family.
+- Legacy data, quotas sheets and translations are not moved in bulk (I4 and I5 remain per survey).
+- The browser check answers the two portfolio calls with the real `assessFile` and `planPortfolio` and stubs the
+  import and create calls, because those need an account and a database. The route itself was type-checked and
+  its helpers unit-tested; it was not called over HTTP.
+- Found while linking the page: `/repository` (R10) has no link from the app either. It is reachable by address
+  only.
+
 Tests:
+- `import/portfolio.test.ts` (6): a real export assessed; an unreadable file; duplicates; families; recurring
+  questions; order and hours. Studio `import/portfolio.test.ts` (2). `scripts/import-phase3-browser.mjs`: 2 checks
+  on `/migrate`.
 - `import/trackerContinuity.test.ts` (9): unchanged; reversed codes and the fix through the engine; a code with
   another meaning; answers added, dropped, reworded; scale length and order; wording; rename, missing and new;
   a data file; refused fixes. Studio `import/continuity.test.ts` (3). `scripts/import-phase3-browser.mjs`: 4
