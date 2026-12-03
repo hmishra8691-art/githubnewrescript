@@ -829,7 +829,55 @@ Not done:
 - Found while linking the page: `/repository` (R10) has no link from the app either. It is reachable by address
   only.
 
+### I9, script migration with tests (0340)
+
+My reading: a migrated survey should arrive with tests, so that the equivalence the import checked on day one
+keeps being checked after every edit.
+
+- **What a test is.** The import's equivalence check already builds scenarios from the source's own logic: for
+  each display rule, skip and branch, the answers that make its condition hold and the answers that do not, and
+  what the source says must then happen. Each scenario that passes is replayed to the end of the interview and
+  becomes a case in the project's existing test suite (Tests tab): the full set of answers, the seed, and a
+  declared expectation (this question is asked, this one is not, the interview ends this way).
+- **What does not become a test**, each counted in the summary: a scenario that failed (it is in the import
+  report; a test that starts red teaches people to ignore red); one that could not be driven by answers; one whose
+  only expectation is "does not end as X"; and one the suite's own runner does not reproduce.
+- **Every test is run before it is offered**, with the suite's runner, on the survey it was generated from. No
+  baseline is stored: the declared expectation is the test, so rewording a question does not turn the suite amber.
+- **Storing.** `create_many` on the tests route runs each case against the project's own questionnaire first. A
+  case that names a question the project does not have, that no longer passes, or whose name the suite already
+  has, is not stored and is listed with the reason.
+- Where: on the import card in Intelligent mode, "Generate regression tests" (for an import that creates a
+  survey), then "Add N to the test suite" once the project exists.
+- On the five-file QSF corpus: 31 tests from 36 equivalent scenarios (0, 4, 2, 23, 2). The 121-question file takes
+  about 5 s.
+
+Code: `packages/import/src/equivalence.ts` (`runScenarios` with `replay`); Studio `lib/import/importTests.ts`
+(`importTestCases`, `readImportedCases`, `addImportedCases`), `api/import/sessions/[id]/tests`, the `create_many`
+action of `api/surveys/[id]/tests`, `components/intelligent/ImportTests.tsx`.
+
+Not done:
+
+- Tests cover routing only: display logic, skips and branches. Nothing is generated for quotas, validation rules,
+  piping, randomisation, loops, scoring or custom JavaScript.
+- Imported JavaScript gets no tests. A migrated script is still analysed and switched off until reviewed (I3).
+- Only imports that create a survey. For an import merged into an existing survey the route refuses, because the
+  merged question ids depend on the survey it went into.
+- Tests are generated from the session's stored model with the saved decisions. An import that left blocks out
+  generates tests for the whole file; the ones about missing questions are then refused at storing.
+- At most 80 tests per import; the rest are counted as over the limit.
+- Conditions the scenario builder cannot drive (counts over grids, text matches, embedded data set by the flow)
+  give no test. On the corpus that is 10 of 47 scenarios.
+- The "Add to the test suite" button and both routes were not exercised in a browser against a server: storing
+  needs a project and a database. `addImportedCases` is unit-tested over an in-memory database. In this container
+  the dev server stops when the import route is compiled beside the sandbox page, so the browser check answers the
+  two calls with the same functions the routes call.
+- The corpus is synthetic.
+
 Tests:
+- Studio `import/importTests.test.ts` (5): tests from a screener, all passing on it; the suite catches an edit
+  that breaks a rule; nothing to test and the limit; cases rebuilt from the wire; storing with a duplicate and a
+  changed survey. `scripts/import-phase3-browser.mjs`: 1 check on the import card. Import package suite: 194.
 - `import/portfolio.test.ts` (6): a real export assessed; an unreadable file; duplicates; families; recurring
   questions; order and hours. Studio `import/portfolio.test.ts` (2). `scripts/import-phase3-browser.mjs`: 2 checks
   on `/migrate`.

@@ -34,7 +34,17 @@ export interface Scenario {
   given: string[];
   expect: { shown?: string; hidden?: string; end?: string };
 }
-export interface ScenarioResult extends Scenario { result: "pass" | "fail" | "not_testable" | "not_run"; observed: string }
+export interface ScenarioResult extends Scenario {
+  result: "pass" | "fail" | "not_testable" | "not_run"; observed: string;
+  /** I9: a passing scenario as something a test can replay — only with `opts.replay` */
+  replay?: ScenarioReplay;
+}
+/**
+ * A passing scenario in the imported survey's own terms: every answer the walk gave (to the end of the interview,
+ * not only up to the question the scenario is about), the link fields and the seed, and what the source says must
+ * then be true, by question id.
+ */
+export interface ScenarioReplay { answers: Record<string, unknown>; embedded: Record<string, string>; seed: number; shown?: string; hidden?: string; end?: string }
 export interface BehaviourReport {
   scenarios: ScenarioResult[]; passed: number; failed: number; notTestable: number;
   /** scenarios built but not run: over the count limit or the time budget — said, never counted as passed */
@@ -46,7 +56,7 @@ type Force = { values: Record<string, unknown>; embedded: Record<string, string>
 /** how many draws a scenario inside a randomizer tries before it is called not testable */
 const DRAWS = 16;
 
-export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: number; budgetMs?: number } = {}): BehaviourReport {
+export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: number; budgetMs?: number; replay?: boolean } = {}): BehaviourReport {
   const def = m.def as SurveyDefinition | null;
   if (!def) return { scenarios: [], passed: 0, failed: 0, notTestable: 0, notRun: 0, error: "no survey" };
   const max = opts.max ?? 120;
@@ -257,9 +267,10 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
     const group = target && rid.get(target) ? drawGroup.get(rid.get(target)!) : undefined;
     const walkOnce = (seed: number, wide = false) => walkSurvey(def, "deepest", seed, { force: f.values, embedded: f.embedded, readBy, wide, ...(target && rid.get(target) ? { stopAfter: rid.get(target) } : {}) });
     let w = walkOnce(7);
+    let seedUsed = 7, wideUsed = false;
     if (group) {
       let k = 0;
-      while (![...group].some((id) => w.seen.has(id)) && ++k < DRAWS) w = walkOnce(7 + k);
+      while (![...group].some((id) => w.seen.has(id)) && ++k < DRAWS) { w = walkOnce(7 + k); seedUsed = 7 + k; }
       if (![...group].some((id) => w.seen.has(id))) { out.push({ ...s, given: f.given, result: "not_testable", observed: `${name(target!)} is inside a randomizer that shows only some of its elements, and none of ${DRAWS} draws presented its element` }); return; }
     }
     /*
@@ -273,7 +284,7 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
       if (typeof f2 !== "string") {
         for (const wide of [false, true]) {
           const w2 = walkSurvey(def, "deepest", 7, { force: f2.values, embedded: f2.embedded, readBy, wide, stopAfter: rid.get(s.expect.shown) });
-          if (w2.seen.has(rid.get(s.expect.shown) ?? "")) { w = w2; f = f2; break; }
+          if (w2.seen.has(rid.get(s.expect.shown) ?? "")) { w = w2; f = f2; seedUsed = 7; wideUsed = wide; break; }
         }
       }
     }
@@ -287,7 +298,7 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
     const unreached = (x: typeof w) => Object.keys(f.values).filter((id) => { const q = def.questions.find((y) => y.id === id); return !!q && !(q.settings as { hidden?: boolean } | undefined)?.hidden && !x.seen.has(id); });
     if (s.expect.shown && unreached(w).length && !w.seen.has(rid.get(s.expect.shown) ?? "")) {
       const w2 = walkOnce(7, true);
-      if (!unreached(w2).length) w = w2;
+      if (!unreached(w2).length) { w = w2; seedUsed = 7; wideUsed = true; }
       else { out.push({ ...s, given: f.given, result: "not_testable", observed: `${unreached(w2).map((id) => def.questions.find((q) => q.id === id)?.code ?? id).join(", ")}, which the scenario answers, is not reached on any walk tried — ${/^(screened|over_quota|terminated|quality)/.test(String(w2.end)) ? `every walk ends ${w2.end} before it` : "its own conditions are not met on the way"}` }); return; }
     }
     if (w.forceLost?.length) { out.push({ ...s, given: f.given, result: "not_testable", observed: `${w.forceLost.map((id) => def.questions.find((q) => q.id === id)?.code ?? id).join(", ")} is worked out again by the survey on later pages, so the value the scenario gave it does not hold` }); return; }
@@ -297,7 +308,19 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
     if (s.expect.hidden) { const ok = !seen(s.expect.hidden); pass &&= ok; obs.push(`${name(s.expect.hidden)} ${ok ? "not shown" : "SHOWN"}`); }
     if (s.expect.end) { const ok = s.expect.end.startsWith("not ") ? w.end !== s.expect.end.slice(4) : w.end === s.expect.end; pass &&= ok; obs.push(`ended ${w.end}`); }
     if (w.error) { pass = false; obs.push(`engine error: ${w.error}`); }
-    out.push({ ...s, given: f.given, result: pass ? "pass" : "fail", observed: obs.join("; ") });
+    let replay: ScenarioReplay | undefined;
+    if (pass && opts.replay) {
+      /* the same walk, carried to the end of the interview, so a test has every answer and not only the first pages' */
+      try {
+        const full = walkSurvey(def, "deepest", seedUsed, { force: f.values, embedded: f.embedded, readBy, wide: wideUsed, keepState: true });
+        if (full.state && !full.error) replay = {
+          answers: JSON.parse(JSON.stringify(full.state.answers)) as Record<string, unknown>, embedded: { ...f.embedded }, seed: seedUsed,
+          ...(s.expect.shown && rid.get(s.expect.shown) ? { shown: rid.get(s.expect.shown) } : {}), ...(s.expect.hidden && rid.get(s.expect.hidden) ? { hidden: rid.get(s.expect.hidden) } : {}),
+          ...(s.expect.end ? { end: s.expect.end } : {}),
+        };
+      } catch { /* no replay: the scenario still stands as a pass */ }
+    }
+    out.push({ ...s, given: f.given, result: pass ? "pass" : "fail", observed: obs.join("; "), ...(replay ? { replay } : {}) });
   };
   const nextAfter = (src: string): string | undefined => { const i = order.indexOf(src); return i >= 0 ? order[i + 1] : undefined; };
 

@@ -55,6 +55,12 @@ class Query {
   run() {
     const rows = this.db.tables[this.table];
     if (!rows) return { data: null, error: { message: `relation "public.${this.table}" does not exist` } };
+    if (this.op === "insert" && Array.isArray(this.payload)) {
+      /* several rows at once, as supabase-js takes them: each is stamped and stored like a single insert */
+      const made = this.payload.map((p) => ({ id: uuid(), created_at: stamp(), updated_at: stamp(), ...p }));
+      for (const row of made) { rows.push(row); this.db.log.push({ op: "insert", table: this.table, row }); }
+      return { data: made, error: null };
+    }
     if (this.op === "insert") {
       const mine = derived(this.table, this.payload);
       const clash = (UNIQUE[this.table] ?? []).find((u) => rows.some((r0) => { const r = derived(this.table, r0); return u.where(r) && u.where(mine) && u.cols.every((c) => r[c] === mine[c]); }));

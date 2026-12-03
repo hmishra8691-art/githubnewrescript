@@ -1,6 +1,7 @@
 "use client";
 import { ImportIntelligence } from "./ImportIntelligence";
 import React from "react";
+import { ImportTests } from "./ImportTests";
 import type { SurveyDefinition } from "@rescript/schema";
 import { Icon } from "../ui/Icon";
 import { ImportReview } from "./ImportReview";
@@ -235,7 +236,8 @@ export function ImportCard({ job, onPatch, onRun, onCreate, onMerge, onCancel, o
             {job.sessionId && <p className="iqi-dim" data-testid="iqi-session">Recorded in the import history{job.sessionExpiresAt ? ` · the file is kept until ${new Date(job.sessionExpiresAt).toLocaleDateString()}` : ""}{job.sessionNote ? ` · ${job.sessionNote}` : ""}</p>}
             {!job.sessionId && job.sessionNote && <p className="iqi-dim" data-testid="iqi-session">{job.sessionNote}</p>}
             {/* 2026-11-13: the orchestrated import shows its own stages and questions; the earlier question list stays for a merge, which has no orchestrated run */}
-            {job.stage === "ready" && !job.intelligence && !!r.clarifications?.length && <Clarifications job={job} items={r.clarifications} onPatch={onPatch} onDecide={onDecide} onSuggest={onSuggest} />}
+{job.sessionId && job.into === "new" && (job.stage === "ready" || job.stage === "created") && job.definition && <ImportTests sessionId={job.sessionId} projectId={job.stage === "created" ? job.createdId ?? null : null} />}
+                        {job.stage === "ready" && !job.intelligence && !!r.clarifications?.length && <Clarifications job={job} items={r.clarifications} onPatch={onPatch} onDecide={onDecide} onSuggest={onSuggest} />}
             {job.stage === "ready" && job.decided && <p className="iqi-dim" data-testid="iqi-decided">{job.decided.applied} answer{job.decided.applied === 1 ? "" : "s"} applied; the preview was re-analysed{job.decided.rejected.length ? ` · refused: ${job.decided.rejected.map((x) => x.reason).join("; ")}` : ""}.</p>}
             {job.reviewOpen && <ImportReview job={job} onClose={() => onPatch({ reviewOpen: false })} onRerun={(b) => onRerun?.(b)} renderQuestions={() => <Clarifications job={job} items={r.clarifications ?? []} onPatch={onPatch} onDecide={onDecide} onSuggest={onSuggest} />} />}
             {job.blocks?.length ? <p className="iqi-dim" data-testid="iqi-blocks-note">Only {job.blocks.length} selected block{job.blocks.length === 1 ? "" : "s"} are in this preview.</p> : null}

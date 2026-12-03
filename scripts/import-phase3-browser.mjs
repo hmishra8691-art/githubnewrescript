@@ -9,12 +9,15 @@
  *        and planned; then the chosen ones imported as draft projects. The API needs an account, so the two
  *        portfolio calls are answered here by the real assessFile and planPortfolio, and the import and create
  *        calls by a stub that records what the page sent
+ *   I9   Intelligent mode: a QSF with screening logic is imported in the sandbox; "Generate regression tests" lists
+ *        the tests, each naming a rule of the source (run with --experimental-strip-types; see the section)
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
 import { openTabKey, switchMode } from "./lib/nav.mjs";
+import { readFileSync } from "node:fs";
 import { SurveyDefinition } from "../packages/schema/dist/index.js";
-import { assessFile, planPortfolio, PORTFOLIO_RATES } from "../packages/import/dist/index.js";
+import { assessFile, planPortfolio, PORTFOLIO_RATES, detectFormat, readSource, mapCanonical, buildReport, workload } from "../packages/import/dist/index.js";
 import { qsfFixture } from "../packages/import/dist/fixtures.js";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
@@ -158,6 +161,59 @@ if (run("i8")) {
   assert.deepEqual(errors, []);
   ok("the chosen file goes through the ordinary import, charged to the chosen project, and becomes a draft project with a link; the others are untouched");
   await ctx.close();
+}
+
+if (run("i9")) {
+  console.log("\nI9 — an import's rules as regression tests");
+  /*
+   * In this container the dev server does not survive compiling the import route beside the sandbox page, so the
+   * two calls are answered here by the same functions the routes call: the importer for the analysis, and the
+   * Studio's own generator (loaded as TypeScript; run this script with --experimental-strip-types) for the tests.
+   */
+  const { importTestCases } = await import("../apps/studio/lib/import/importTests.ts");
+  const file = readFileSync(new URL("../packages/import/corpus/qsf/02-screener-logic-quotas.qsf", import.meta.url));
+  const analysis = async () => {
+    const bytes = new Uint8Array(file);
+    const detection = detectFormat(bytes, "screener.qsf");
+    const read = await readSource(bytes, "screener.qsf");
+    const result = mapCanonical(read.canonical, { surveyId: "import_preview" });
+    return { canonical: read.canonical, result, detection, report: buildReport(detection, read.canonical, result, "full"), work: workload(read.canonical) };
+  };
+  const { page, errors, text } = await open();
+  const json = (r, body) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  let asked = 0;
+  await page.route("**/api/import/analyze", async (r) => {
+    const a = await analysis();
+    const phase = /name="phase"\r\n\r\nrun/.test(r.request().postDataBuffer().toString("latin1")) ? "run" : "estimate";
+    const estimate = { import: { customerCharge: 0 }, deepAnalysis: { requests: 0, customerCharge: 0 }, currency: "USD" };
+    if (phase === "estimate") return json(r, { ok: true, phase, detection: a.detection, workload: a.work, estimate, title: a.canonical.source.title ?? null });
+    return json(r, { session: { id: "mem-test-1", expiresAt: new Date(Date.now() + 864e5).toISOString(), keepsSource: true, keepsPrior: false, store: "memory" }, features: { review: false }, ok: a.report.ok, phase, detection: a.detection, workload: a.work, estimate, actual: { customerCharge: 0, currency: "USD" }, title: a.canonical.source.title ?? null, definition: a.result.def, report: a.report, mapping: a.result.mapping, confidence: a.result.confidence, verification: null, custom: [] });
+  });
+  await page.route("**/api/import/sessions/mem-test-1/tests", async (r) => { asked++; const a = await analysis(); return json(r, { ok: true, ...importTestCases(a.canonical, a.result) }); });
+  await switchMode(page, "intelligent");
+  await page.waitForSelector('[data-testid="intelligent-view"]');
+  await page.setInputFiles('[data-testid="iq-file"]', { name: "screener.qsf", mimeType: "application/octet-stream", buffer: file });
+  const stage = (st) => page.waitForFunction((x) => { const els = document.querySelectorAll('[data-testid="iq-import"]'); return els.length && els[els.length - 1].getAttribute("data-stage") === x; }, st, { timeout: 90_000 });
+  await stage("estimated");
+  await page.click('[data-testid="iq-import"] [data-testid="iqi-run"]');
+  await stage("ready");
+  await page.waitForSelector('[data-testid="iqi-tests"]');
+  assert.equal(asked, 0, "nothing is generated until asked");
+  await page.click('[data-testid="iqi-tests-generate"]');
+  await page.waitForSelector('[data-testid="iqi-tests-sentence"]');
+  const sentence = await text('[data-testid="iqi-tests-sentence"]');
+  assert.match(sentence, /^\d+ regression tests generated from \d+ rule checks that behave like the source/);
+  const n = Number(sentence.match(/^\d+/)[0]);
+  assert.ok(n >= 3, sentence);
+  await page.click('[data-testid="iqi-tests"] summary');
+  const names = await page.$$eval('[data-testid="iqi-test"]', (els) => els.map((e) => e.textContent));
+  assert.equal(names.length, n);
+  assert.ok(names.every((x) => /\(condition (met|not met)\) checks that /.test(x)), names[0]);
+  assert.match(await text('[data-testid="iqi-tests-wait"]'), /once the project is created/);
+  assert.equal(await page.locator('[data-testid="iqi-tests-store"]').count(), 0, "nothing to store into before a project exists");
+  assert.deepEqual(errors, []);
+  ok(`${n} tests are generated on request, each naming a rule of the source and what it checks; none is stored before a project exists`);
+  await page.context().close();
 }
 
 await browser.close();

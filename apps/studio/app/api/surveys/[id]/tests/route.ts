@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { runSuite, runTestCase, describeSuite, type TestCase } from "@rescript/templates";
 import { audit, isFailure, requireProject } from "@/lib/guard";
 import { loadQualityDefinition, missingMigration } from "@/lib/qualityDef";
+import { addImportedCases, readImportedCases } from "@/lib/import/importTests";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -153,6 +154,29 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const db = gate.db;
   const action = String(body?.action ?? "");
+
+  /* ------------------------------------------- I9: the cases an import generated */
+
+  if (action === "create_many") {
+    const cases = readImportedCases(body?.cases);
+    if ("error" in cases) return NextResponse.json({ error: cases.error }, { status: 400 });
+    const loaded = await loadQualityDefinition(db, params.id);
+    if ("error" in loaded) return NextResponse.json({ error: loaded.error }, { status: loaded.status });
+    /*
+     * Each case is run against THIS project's questionnaire before it is stored. The cases were generated from an
+     * import's model; if the project is not that survey any more (blocks left out, questions edited since), a case
+     * that names a question it does not have, or that no longer passes, is not stored and is said so.
+     */
+    const out = await addImportedCases(db, params.id, gate.user.userId, loaded.def, cases);
+    if ("error" in out) return missingMigration(out.error) ? needsMigration(out.error) : NextResponse.json({ error: out.error }, { status: 500 });
+    if (out.added) {
+      await audit({
+        action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
+        surveyId: params.id, customerId: gate.user.customerId, detail: { what: "test_cases_from_import", added: out.added, skipped: out.skipped.length },
+      });
+    }
+    return NextResponse.json({ ok: true, added: out.added, skipped: out.skipped });
+  }
 
   /* ------------------------------------------------------------- editing */
 
