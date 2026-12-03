@@ -1,6 +1,7 @@
 "use client";
 import { UploadHint } from "./UploadHint";
 import React from "react";
+import { ContinuityCheck } from "./ContinuityCheck";
 import { buildVariableDictionary } from "@rescript/engine";
 import { pv, suggestKpis, trackWaves, trackerCsv, waveFromTable, waveNarrative, type KpiMeasure, type KpiTrack, type TrackerKpi, type TrackerReport, type WaveData } from "@rescript/analytics";
 import { useStudio } from "./store";
@@ -194,6 +195,8 @@ export function WaveTrackerPanel() {
         <p className="muted">Bring every wave of a tracking study together — uploaded files or this survey’s live data. Variables are matched to the baseline, KPIs are tested wave on wave, against the baseline and for trend, and changes caused by a different sample are separated from real ones. Waves are kept apart from this survey’s responses: they never reach its quotas, Data tab or exports.</p>
       </div>
       {(sandbox || t.note) && <div className="sd-warn" data-testid="wt-note">{sandbox ? "Sandbox: waves stay in this browser session. In a saved project they are kept with the project." : t.note}</div>}
+
+      <ContinuityCheck />
 
       <section className="wt-ask">
         <form onSubmit={(e) => { e.preventDefault(); if (ask.trim()) setAnswer(trackerAnswer(ask, trackerSession(s.surveyDbId))); }}>

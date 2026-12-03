@@ -747,7 +747,53 @@ Not done:
 - Time zones rely on the server's zone data. Days were tested across one clock change (New York, March 2026).
 - The default grace period (12 hours) and reminder hour (18:00) are my choices.
 
+### I7, tracker continuity (0338)
+
+The roadmap's text for the import items was not to hand, so each is built from its name; this section says how I
+read it. I7: when a tracker's questionnaire is moved here, say which trends continue against the earlier wave.
+
+- **The earlier wave** is whatever the tracker's owner has: its data file (CSV or Excel, with a codebook sheet when
+  there is one), its questionnaire in any format the importer reads, or a survey JSON from this platform.
+- **The report** matches each earlier variable to this survey's (same name; same name ignoring case and
+  punctuation; or an identical label when exactly one fits) and gives a verdict:
+  - *continues*: nothing that changes the numbers;
+  - *look at*: a reworded question or answer, an answer added or dropped, a different or reversed order, a
+    different variable name;
+  - *breaks*: an answer has a different code, a code means a different answer, a rating scale has a different
+    number of points, a different kind of question, wording with under 60% of its words in common, a code in the
+    earlier data that the question does not have, or the variable is not in the survey.
+- **Fixes.** A different variable name and moved codes are mechanical. They are applied by the server through the
+  engine's own rename and recode, so logic, quotas, pipes and translations follow, and they reach the editor as one
+  undoable edit. The server applies only fixes its own comparison proposes. A fix the engine refuses is listed
+  with the reason.
+- **The crosswalk** (earlier variable and code to this survey's) downloads as a CSV for stacking waves.
+- Where: Tracker tab, "Continuity with an earlier wave". Nothing is stored and no database is read.
+
+Code: `packages/import/src/trackerContinuity.ts` (`waveBookOfDefinition`, `waveBookOfTable`, `continuityReport`,
+`applyContinuityFixes`, `continuityCrosswalk`, `wordSimilarity`); Studio `lib/import/continuity.ts`,
+`api/import/continuity`, `components/studio/ContinuityCheck.tsx`.
+
+Not done:
+
+- Only names and codes are fixed. Wording, answers added or dropped, order and scale length are reported for a
+  person to decide; nothing restores the earlier wording.
+- Codes in a grid's columns are reported but not recoded here (the fix covers a question's own options).
+- It compares questionnaires, not routing: a filter that changes who is asked a question (its base) is not
+  detected.
+- The crosswalk is a file. It is not yet fed into the wave tracker's own variable mapping or into legacy data
+  migration (I4), which each match variables their own way.
+- "Is a rating scale" is judged from the answers (numeric codes and scale words such as agree, satisfied, likely),
+  because this platform has no separate scale type. A scale with unusual labels is treated as a list.
+- A data file's labels are often shortened, so wording against a data file is only ever "check", never a break.
+- An SPSS .sav file's rows are not read (as for I4): export it as CSV or Excel with a codebook.
+- The thresholds (60% for wording, 80% for an answer label) are my choices and are not validated against real
+  trackers. All test files are synthetic.
+
 Tests:
+- `import/trackerContinuity.test.ts` (9): unchanged; reversed codes and the fix through the engine; a code with
+  another meaning; answers added, dropped, reworded; scale length and order; wording; rename, missing and new;
+  a data file; refused fixes. Studio `import/continuity.test.ts` (3). `scripts/import-phase3-browser.mjs`: 4
+  checks on the Tracker tab.
 - `engine/diary.test.ts` (14): days by time zone, day start and a clock change; one entry a day; making up and
   missing; the end of a diary; the plan check; the grid; reminders. Runtime `portal/service.test.ts` (3 added):
   the card, the gate and the start link. Studio `qual/diaryLoad.test.ts` (2). `scripts/diary-browser.mjs`: 8
