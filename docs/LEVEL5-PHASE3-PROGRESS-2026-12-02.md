@@ -969,7 +969,52 @@ Not done:
   store was exercised only through an in-memory stand-in. The learn route (it needs a project) was not called
   over HTTP.
 
+### P8, semantic diff and merge (0343)
+
+As for the import items, the roadmap's own text for the programming items was not to hand; each is built from its
+name and this section says how I read it. P8 comes first because P6 and P7 build on it.
+
+- **Diff.** The engine already compared two questionnaires in a programmer's terms (`diffSurveys`, used to review
+  an AI proposal). The Versions tab did not use it: it compared the two definitions as lines of JSON. It now shows
+  the difference as lines by question: added, removed, moved, and each changed field with before and after.
+  Either side can be the draft in the editor.
+- **Merge.** "Bring changes into the draft" takes what changed between two versions and merges it into the
+  editor's survey. It is a three-way merge at the level a person edits at:
+  - a question field by field (wording, type, logic, validation …);
+  - its answers and rows one by one, by code, with the order merged as a list;
+  - the flow node by node, by id; each list of children and each page's questions merged as a list, so an
+    insertion keeps its neighbour and a move is followed;
+  - quotas, calculations, scripts, named expressions and embedded fields by id or name; other settings whole.
+- **Conflicts** (the same thing changed two ways, or changed by one side and removed by the other) are never
+  settled silently. Each is listed with both values; the draft's is kept unless the other side is chosen.
+- **The result is checked** before it is offered: it must parse as a survey, every question on a page must exist,
+  and no question may be on two pages. A merge that fails is refused with the reason.
+- Nothing reaches the draft until Apply, and Apply is one undoable edit.
+
+Code: `packages/engine/src/surveyMerge.ts` (`mergeSurveys`, `merge3List`, `diffLines`);
+`apps/studio/components/studio/VersionCompare.tsx`.
+
+Not done:
+
+- Conflicts are settled for the whole merge (keep the draft's, or keep the other's). There is no choice per
+  conflict.
+- A value is merged whole below the levels listed: a display condition, a skip rule or a validation rule changed
+  by both sides is one conflict, not a merge inside the rule.
+- Translations are merged as one setting, not string by string.
+- The check is structural. The merged survey is not run through the logic lint or the test suite before it is
+  offered; run them after applying.
+- Flow elements without ids are taken whole from one side (the merge says so). The importer and the editor give
+  every element an id, so this is rare.
+- Merging between two different projects (a clone back into its original) has no screen: the engine takes any
+  three definitions, the Versions tab only this project's versions.
+- The browser check answers the two version calls with fixed definitions, because the sandbox stores no versions.
+  The merge runs in the browser with the engine, so no new route is involved.
+
 Tests:
+- `engine/surveyMerge.test.ts` (9): list merge; fields, answers and questions merged without conflict; a conflict
+  with both values; additions by both sides and a new page; a move with a rewording; removed against changed;
+  logic and a branch arriving whole; the diff as lines; identities and every pair of five changes.
+  `scripts/programming-phase3-browser.mjs`: 4 checks on the Versions tab.
 - `import/learning.test.ts` (7): general choices only; what counts as usual; the usual answer first in the classic
   review; type changes with the ones left alone; hints; stored rows rebuilt; guided answers read back. Studio
   `import/lessons.test.ts` (4): both flows on apply and one workspace's rows; the guided question marked in

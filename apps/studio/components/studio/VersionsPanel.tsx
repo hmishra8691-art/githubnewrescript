@@ -2,6 +2,7 @@
 import React from "react";
 import { SurveyDefinition } from "@rescript/schema";
 import { useStudio } from "./store";
+import { VersionCompare } from "./VersionCompare";
 import { runtimeBaseUrl, surveyBaseUrl } from "@/lib/runtime-url";
 
 interface VersionRow { id: string; version: string; label: string | null; notes: string | null; created_at: string }
@@ -15,9 +16,6 @@ export function VersionsPanel() {
   const [deployments, setDeployments] = React.useState<DeploymentRow[]>([]);
   /** the test slug to hang a pinned `?v=` link off; there is at most one */
   const testDeployment = deployments.find((d) => d.mode === "test") ?? null;
-  const [compareA, setCompareA] = React.useState<string>("");
-  const [compareB, setCompareB] = React.useState<string>("");
-  const [diff, setDiff] = React.useState<string | null>(null);
   const [deployVersion, setDeployVersion] = React.useState<string>("");
   const [clientSlug, setClientSlug] = React.useState(s.def.deployment.clientSlug);
   const [studySlug, setStudySlug] = React.useState(s.def.deployment.studySlug);
@@ -78,21 +76,6 @@ export function VersionsPanel() {
     load();
   };
 
-  const compare = async () => {
-    if (!compareA || !compareB) return;
-    const [ra, rb] = await Promise.all([
-      fetch(`/api/surveys/${s.surveyDbId}/versions/${compareA}`).then((r) => r.json()),
-      fetch(`/api/surveys/${s.surveyDbId}/versions/${compareB}`).then((r) => r.json()),
-    ]);
-    const a = JSON.stringify(ra.version?.definition ?? {}, null, 2).split("\n");
-    const b = JSON.stringify(rb.version?.definition ?? {}, null, 2).split("\n");
-    const setA = new Set(a);
-    const setB = new Set(b);
-    const out: string[] = [];
-    for (const line of a) if (!setB.has(line)) out.push(`- ${line.trim()}`);
-    for (const line of b) if (!setA.has(line)) out.push(`+ ${line.trim()}`);
-    setDiff(out.slice(0, 400).join("\n") || "(definitions identical)");
-  };
 
   const deploy = async () => {
     if (!deployVersion) return s.toast("Pick a version to deploy", "err");
@@ -234,19 +217,7 @@ export function VersionsPanel() {
         )}
       </div>
 
-      <h3 className="sec">Compare versions</h3>
-      <div className="row">
-        <select className="select" value={compareA} onChange={(e) => setCompareA(e.target.value)}>
-          <option value="">version A…</option>
-          {versions.map((v) => <option key={v.id} value={v.id}>v{v.version}</option>)}
-        </select>
-        <select className="select" value={compareB} onChange={(e) => setCompareB(e.target.value)}>
-          <option value="">version B…</option>
-          {versions.map((v) => <option key={v.id} value={v.id}>v{v.version}</option>)}
-        </select>
-        <button className="btn" onClick={compare}>Compare</button>
-      </div>
-      {diff && <pre className="logic-pre" style={{ marginTop: 8, maxHeight: 320, overflowY: "auto" }}>{diff}</pre>}
+      <VersionCompare versions={versions} />
 
       <h3 className="sec">Deploy</h3>
       <div className="row" style={{ flexWrap: "wrap" }}>

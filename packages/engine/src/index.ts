@@ -317,6 +317,7 @@ export * from "./scorecard.js";
 export * from "./history.js";
 export * from "./portalTemplates.js";
 export * from "./diary.js";
+export * from "./surveyMerge.js";
 export * from "./insights.js";
 export * from "./achievements.js";
 

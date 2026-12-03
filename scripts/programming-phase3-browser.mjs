@@ -1,0 +1,105 @@
+/**
+ * PROGRAMMING, PHASE 3 (Level 5 roadmap P6–P10) — browser checks in the sandbox. Studio on :3000 with
+ * AI_API_URL=fake:.   node scripts/programming-phase3-browser.mjs      PRG_ONLY=p6|p7|p8|p9|p10 runs one section
+ *
+ *   P8   Versions → Compare versions shows the difference between two versions in the questionnaire's terms;
+ *        "Bring changes into the draft" merges what changed between two versions into the editor's survey, lists
+ *        the one real conflict with both values, lets the other side be kept, and applies as one undoable edit.
+ *        The sandbox has no stored versions, so the two version calls are answered with fixed definitions
+ */
+import assert from "node:assert/strict";
+import { chromium } from "./lib/playwright.mjs";
+import { openTabKey, switchMode } from "./lib/nav.mjs";
+import { SurveyDefinition } from "../packages/schema/dist/index.js";
+
+const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
+const ONLY = process.env.PRG_ONLY ?? "";
+const run = (k) => !ONLY || ONLY === k;
+let passed = 0;
+const ok = (m) => { passed++; console.log(`  ok   ${m}`); };
+const survey = (f = () => {}) => {
+  const d = {
+    meta: { id: "sandbox", code: "BRD", title: "Brand study", version: "1.0", schemaVersion: 1, status: "draft" },
+    questions: [
+      { id: "q1", code: "Q1", variableName: "Q1", type: "single_select", text: "Do you own a car?", options: [{ code: 1, label: "Yes" }, { code: 2, label: "No" }] },
+      { id: "q2", code: "Q2", variableName: "Q2", type: "multi_select", text: "Which brands do you know?", options: [{ code: 1, label: "Acme" }, { code: 2, label: "Bolt" }] },
+      { id: "q3", code: "Q3", variableName: "Q3", type: "numeric", text: "How old are you?" },
+    ],
+    flow: [{ type: "page", id: "p1", questionIds: ["q1", "q2"] }, { type: "page", id: "p2", questionIds: ["q3"] }, { type: "end", id: "e", status: "complete" }],
+  };
+  f(d);
+  return SurveyDefinition.parse(d);
+};
+
+const browser = await chromium.launch();
+const open = async (seed) => {
+  const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+  page.setDefaultTimeout(60_000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  if (seed) await page.addInitScript((d) => { window.__rescriptSandboxSeed = d; }, seed);
+  return { page, errors, text: (sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, " ").trim()), go: async () => { await page.goto(`${STUDIO}/sandbox?mode=studio`, { waitUntil: "networkidle" }); await page.waitForSelector(".block-badge"); await switchMode(page, "studio").catch(() => {}); } };
+};
+const json = (r, body) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+
+if (run("p8")) {
+  console.log("\nP8 — semantic diff and merge");
+  const v1 = survey();
+  /* since v1, someone fixed the earlier wave: Q1 reworded, an answer added to Q2, Q3 made required */
+  const v2 = survey((d) => { d.questions[0].text = "Is there a car in your household?"; d.questions[1].options.push({ code: 3, label: "Corva" }); d.questions[2].required = true; });
+  /* the draft in the editor: Q1 reworded differently, and a new question */
+  const draft = survey((d) => { d.questions[0].text = "Do you own or lease a car?"; d.questions.push({ id: "q4", code: "Q4", variableName: "Q4", type: "open_text", text: "Anything else?" }); d.flow[1].questionIds.push("q4"); });
+  const { page, errors, text, go } = await open(draft);
+  await page.route("**/api/surveys/sandbox/versions", (r) => json(r, { versions: [{ id: "v2", version: "1.1", label: null, notes: null, created_at: "2026-12-02T10:00:00Z" }, { id: "v1", version: "1.0", label: null, notes: null, created_at: "2026-12-01T10:00:00Z" }] }));
+  await page.route("**/api/surveys/sandbox/versions/v1", (r) => json(r, { version: { definition: v1 } }));
+  await page.route("**/api/surveys/sandbox/versions/v2", (r) => json(r, { version: { definition: v2 } }));
+  await go();
+  await openTabKey(page, "versions");
+  await page.waitForSelector('[data-testid="version-compare"]');
+  await page.waitForSelector('[data-testid="vc-a"] option[value="v1"]', { state: "attached" });
+  await page.selectOption('[data-testid="vc-a"]', "v1");
+  await page.selectOption('[data-testid="vc-b"]', "v2");
+  await page.click('[data-testid="vc-compare"]');
+  await page.waitForSelector('[data-testid="vc-lines"]');
+  assert.match(await text('[data-testid="vc-summary"]'), /3 differences from v1\.0 to v1\.1\./);
+  const rows = await page.$$eval('[data-testid="vc-lines-line"]', (trs) => trs.map((t) => [t.getAttribute("data-kind"), t.querySelector("th").textContent, t.querySelector("td:last-child").textContent]));
+  assert.deepEqual(rows.map((r) => r.slice(0, 2)), [["changed", "Q1"], ["changed", "Q2"], ["changed", "Q3"]]);
+  assert.match(rows[0][2], /^Text: Do you own a car\? → Is there a car in your household\?$/);
+  assert.match(rows[1][2], /^Options: Acme \| Bolt → Acme \| Bolt \| Corva$/);
+  ok("two versions are compared as three changes to named questions, not as lines of JSON");
+
+  await page.selectOption('[data-testid="vm-from"]', "v1");
+  await page.selectOption('[data-testid="vm-to"]', "v2");
+  await page.click('[data-testid="vm-preview"]');
+  await page.waitForSelector('[data-testid="vm-result"]');
+  assert.match(await text('[data-testid="vm-summary"]'), /2 changes would come into the draft; 1 conflict\./);
+  const conflict = await page.$$eval('[data-testid="vm-conflict"] th, [data-testid="vm-conflict"] td', (c) => c.map((x) => x.textContent));
+  assert.deepEqual(conflict, ["Q1", "wording", "Do you own or lease a car?", "Is there a car in your household?", "the draft's"]);
+  assert.deepEqual(await page.$$eval('[data-testid="vm-lines-line"] th', (t) => t.map((x) => x.textContent)), ["Q2", "Q3"]);
+  ok("the merge preview brings in the new answer and the required setting, and lists the one wording both changed");
+
+  await page.selectOption('[data-testid="vm-prefer"]', "theirs");
+  await page.waitForFunction(() => /3 changes would come into the draft/.test(document.querySelector('[data-testid="vm-summary"]')?.textContent ?? ""));
+  await page.selectOption('[data-testid="vm-prefer"]', "mine");
+  await page.waitForFunction(() => /2 changes would come into the draft/.test(document.querySelector('[data-testid="vm-summary"]')?.textContent ?? ""));
+  await page.click('[data-testid="vm-apply"]');
+  await page.waitForSelector('[data-testid="vm-result"]', { state: "detached" });
+  /* the draft now differs from v1.1 only by what was the draft's own: its wording of Q1 and its new question */
+  await page.selectOption('[data-testid="vc-a"]', "v2");
+  await page.selectOption('[data-testid="vc-b"]', "__draft");
+  await page.click('[data-testid="vc-compare"]');
+  await page.waitForSelector('[data-testid="vc-lines"]');
+  const after = await page.$$eval('[data-testid="vc-lines-line"]', (trs) => trs.map((t) => [t.getAttribute("data-kind"), t.querySelector("th").textContent]));
+  assert.deepEqual(after.sort(), [["added", "Q4"], ["changed", "Q1"]]);
+  ok("applied, the draft holds both sides: against v1.1 only its own wording and its own new question differ");
+
+  await page.keyboard.press("Control+z");
+  await page.click('[data-testid="vc-compare"]');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="vc-lines-line"]').length === 4);
+  assert.deepEqual(errors, []);
+  ok("one undo takes the merge out again");
+  await page.context().close();
+}
+
+await browser.close();
+console.log(`\n${passed} passed`);
