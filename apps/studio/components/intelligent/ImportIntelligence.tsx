@@ -70,7 +70,7 @@ export function ImportIntelligence({ data, busy, canAnswer, onAnswer }: {
                     <label key={i} className="iqx-ask-opt">
                       <input type="radio" name={`iqx-${c.id}`} data-testid="iqx-ask-option" checked={!own[c.id]?.trim() && picks[c.id] === i}
                         onChange={() => { setPicks({ ...picks, [c.id]: i }); setOwn({ ...own, [c.id]: "" }); }} />
-                      <span>{o.label}{o.recommended && <em className="iqx-rec"> · suggested</em>}{o.explains && <span className="iqi-dim"> — {o.explains}</span>}</span>
+                      <span>{o.label}{o.recommended && <em className="iqx-rec"> · suggested</em>}{o.explains && <span className="iqi-dim"> — {o.explains}</span>}{o.usual && <em className="iqx-rec" data-testid="iqx-usual"> · your usual answer ({o.usual.times} of {o.usual.of} earlier imports)</em>}</span>
                     </label>
                   ))}
                   {c.allowsOwnAnswer && (

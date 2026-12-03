@@ -1,4 +1,4 @@
-import { applyDecisions, advanceIntelligentImport, intelligenceView, type CanonicalSurvey, type ClarificationAnswer, type Decision, type IntelligentImport, type ImportScope } from "@rescript/import";
+import { applyDecisions, advanceIntelligentImport, intelligenceView, type CanonicalSurvey, type ClarificationAnswer, type Decision, type IntelligentImport, type ImportScope, type Lesson } from "@rescript/import";
 import type { ImportSession } from "./sessions";
 
 /**
@@ -34,7 +34,7 @@ export function coerceAnswers(raw: unknown): ClarificationAnswer[] | null {
 
 export interface IntelligentRerun { run: IntelligentImport; decisions: unknown[] }
 
-export function intelligentFromSession(s: ImportSession, newAnswers: ClarificationAnswer[], detection: { format: string; platform: string | null; label: string }): IntelligentRerun | { error: string; status: number } {
+export function intelligentFromSession(s: ImportSession, newAnswers: ClarificationAnswer[], detection: { format: string; platform: string | null; label: string }, lessons: Lesson[] = []): IntelligentRerun | { error: string; status: number } {
   if (!s.canonical) return { error: "This import's reconstructed model was not kept, so it cannot be continued — import the file again.", status: 410 };
   if (s.status !== "analyzed") return { error: `This import is already ${s.status.replace("_", " ")}; answer its questions on a new import.`, status: 409 };
   if (s.into !== "new") return { error: "Answering in place is available when the import creates a new survey.", status: 409 };
@@ -45,7 +45,7 @@ export function intelligentFromSession(s: ImportSession, newAnswers: Clarificati
   /* the structured decisions of the earlier review flow come first, exactly as that flow applied them */
   const base = earlier.length ? applyDecisions(s.canonical as CanonicalSurvey, earlier).canonical : (s.canonical as CanonicalSurvey);
   const run = advanceIntelligentImport({
-    version: 1, canonical: base, answers: [...answers.values()], scope: s.scope as ImportScope, surveyId: "import_preview",
+    version: 1, canonical: base, answers: [...answers.values()], scope: s.scope as ImportScope, surveyId: "import_preview", ...(lessons.length ? { lessons } : {}),
     detection: { format: detection.format as never, platform: (detection.platform ?? "unknown") as never, importType: "continued", label: detection.label, confidence: "high", reasons: ["continued from the import session"] } as never,
   });
   /* an answer the pipeline refused is not kept */

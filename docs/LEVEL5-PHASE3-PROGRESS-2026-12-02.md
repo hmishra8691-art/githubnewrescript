@@ -868,9 +868,10 @@ Not done:
 - At most 80 tests per import; the rest are counted as over the limit.
 - Conditions the scenario builder cannot drive (counts over grids, text matches, embedded data set by the flow)
   give no test. On the corpus that is 10 of 47 scenarios.
-- The "Add to the test suite" button and both routes were not exercised in a browser against a server: storing
-  needs a project and a database. `addImportedCases` is unit-tested over an in-memory database. In this container
-  the dev server stops when the import route is compiled beside the sandbox page, so the browser check answers the
+- Generating was run over HTTP on a sandbox session (`scripts/import-phase3-http.mjs`, added with I11). Storing
+  was not: "Add to the test suite" and `create_many` need a project and a database. `addImportedCases` is
+  unit-tested over an in-memory database. In this container the dev server stops when the import route is
+  compiled beside the sandbox page (seen before this work touched that route), so the browser check answers the
   two calls with the same functions the routes call.
 - The corpus is synthetic.
 
@@ -917,7 +918,64 @@ Not done:
 - The route was not called over HTTP against a database (it needs a project, as the Word export does). The
   browser check answers it with the functions it calls.
 
+### I11, learning from corrections (0342, migration 0122)
+
+My reading: what a workspace decides and corrects on its imports should make its next import need less of both.
+
+- **What is learned, and when.**
+  - *When an import is applied:* each open question the person answered with a general choice (how to shuffle,
+    where a field's value comes from, "leave it as it is", repeat or carry forward) is tallied by the kind of
+    question and the source platform. Both ways of answering count: the classic review's decisions and the guided
+    import's answers. An answer that only means something in its own survey (this question is shown when that one
+    is Yes) is not kept. An import can be applied once, so it is counted once.
+  - *Later, from the project:* "Learn from my corrections" on the import's row in Recent imports compares the
+    project's first version (the survey exactly as the import made it) with the survey now. Each question whose
+    type was changed is tallied by platform, the source's own question type and the type it was imported as; the
+    questions left alone are tallied beside them, so one correction does not become a rule. Once per import.
+- **How it is used on the next import.** A choice counts as usual after at least 2 observations with at least
+  three quarters of them the same.
+  - The guided import marks the usual answer on the question ("your usual answer, 2 of 2 earlier imports"). It
+    stays where it was and is not pre-selected, and the importer's own suggestion stays the suggestion.
+  - The classic review puts the usual answer first, with the importer's own recommendation kept as the first
+    alternative.
+  - The import card lists the questions of a kind the workspace has usually re-typed, by code.
+- **Nothing is decided or changed for the person.**
+- **What is kept:** a key (kind of question, platform, source type) and counts of choices, per workspace
+  (`import_lessons`, migration 0122). No question text, no answers, no file name. A workspace reads and writes
+  only its own rows. Without the migration nothing is learned or offered, the import goes on, and the answer says
+  why.
+
+Code: `packages/import/src/learning.ts` (`lessonsFromDecisions`, `decisionsFromAnswers`, `lessonsFromEdits`,
+`mergeLessons`, `settled`, `applyLessons`, `usualFor`, `typeHints`); `intelligence/pipeline.ts` (`lessons` on the
+session state); Studio `lib/import/lessons.ts`, `lessonsServer.ts`, `api/import/sessions/[id]/learn`, and changes
+to `api/import/analyze`, `api/import/sessions/[id]` and `.../intelligent`.
+
+Not done:
+
+- Type corrections are pointed out, not applied: there is no "change these five to numeric" button.
+- Only a question's type is learned from edits. Rewording, option changes, logic fixes and required settings made
+  after an import teach nothing.
+- Learning from edits is a button a person presses, in the project, once. It is not picked up automatically when
+  the survey is saved or published.
+- Corrections to an import merged into an existing survey are not learned (there is no "first version" to compare
+  with). Its answered questions are.
+- The tallies cannot be seen, edited or reset from the app. Resetting is a database delete.
+- A rolled-back import's choices stay in the tallies.
+- Tallies are per workspace and per platform. Nothing is shared between workspaces, and a habit on Qualtrics files
+  is not applied to Decipher files.
+- The thresholds (2 observations, three quarters) are my choices.
+- Migration 0122 was run on a scratch PostgreSQL 16 here (applied twice; the function adds tallies per workspace):
+  `scripts/import-lessons-sql-test.sql`. It has not been applied to your database, and the database path of the
+  store was exercised only through an in-memory stand-in. The learn route (it needs a project) was not called
+  over HTTP.
+
 Tests:
+- `import/learning.test.ts` (7): general choices only; what counts as usual; the usual answer first in the classic
+  review; type changes with the ones left alone; hints; stored rows rebuilt; guided answers read back. Studio
+  `import/lessons.test.ts` (4): both flows on apply and one workspace's rows; the guided question marked in
+  place; edits through the database function and another workspace untouched; no migration. HTTP,
+  `scripts/import-phase3-http.mjs`: 5 checks on the real routes (4 for I11, 1 for I9). Browser,
+  `scripts/import-phase3-browser.mjs`: 2 checks. Import package suite: 208. Studio: 1,391.
 - `import/exportAdapters.test.ts` (7): QSF with codes, logic and a screen-out, read back identical; Decipher;
   Triple-S; losses named and nothing approximated; a branch left out whole; an imported QSF back out; the
   read-back catching a cut file. `scripts/import-phase3-browser.mjs`: 2 checks on the Export dialog. Import

@@ -14,13 +14,16 @@
  *   I10  Export → For another platform: a Decipher XML and a QSF are written from the editor's survey (the route
  *        needs a project, so it is answered by the functions it calls),
  *        what is not in the file is listed before the download, and the read-back is reported
+ *   I11  Intelligent mode: an import run for a workspace that has answered "how to shuffle" the same way twice
+ *        and has usually re-typed one kind of question. The guided questions mark the usual answer without
+ *        moving it, and the card points out the questions of that kind (answered by the importer's own functions)
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
 import { openTabKey, switchMode } from "./lib/nav.mjs";
 import { readFileSync } from "node:fs";
 import { SurveyDefinition } from "../packages/schema/dist/index.js";
-import { assessFile, planPortfolio, PORTFOLIO_RATES, exportSurvey, verifyExport, detectFormat, readSource, mapCanonical, buildReport, workload } from "../packages/import/dist/index.js";
+import { assessFile, planPortfolio, PORTFOLIO_RATES, exportSurvey, verifyExport, clarifications, advanceIntelligentImport, intelligenceView, typeHints, sourceTypeOf, choiceSignature, detectFormat, readSource, mapCanonical, buildReport, workload } from "../packages/import/dist/index.js";
 import { qsfFixture } from "../packages/import/dist/fixtures.js";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
@@ -260,6 +263,55 @@ if (run("i10")) {
   assert.equal(qsf.SurveyElements.filter((e) => e.Element === "SQ").length, 4);
   assert.deepEqual(errors, []);
   ok("QSF: changing the format clears the earlier result; the new file downloads with its four questions");
+  await page.context().close();
+}
+
+if (run("i11")) {
+  console.log("\nI11 — learning from corrections");
+  const file = readFileSync(new URL("../packages/import/corpus/brand-instructions.txt", import.meta.url));
+  const read = await readSource(new Uint8Array(file), "brand-spec.txt");
+  const asks = clarifications(read.canonical);
+  const rnd = asks.find((a) => a.kind === "randomize_scope");
+  const platform = read.detection.platform;
+  const plain = advanceIntelligentImport({ version: 1, detection: read.detection, canonical: read.canonical, answers: [], scope: "full", surveyId: "import_preview" });
+  const q0 = plain.result.def.questions.find((q) => q.type === "single_select") ?? plain.result.def.questions[0];
+  /* what the workspace "knows": the second shuffle option chosen twice, and one kind of question re-typed 3 of 3 times */
+  const lessons = [
+    { key: `clarification:randomize_scope:${platform}`, kind: "clarification", choices: { [choiceSignature(rnd.alternatives[0].decision)]: 2 }, seen: 2 },
+    { key: `type:${platform}:${sourceTypeOf(q0)}:${q0.type}`, kind: "type_change", choices: { "to:dropdown": 3 }, seen: 3 },
+  ];
+  const { page, errors, text } = await open();
+  const json = (r, body) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("**/api/import/analyze", async (r) => {
+    const phase = /name="phase"\r\n\r\nrun/.test(r.request().postDataBuffer().toString("latin1")) ? "run" : "estimate";
+    const estimate = { import: { customerCharge: 0 }, deepAnalysis: { requests: 0, customerCharge: 0 }, currency: "USD" };
+    if (phase === "estimate") return json(r, { ok: true, phase, detection: read.detection, workload: workload(read.canonical), estimate, title: null });
+    const runL = advanceIntelligentImport({ version: 1, detection: read.detection, canonical: read.canonical, answers: [], scope: "full", surveyId: "import_preview", lessons });
+    return json(r, { session: { id: "mem-test-2", expiresAt: new Date(Date.now() + 864e5).toISOString(), keepsSource: true, keepsPrior: false, store: "memory" }, features: { review: false }, intelligence: intelligenceView(runL),
+      learned: { available: true, lessons: lessons.length, usedOnQuestions: 0, hints: typeHints(runL.result.def, lessons, platform) },
+      ok: runL.report.ok, phase, detection: read.detection, workload: workload(read.canonical), estimate, actual: { customerCharge: 0, currency: "USD" }, title: null, definition: runL.result.def, report: runL.report, mapping: runL.result.mapping, confidence: runL.result.confidence, verification: runL.verification, custom: [] });
+  });
+  await switchMode(page, "intelligent");
+  await page.waitForSelector('[data-testid="intelligent-view"]');
+  await page.setInputFiles('[data-testid="iq-file"]', { name: "brand-spec.txt", mimeType: "text/plain", buffer: file });
+  const stage = (st) => page.waitForFunction((x) => { const els = document.querySelectorAll('[data-testid="iq-import"]'); return els.length && els[els.length - 1].getAttribute("data-stage") === x; }, st, { timeout: 90_000 });
+  await stage("estimated");
+  await page.click('[data-testid="iq-import"] [data-testid="iqi-run"]');
+  await stage("ready");
+  await page.waitForSelector('[data-testid="iqi-learned"]');
+  const hint = await text('[data-testid="iqi-learned-hint"]');
+  assert.match(hint, /On earlier imports you changed 3 of 3 such questions to dropdown: check /);
+  assert.match(await text('[data-testid="iqi-learned"]'), /Nothing was changed for you/);
+  ok("the card points out the questions of a kind this workspace has usually re-typed, and changes nothing");
+
+  await page.waitForSelector('[data-testid="iqx-usual"]');
+  const marks = await page.$$eval('[data-testid="iqx-usual"]', (els) => els.map((e) => e.textContent));
+  assert.deepEqual(marks, [" · your usual answer (2 of 2 earlier imports)"]);
+  /* the usual answer is the SECOND option of its question, where the importer put it; the first is still "suggested" */
+  const order = await page.$$eval('[data-testid="iqx-usual"]', (els) => els.map((e) => { const label = e.closest("label"); const all = [...label.parentElement.querySelectorAll("label.iqx-ask-opt")]; return [all.indexOf(label), /suggested/.test(all[0].textContent), label.querySelector("input").checked]; }));
+  assert.deepEqual(order, [[1, true, false]]);
+  assert.deepEqual(errors, []);
+  ok("the guided question marks the usual answer in place: not moved, not pre-selected, and the importer's suggestion stays");
   await page.context().close();
 }
 

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { callerFrom, canSee, notFound } from "@/lib/import/sessionAccess";
 import { importSessionStore } from "@/lib/import/sessionsServer";
 import { summarize } from "@/lib/import/sessions";
+import { importLessonStore } from "@/lib/import/lessonsServer";
+import { learnFromApplied } from "@/lib/import/lessons";
 import { audit, isFailure, requireEditRightFor, requireProjectFor, requireUser } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
@@ -61,5 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
   const next = await store.update(s.id, { status: "applied", surveyId, appliedAt: new Date().toISOString() });
   if (caller.user && surveyId) await audit({ action: "survey.import_applied", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId, customerId: s.customerId, detail: { importSession: s.id, fileName: s.fileName, mode: s.into } }).catch(() => {});
-  return NextResponse.json({ session: next ? summarize(next) : null });
+  /* I11: the general choices made on this import join the workspace's tallies. Best effort: never fails the apply */
+  const learned = await learnFromApplied(importLessonStore(s.customerId), s, caller.user?.userId ?? null).catch(() => null);
+  return NextResponse.json({ session: next ? summarize(next) : null, ...(learned ? { learned } : {}) });
 }

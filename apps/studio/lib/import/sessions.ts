@@ -18,6 +18,8 @@ export type SessionStatus = "analyzed" | "applied" | "rolled_back" | "failed" | 
 
 export interface ReportDigest {
   title: string | null;
+  /** I11: when the corrections made in the project since this import were added to the workspace's tallies (once) */
+  editsLearnedAt?: string;
   /** the detection's sentence ("Qualtrics survey (QSF)") — what a re-analysis reports the source as */
   label?: string;
   ok: boolean;

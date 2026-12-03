@@ -56,6 +56,7 @@ export * from "./sideBySide.js";
 export * from "./trackerContinuity.js";
 export * from "./portfolio.js";
 export * from "./exportAdapters.js";
+export * from "./learning.js";
 /* Intelligent Mode upgrade (2026-11-13): the orchestrated import and its engines */
 export * from "./intelligence/methodology.js";
 export * from "./intelligence/understand.js";

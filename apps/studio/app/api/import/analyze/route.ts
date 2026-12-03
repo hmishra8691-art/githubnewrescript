@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SurveyDefinition } from "@rescript/schema";
 import { aiProviderName, aiConfigured } from "@rescript/ai";
-import { detectFormat, readSource, mapCanonical, buildReport, workload, verifyImport, advanceIntelligentImport, intelligenceView, type IntelligenceView, type ImportScope, type VerificationReport } from "@rescript/import";
+import { detectFormat, readSource, mapCanonical, buildReport, workload, verifyImport, advanceIntelligentImport, intelligenceView, applyLessons, type IntelligenceView, type ImportScope, type VerificationReport } from "@rescript/import";
 import { isFailure, requireUser, type AuthedUser } from "@/lib/guard";
 import { billingProjectFor, estimateAi, recordUsage } from "@/lib/metering";
 import { aiReadyFor } from "@/lib/byok/connect";
 import { CUSTOM_LOGIC_SYSTEM_PROMPT } from "@/lib/import/customLogic";
 import { importSessionStore } from "@/lib/import/sessionsServer";
+import { importLessonStore } from "@/lib/import/lessonsServer";
+import { hintsFor, lessonsFor } from "@/lib/import/lessons";
 import { bounded, digestReport } from "@/lib/import/sessions";
 
 export const dynamic = "force-dynamic";
@@ -113,6 +115,8 @@ export async function POST(req: NextRequest) {
     existing = parsed.data;
   }
   const started = Date.now();
+  /* I11: what this workspace chose on earlier imports. Read once; an unavailable store means nothing is offered */
+  const known = await lessonsFor(importLessonStore(user ? user.customerId : null), user ? user.customerId : null);
   /*
    * A NEW SURVEY GOES THROUGH THE ORCHESTRATED IMPORT (2026-11-13, packages/import intelligence/pipeline.ts): the
    * same reading, programming and verification as before, run as named stages — with what was understood, the
@@ -124,12 +128,16 @@ export async function POST(req: NextRequest) {
   let orchestrated: { result: ReturnType<typeof mapCanonical>; report: ReturnType<typeof buildReport>; verification: VerificationReport | null } | null = null;
   if (into === "new" && (process.env.IMPORT_INTELLIGENCE ?? "on").toLowerCase() !== "off") {
     try {
-      const run = advanceIntelligentImport({ version: 1, detection, canonical, answers: [], scope, surveyId: "import_preview" });
+      const run = advanceIntelligentImport({ version: 1, detection, canonical, answers: [], scope, surveyId: "import_preview", ...(known.lessons.length ? { lessons: known.lessons } : {}) });
       if (run.result && run.report) { intelligence = intelligenceView(run); orchestrated = { result: run.result, report: run.report, verification: run.verification }; }
     } catch { /* the direct path below answers */ }
   }
   const result = orchestrated?.result ?? mapCanonical(canonical, { surveyId: into === "merge" ? existing!.meta.id : "import_preview", existing, scope });
   const report = orchestrated?.report ?? buildReport(detection, canonical, result, scope);
+  /* the classic review's open questions: the usual answer first, the importer's own kept as an alternative */
+  const usual = known.lessons.length && report.clarifications?.length ? applyLessons(report.clarifications, known.lessons, detection.platform) : null;
+  if (usual) report.clarifications = usual.clarifications;
+  const learned = { available: known.available, ...(known.note ? { note: known.note } : {}), lessons: known.lessons.length, usedOnQuestions: usual?.used.length ?? 0, hints: hintsFor(result.def, known.lessons, detection.platform) };
   /* verification: facts about the result, bounded so a huge survey cannot hold the request */
   let verification: VerificationReport | { error: string } | null = orchestrated?.verification ?? null;
   if (!orchestrated && result.def && into === "new") {
@@ -171,6 +179,7 @@ export async function POST(req: NextRequest) {
     /* I7: the full review screen — on unless the installation switches it off (IMPORT_REVIEW=off) */
     features: { review: (process.env.IMPORT_REVIEW ?? "on").toLowerCase() !== "off" },
     ...(intelligence ? { intelligence } : {}),
+    learned,
     ok: report.ok, phase, detection, workload: work, estimate, actual,
     title: canonical.source.title ?? null,
     definition: result.def, report, mapping: result.mapping, confidence: result.confidence, verification,

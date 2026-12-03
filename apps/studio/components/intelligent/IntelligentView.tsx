@@ -779,7 +779,7 @@ export function IntelligentView() {
     try {
       const { d } = await postImport(id, { phase: "run", scope: job.scope, into: job.into, ...(job.into === "merge" ? { existing: JSON.stringify(basedOn) } : {}) });
       if (!d.report) { patchJob(id, { stage: "failed", error: String(d.error ?? "The import could not be completed.") }); return; }
-      patchJob(id, { stage: "ready", intelligence: d.intelligence ?? null, report: d.report, definition: d.definition, mapping: d.mapping, verification: d.verification ?? null, actual: d.actual, basedOn, sessionId: d.session?.id, sessionExpiresAt: d.session?.expiresAt, sessionNote: d.sessionNote, features: d.features, allBlocks: (d.report as { blocks?: ImportJob["allBlocks"] }).blocks, blocks: undefined, ...(d.report.ok ? {} : { error: "The file was read, but it did not produce a valid survey — see the issues." }) });
+      patchJob(id, { stage: "ready", learned: d.learned, intelligence: d.intelligence ?? null, report: d.report, definition: d.definition, mapping: d.mapping, verification: d.verification ?? null, actual: d.actual, basedOn, sessionId: d.session?.id, sessionExpiresAt: d.session?.expiresAt, sessionNote: d.sessionNote, features: d.features, allBlocks: (d.report as { blocks?: ImportJob["allBlocks"] }).blocks, blocks: undefined, ...(d.report.ok ? {} : { error: "The file was read, but it did not produce a valid survey — see the issues." }) });
     } catch (e) {
       patchJob(id, { stage: "estimated", error: (e as Error).message });
     }
@@ -1130,7 +1130,7 @@ export function IntelligentView() {
                 <span className="iq-example-text"><Icon name="paperclip" size={13} /> Import a questionnaire — Qualtrics QSF, Decipher XML, Word, Excel, CSV, PDF or text</span>
                 <span className="iq-example-about">reverse-engineered into Rescript · previewed before anything is created</span>
               </button>
-              <ImportHistory surveyId={s.surveyDbId} />
+              <ImportHistory surveyId={s.surveyDbId} definition={s.def} />
               <div className="iq-examples">
                 {examples.map((e) => (
                   <button key={e.text} type="button" className="iq-example" onClick={() => setText(e.text)} data-testid="iq-example">

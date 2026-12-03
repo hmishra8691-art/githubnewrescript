@@ -101,6 +101,16 @@ export class FakeDb {
   }
   from(table) { return new Query(this, table); }
   async rpc(name, args) {
+    if (name === "rescript_import_lesson_add") {
+      /* migration 0122: tallies added to the workspace's row for that key, or the row made */
+      const rows = this.tables.import_lessons;
+      if (!rows) return { data: null, error: { message: 'function public.rescript_import_lesson_add does not exist' } };
+      const add = Object.values(args.p_choices).reduce((a, b) => a + Number(b), 0);
+      const row = rows.find((r) => r.customer_id === args.p_customer && r.key === args.p_key);
+      if (row) { for (const [k, n] of Object.entries(args.p_choices)) row.choices[k] = (row.choices[k] ?? 0) + Number(n); row.seen += add; row.updated_by = args.p_by; }
+      else rows.push({ id: uuid(), customer_id: args.p_customer, key: args.p_key, kind: args.p_kind, choices: { ...args.p_choices }, seen: add, updated_by: args.p_by });
+      return { data: null, error: null };
+    }
     if (name !== "rescript_save_draft") return { data: null, error: { message: `function ${name} does not exist` } };
     const s = this.tables.surveys.find((r) => r.id === args.p_survey_id);
     if (!s || s.revision !== args.p_base_revision) return { data: [], error: null };

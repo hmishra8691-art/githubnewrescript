@@ -3,6 +3,8 @@ import { callerFrom, canSee, notFound } from "@/lib/import/sessionAccess";
 import { importSessionStore } from "@/lib/import/sessionsServer";
 import { digestReport } from "@/lib/import/sessions";
 import { coerceAnswers, intelligentFromSession, intelligenceView } from "@/lib/import/intelligent";
+import { importLessonStore } from "@/lib/import/lessonsServer";
+import { lessonsFor } from "@/lib/import/lessons";
 import { isFailure, requireUser } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +33,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const answers = coerceAnswers(body.answers);
   if (!answers) return NextResponse.json({ error: "answers must be a list" }, { status: 400 });
   let r: ReturnType<typeof intelligentFromSession>;
-  try { r = intelligentFromSession(s, answers, { format: s.format, platform: s.platform ?? null, label: s.reportDigest.label ?? s.format }); }
+  /* I11: the workspace's usual answers stay marked while the questions are answered */
+  const known = await lessonsFor(importLessonStore(s.customerId), s.customerId);
+  try { r = intelligentFromSession(s, answers, { format: s.format, platform: s.platform ?? null, label: s.reportDigest.label ?? s.format }, known.lessons); }
   catch (e) { return NextResponse.json({ error: `The import could not be continued: ${(e as Error).message}` }, { status: 500 }); }
   if ("error" in r) return NextResponse.json({ error: r.error }, { status: r.status });
   const { run } = r;

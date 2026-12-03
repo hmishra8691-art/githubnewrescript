@@ -117,6 +117,8 @@ export interface ImportJob {
   sessionExpiresAt?: string;
   sessionNote?: string;
   rollingBack?: boolean;
+  /** I11: what earlier imports taught, as it applies to this one */
+  learned?: { available: boolean; note?: string; lessons: number; usedOnQuestions: number; hints: { sentence: string; questions: { id: string; code: string }[] }[] };
   /** I5: the option chosen per clarification (index into [recommended, ...alternatives]) */
   answers?: Record<string, number>;
   deciding?: boolean;
@@ -236,7 +238,14 @@ export function ImportCard({ job, onPatch, onRun, onCreate, onMerge, onCancel, o
             {job.sessionId && <p className="iqi-dim" data-testid="iqi-session">Recorded in the import history{job.sessionExpiresAt ? ` · the file is kept until ${new Date(job.sessionExpiresAt).toLocaleDateString()}` : ""}{job.sessionNote ? ` · ${job.sessionNote}` : ""}</p>}
             {!job.sessionId && job.sessionNote && <p className="iqi-dim" data-testid="iqi-session">{job.sessionNote}</p>}
             {/* 2026-11-13: the orchestrated import shows its own stages and questions; the earlier question list stays for a merge, which has no orchestrated run */}
-{job.sessionId && job.into === "new" && (job.stage === "ready" || job.stage === "created") && job.definition && <ImportTests sessionId={job.sessionId} projectId={job.stage === "created" ? job.createdId ?? null : null} />}
+{job.stage === "ready" && !!job.learned?.hints.length && (
+              <div className="iqi-clarify" data-testid="iqi-learned">
+                <p className="iqi-clarify-q">From your earlier imports</p>
+                <ul>{job.learned.hints.map((h) => <li key={h.sentence} data-testid="iqi-learned-hint">{h.sentence}</li>)}</ul>
+                <p className="iqi-dim">Nothing was changed for you: these are the kinds of question you have usually re-typed after an import.</p>
+              </div>
+            )}
+            {job.sessionId && job.into === "new" && (job.stage === "ready" || job.stage === "created") && job.definition && <ImportTests sessionId={job.sessionId} projectId={job.stage === "created" ? job.createdId ?? null : null} />}
                         {job.stage === "ready" && !job.intelligence && !!r.clarifications?.length && <Clarifications job={job} items={r.clarifications} onPatch={onPatch} onDecide={onDecide} onSuggest={onSuggest} />}
             {job.stage === "ready" && job.decided && <p className="iqi-dim" data-testid="iqi-decided">{job.decided.applied} answer{job.decided.applied === 1 ? "" : "s"} applied; the preview was re-analysed{job.decided.rejected.length ? ` · refused: ${job.decided.rejected.map((x) => x.reason).join("; ")}` : ""}.</p>}
             {job.reviewOpen && <ImportReview job={job} onClose={() => onPatch({ reviewOpen: false })} onRerun={(b) => onRerun?.(b)} renderQuestions={() => <Clarifications job={job} items={r.clarifications ?? []} onPatch={onPatch} onDecide={onDecide} onSuggest={onSuggest} />} />}
@@ -507,9 +516,26 @@ export function ReviewCard({ text, entry, onSelect, onAnalyze }: { text: string;
  * I4 — the last imports of this project (or the sandbox): file, when, what came of it. Read-only; a rollback
  * is offered on the import's own card, where its preview is.
  */
-export interface ImportHistoryRow { id: string; fileName: string; format: string; status: string; into: string; createdAt: string; hasSource: boolean; reportDigest?: { questions?: number } }
-export function ImportHistory({ surveyId }: { surveyId: string }) {
+export interface ImportHistoryRow { id: string; fileName: string; format: string; status: string; into: string; createdAt: string; hasSource: boolean; reportDigest?: { questions?: number; editsLearnedAt?: string } }
+interface LearnResult { already?: boolean; changes: { code: string; importedAs: string; now: string }[]; unchanged?: number; learned: number; available?: boolean; note?: string; error?: string }
+const typeWord = (t: string) => t.replace(/_/g, " ");
+export function ImportHistory({ surveyId, definition }: { surveyId: string; definition?: unknown }) {
   const [rows, setRows] = React.useState<ImportHistoryRow[] | null>(null);
+  const [learn, setLearn] = React.useState<Record<string, LearnResult | "busy">>({});
+  /* I11: the corrections made in this project since the import that created it, added to the workspace's tallies */
+  const learnFrom = async (id: string) => {
+    setLearn((p) => ({ ...p, [id]: "busy" }));
+    try {
+      const r = await fetch(`/api/import/sessions/${encodeURIComponent(id)}/learn`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ definition }) });
+      const j = await r.json().catch(() => ({}));
+      setLearn((p) => ({ ...p, [id]: r.ok ? (j as LearnResult) : { changes: [], learned: 0, error: String(j.error ?? `It could not be done (${r.status}).`) } }));
+    } catch (e) { setLearn((p) => ({ ...p, [id]: { changes: [], learned: 0, error: (e as Error).message } })); }
+  };
+  const said = (x: LearnResult): string => x.error ? x.error
+    : x.already ? "The corrections since this import were already learned."
+    : !x.changes.length ? "No question's type was changed since the import, so there is nothing to learn."
+    : x.available === false ? `${x.changes.length} correction${x.changes.length === 1 ? "" : "s"} found, not kept: ${x.note ?? "the store is not available"}`
+    : `Learned from ${x.changes.length} correction${x.changes.length === 1 ? "" : "s"} (${x.changes.slice(0, 4).map((c) => `${c.code}: ${typeWord(c.importedAs)} to ${typeWord(c.now)}`).join("; ")}${x.changes.length > 4 ? "…" : ""}), beside ${x.unchanged ?? 0} left as imported. Later imports will point out questions of the same kind once this is your usual correction.`;
   React.useEffect(() => {
     let live = true;
     fetch(`/api/import/sessions?surveyId=${encodeURIComponent(surveyId)}&limit=5`).then((r) => r.json()).then((d) => { if (live) setRows(Array.isArray(d.sessions) ? d.sessions : []); }).catch(() => { if (live) setRows([]); });
@@ -520,7 +546,7 @@ export function ImportHistory({ surveyId }: { surveyId: string }) {
   return (
     <div className="iqi-history" data-testid="iq-import-history">
       <span className="iqi-dim">Recent imports</span>
-      <ul>{rows.map((r) => <li key={r.id} data-testid="iq-import-history-row" data-status={r.status}><b>{r.fileName}</b> <span className="iqi-dim">{new Date(r.createdAt).toLocaleString()} · {r.into === "merge" ? "into this survey" : "new project"} · {word[r.status] ?? r.status}{r.reportDigest?.questions ? ` · ${r.reportDigest.questions} questions` : ""}{r.hasSource ? " · file kept" : ""}</span></li>)}</ul>
+      <ul>{rows.map((r) => <li key={r.id} data-testid="iq-import-history-row" data-status={r.status}>{r.status === "applied" && r.into === "new" && surveyId !== "sandbox" && definition !== undefined && !r.reportDigest?.editsLearnedAt && learn[r.id] === undefined && <button type="button" className="iq-btn" style={{ float: "right" }} onClick={() => void learnFrom(r.id)} data-testid="iq-import-learn" title="Add the question types you changed since this import to what later imports point out">Learn from my corrections</button>}{learn[r.id] && <div className="iqi-dim" data-testid="iq-import-learned">{learn[r.id] === "busy" ? "Comparing…" : said(learn[r.id] as LearnResult)}</div>}<b>{r.fileName}</b> <span className="iqi-dim">{new Date(r.createdAt).toLocaleString()} · {r.into === "merge" ? "into this survey" : "new project"} · {word[r.status] ?? r.status}{r.reportDigest?.questions ? ` · ${r.reportDigest.questions} questions` : ""}{r.hasSource ? " · file kept" : ""}</span></li>)}</ul>
     </div>
   );
 }

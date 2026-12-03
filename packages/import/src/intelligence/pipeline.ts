@@ -25,6 +25,7 @@
  * resumed, and the answers are the record of what was decided.
  */
 import type { CanonicalSurvey } from "../canonical.js";
+import { choiceSignature, usualFor, type Lesson, type LessonUse } from "../learning.js";
 import type { Detection } from "../detect.js";
 import { readSource } from "../sources.js";
 import { buildImportGraph } from "../graph.js";
@@ -62,7 +63,7 @@ export interface PlainClarification {
   /** where in the document, and the source's own words */
   where: string;
   quote: string;
-  options: { label: string; recommended: boolean; explains?: string }[];
+  options: { label: string; recommended: boolean; explains?: string; /** I11: this workspace's usual answer on earlier imports */ usual?: { times: number; of: number } }[];
   /** the person may type their own answer; it is recorded and the point is left for Studio, never guessed */
   allowsOwnAnswer: boolean;
   answered: { choice?: number; own?: string; label: string } | null;
@@ -95,6 +96,8 @@ export interface ImportSessionState {
   answers: ClarificationAnswer[];
   scope: ImportScope;
   surveyId: string;
+  /** I11: what this workspace chose on earlier imports. It marks its usual answer; it never changes the order or decides */
+  lessons?: Lesson[];
 }
 
 export interface IntelligentImport {
@@ -145,9 +148,9 @@ const WHY: Record<Clarification["kind"], string> = {
   confirm_dynamic: "The reader worked this out from the wording rather than from an explicit instruction — please confirm.",
 };
 
-function plainOf(a: Clarification, answer: ClarificationAnswer | undefined): PlainClarification {
+function plainOf(a: Clarification, answer: ClarificationAnswer | undefined, usual?: LessonUse | null): PlainClarification {
   const opts = [...(a.recommended ? [a.recommended] : []), ...a.alternatives.filter((o) => o !== a.recommended)];
-  const options = opts.map((o, i) => ({ label: o.label, recommended: !!a.recommended && i === 0, ...(a.recommended && i === 0 && a.because ? { explains: a.because } : {}) }));
+  const options = opts.map((o, i) => ({ label: o.label, recommended: !!a.recommended && i === 0, ...(a.recommended && i === 0 && a.because ? { explains: a.because } : {}), ...(usual && choiceSignature(o.decision) === usual.choice ? { usual: { times: usual.times, of: usual.of } } : {}) }));
   const answered = answer ? { ...(answer.choice !== undefined ? { choice: answer.choice } : {}), ...(answer.own ? { own: answer.own } : {}), label: answer.own ? `Your answer: ${answer.own}` : options[answer.choice ?? -1]?.label ?? "" } : null;
   return { id: a.id, about: "logic", found: a.question, why: WHY[a.kind] ?? "The document leaves this open.", where: a.location, quote: plain(a.evidence), options, allowsOwnAnswer: true, answered: answered && answered.label ? answered : null };
 }
@@ -200,7 +203,7 @@ export function advanceIntelligentImport(session: ImportSessionState): Intellige
   const plainAsks: PlainClarification[] = [];
   for (const a of asks) {
     const ans = answers.get(a.id);
-    const p = plainOf(a, ans);
+    const p = plainOf(a, ans, session.lessons?.length ? usualFor(a.kind, session.lessons, session.detection.platform) : null);
     plainAsks.push(p);
     if (!ans) continue;
     if (ans.own && ans.own.trim()) { decisions.push({ id: a.id, type: "dismiss" }); ownNotes.push({ id: a.id, where: a.location, text: ans.own.trim() }); continue; }
