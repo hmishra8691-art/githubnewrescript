@@ -42,6 +42,9 @@
 --     public.ai_interview_quotas, public.ai_interview_studies;
 --   and restore the 0065 checks on qual_transcripts (after deleting rows with source 'ai_interview').
 
+-- gen_random_bytes (the link tokens below) is in the schema `extensions` on Supabase: see the note in 0001
+set search_path = public, extensions;
+
 /* ------------------------------------------------------------ a transcript from an AI interview is a qualitative source */
 
 alter table public.qual_transcripts drop constraint if exists qual_transcripts_source_check;

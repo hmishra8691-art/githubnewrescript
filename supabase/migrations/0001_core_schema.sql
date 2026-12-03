@@ -2,6 +2,10 @@
 -- Multi-tenant: every business row hangs off a customer; RLS isolates tenants.
 
 create extension if not exists pgcrypto;
+-- pgcrypto's functions (gen_random_bytes below) live in the schema `extensions` on Supabase and in `public` elsewhere.
+-- The SQL editor's role has `extensions` on its search path; the role the Supabase CLI pushes with does not, and this
+-- file then failed on a clean database (found on staging, 2026-12-03). A schema that does not exist is ignored.
+set search_path = public, extensions;
 
 -- ---------------------------------------------------------------- customers
 create table public.customers (
