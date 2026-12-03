@@ -1269,7 +1269,22 @@ Not done:
 - Computed on every dataset build with no cache of its own: not measured on a large study (a 120-code frame over tens of thousands of answers).
 - The two routes were type-checked and pass the auth audit; they and the save through `PUT plan` were not called over HTTP against a database. The browser check answers them with the same engine functions and the engine's own actions.
 
+### Staging: the HTTP suite (2026-12-03)
+
+`scripts/staging-http.mjs` and `docs/STAGING-HTTP-SUITE.md`. A suite that seeds six accounts, two
+surveys and 60 TEST responses through the product's own routes on the staging database, then checks
+sessions, tenant isolation, the role table, escalation, revision conflicts, the Phase 3 data routes,
+batch idempotence and the audit trail over HTTP.
+
+Not done:
+- It has not been run. No Studio has been pointed at staging yet, so no check has passed or failed.
+- Responses are migrated in, not answered through the runtime: admission, quotas, quality and the
+  Trust ID resolver are not exercised.
+- P7 co-editing, portal, report collaboration, P5, custom and expiring roles, locked projects,
+  throttling: not in the suite.
+
 Tests:
+- Staging HTTP suite: fixtures checked against the built packages (definition parses; CSV 6/6 columns, 60 rows; frame codes 60/60; agent 3 steps; reproducible export 60 rows). The suite itself has not been run against staging.
 - Analytics M6–M9, final run on 3 December: schema 20, engine 3,097, templates 205, import 208, analytics 1,088 (all folders), Studio 1,393, runtime 183, all passing; auth audit 372 handlers 0 problems, tenancy 0 problems, 122 migrations in sequence (M6–M9 add none), public docs current; `scripts/analytics-ask-test.mjs` in full: 32 checks (the 18 it had, and 14 for M6–M9).
 - M9: analytics `textToNumbers.test.ts` (13: words, whole-word / prefix / phrase matching, negation and blocking, edit distance, the list with misspellings, numbers and ranges, frames as dataset variables with their bases, the reports, the variables in ordinary analyses, frames that cannot be computed, the plan and the picker's metadata, `checkFrame`); engine `textFrameActions.test.ts` (2); Studio `textFrames.test.ts` (2); `scripts/analytics-ask-test.mjs` with `ASK_ONLY=text` (4 checks).
 - M8: analytics `export/reproducible.test.ts` (18: fourteen analyses exported and their `reproduce.py` run with python3, a tampered number and tampered data fail, an uncovered kind, the package's contents and provenance, what is not scripted). The run-it tests are skipped where python3 with pandas, scipy and statsmodels is missing; here they ran. `scripts/analytics-ask-test.mjs` with `ASK_ONLY=repro` (3 checks: the download through the screen, unzipped and run).

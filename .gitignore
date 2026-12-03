@@ -20,3 +20,7 @@ coverage/
 
 # AI evaluation harness reports (pnpm eval:ai) — uploaded as a CI artifact, not committed
 eval-reports/
+
+# scripts/staging-http.mjs: generated test-account passwords and the last run (staging only), never committed
+scripts/.staging-http.state.json
+scripts/.staging-http.result.json
