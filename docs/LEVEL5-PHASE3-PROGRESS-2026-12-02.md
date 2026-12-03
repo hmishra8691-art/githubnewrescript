@@ -1010,7 +1010,50 @@ Not done:
 - The browser check answers the two version calls with fixed definitions, because the sandbox stores no versions.
   The merge runs in the browser with the engine, so no new route is involved.
 
+### P6, wave manager (0344)
+
+My reading: a tracker is one questionnaire fielded again and again, and the questionnaire should itself know its
+waves, which questions are tracked across them, and whether they are still asked the same way.
+
+- **Waves.** "Start tracking waves" makes the first wave; "Start the next wave" makes each later one. A wave has
+  an id, a label, a period, when it started and the survey version it started from. The id is also the value of
+  an embedded field, `WAVE`, set at the start of the flow, so every response says which wave it belongs to.
+- **Tracked questions** are the ones whose trend matters. When the next wave is started, how each tracked question
+  is asked at that moment (variable names, wording, answers and codes) is recorded in the survey as the baseline
+  for the wave that is ending.
+- **The check.** In every later wave the tracked questions are compared with that baseline by the same continuity
+  check an imported tracker gets (I7): continues, look at, or breaks, with the reason. There is one set of rules
+  for "this breaks a trend", not two. Changed names and codes can be put back in one edit.
+- **Asked only in some waves.** A question (an ad hoc module, a seasonal block) can be limited to named waves. It
+  is written as ordinary display logic on `WAVE` beside the question's own logic, so the runtime needed no new
+  rule and an export shows why it was or was not asked. Starting the next wave stops asking it with nothing
+  edited. A tracked question cannot be limited.
+- Where: Tracker tab, "Waves of this questionnaire". Every action is an ordinary, undoable edit to the survey;
+  the plan (`def.waves`) is saved, versioned and published with it. No migration.
+
+Code: `packages/schema/src/waves.ts` (`WavePlan`); `packages/engine/src/waves.ts` (`startTracking`, `startWave`,
+`setTracked`, `setWaveOnly`, `waveOnlyOf`, `waveOverview`, `waveVariablesOf`); the import package's continuity
+check now reads a questionnaire through `waveVariablesOf` and is exported at `@rescript/import/continuity`;
+`apps/studio/components/studio/WaveManager.tsx`.
+
+Not done:
+
+- A tracked question is checked, not locked: it can still be edited, and the check then says what that does to
+  the trend. Nothing stops a break from being saved or published.
+- Starting a wave changes the survey in the editor. It takes effect in the field when the survey is saved and
+  published, like any edit; the screen says so. Nothing closes the earlier wave's fieldwork or opens the new one.
+- It is one project across waves. A tracker run as a new project per wave is not joined by this (tracker
+  continuity, I7, compares such projects by file).
+- The baseline is the wave before the current one. Comparing with an earlier wave than that needs its version
+  (Versions → Compare).
+- Quotas, sample and fieldwork dates are not managed per wave.
+- The wave tracker's analysis (the uploaded waves and KPIs lower on the same tab) does not yet read `WAVE` to
+  split this survey's own responses into waves.
+- `WAVE` is set by a fixed embedded field, so a response is marked with the wave published when it was started.
+
 Tests:
+- `engine/waves.test.ts` (4): starting; the next wave and its baseline; a question limited to waves, through the
+  real runtime visibility; the overview. `scripts/programming-phase3-browser.mjs`: 4 checks on the Tracker tab.
 - `engine/surveyMerge.test.ts` (9): list merge; fields, answers and questions merged without conflict; a conflict
   with both values; additions by both sides and a new page; a move with a rewording; removed against changed;
   logic and a branch arriving whole; the diff as lines; identities and every pair of five changes.

@@ -13,6 +13,10 @@
       "types": "./dist/map.d.ts",
       "default": "./dist/map.js"
     },
+    "./continuity": {
+      "types": "./dist/trackerContinuity.d.ts",
+      "default": "./dist/trackerContinuity.js"
+    },
     "./fixtures": {
       "types": "./dist/fixtures.d.ts",
       "default": "./dist/fixtures.js"

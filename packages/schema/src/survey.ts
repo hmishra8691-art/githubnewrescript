@@ -10,6 +10,7 @@ import { QualityConfig } from "./quality.js";
 import { ListFill } from "./listFill.js";
 import { MediaDisplay } from "./mediaDisplay.js";
 import { QualStudy } from "./qualStudy.js";
+import { WavePlan } from "./waves.js";
 import { AlertSettings, PanelConfig } from "./integrations.js";
 import { AudienceSpecification } from "./recruitment.js";
 import { AssessmentSettings } from "./assessment.js";
@@ -1043,6 +1044,8 @@ export const SurveyDefinition = z.object({
    * and live in their own tables (0065). Absent on every survey that never had one.
    */
   qualStudy: QualStudy.optional(),
+  /** P6: the waves of a tracking study, the questions tracked across them and how they were last asked (waves.ts) */
+  waves: WavePlan.optional(),
   /**
    * THE SURVEY'S UX — scoped styles, animations and behaviours (see ux.ts).
    * Part of the definition so preview, test, publish, export and duplicate

@@ -22,3 +22,4 @@ export * from "./integrations.js";
 export * from "./assessment.js";
 export * from "./recruitment.js";
 export * from "./portal.js";
+export * from "./waves.js";

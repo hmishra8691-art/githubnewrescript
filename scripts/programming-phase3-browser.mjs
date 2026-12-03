@@ -6,11 +6,15 @@
  *        "Bring changes into the draft" merges what changed between two versions into the editor's survey, lists
  *        the one real conflict with both values, lets the other side be kept, and applies as one undoable edit.
  *        The sandbox has no stored versions, so the two version calls are answered with fixed definitions
+ *   P6   Tracker → Waves of this questionnaire: start tracking, track questions, limit a question to a wave,
+ *        start the next wave; then, on a survey whose tracked scale was recoded since the last wave, the check
+ *        names the break and the codes are put back in one edit
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
 import { openTabKey, switchMode } from "./lib/nav.mjs";
 import { SurveyDefinition } from "../packages/schema/dist/index.js";
+import { startTracking, startWave, setTracked } from "../packages/engine/dist/index.js";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
 const ONLY = process.env.PRG_ONLY ?? "";
@@ -99,6 +103,67 @@ if (run("p8")) {
   assert.deepEqual(errors, []);
   ok("one undo takes the merge out again");
   await page.context().close();
+}
+
+if (run("p6")) {
+  console.log("\nP6 — wave manager");
+  {
+    const { page, errors, text, go } = await open(survey());
+    page.on("dialog", (d) => d.accept());
+    await go();
+    await openTabKey(page, "tracker");
+    await page.waitForSelector('[data-testid="wave-manager"]');
+    await page.fill('[data-testid="wave-label"]', "Wave 1");
+    await page.fill('[data-testid="wave-period"]', "2026 Q4");
+    await page.click('[data-testid="wave-start"]');
+    await page.waitForSelector('[data-testid="wave-sentence"]');
+    assert.match(await text('[data-testid="wave-sentence"]'), /^Wave 1 \(2026 Q4\) is wave 1 of 1\. It asks 3 questions; 0 are tracked \(the first wave/);
+    assert.match(await text('[data-testid="wave-note"]'), /Every response now carries WAVE = W1\./);
+    await page.click('[data-testid="wave-check"] summary');
+    await page.check('[data-testid="wave-track-Q1"]');
+    await page.check('[data-testid="wave-track-Q2"]');
+    await page.waitForFunction(() => /2 are tracked/.test(document.querySelector('[data-testid="wave-sentence"]')?.textContent ?? ""));
+    ok("the first wave is started and two questions are tracked; the survey says every response now carries WAVE");
+
+    await page.click('[data-testid="wave-only"] summary');
+    await page.selectOption('[data-testid="wave-only-pick"]', "q3");
+    await page.check('[data-testid="wave-only-Q3-W1"]');
+    await page.waitForFunction(() => /1 only in this wave/.test(document.querySelector('[data-testid="wave-row"]')?.textContent ?? ""));
+    assert.equal(await page.locator('[data-testid="wave-only-pick"] option[value="q1"]').count(), 0, "a tracked question cannot be limited to some waves");
+    await page.fill('[data-testid="wave-label"]', "Wave 2");
+    await page.click('[data-testid="wave-start"]');
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="wave-row"]').length === 2);
+    assert.match(await text('[data-testid="wave-sentence"]'), /^Wave 2 is wave 2 of 2\. It asks 2 questions; 2 are tracked against Wave 1\. 1 is not asked this wave\.$/);
+    assert.match(await text('[data-testid="wave-check"] summary'), /2 tracked; against Wave 1: \d+ continue, 0 to look at, 0 would break/);
+    assert.deepEqual(await page.$$eval('[data-testid="wave-row"]', (r) => r.map((x) => x.getAttribute("data-current"))), ["false", "true"]);
+    assert.deepEqual(errors, []);
+    ok("Q3 is limited to wave 1; starting wave 2 stops asking it and sets the tracked questions against wave 1");
+    await page.context().close();
+  }
+  {
+    /* a survey in its second wave whose tracked scale was renumbered since the first */
+    let d = startTracking(survey(), { id: "W1", label: "Wave 1" }).def;
+    d = setTracked(d, ["q1", "q3"]).def;
+    d = startWave(d, { id: "W2", label: "Wave 2" }).def;
+    d.questions[0].options = [{ code: 2, label: "Yes" }, { code: 1, label: "No" }];
+    d.questions[2].text = "How old are you today?";
+    const { page, errors, text, go } = await open(SurveyDefinition.parse(d));
+    await go();
+    await openTabKey(page, "tracker");
+    await page.waitForSelector('[data-testid="wave-check-table"]');
+    const rows = await page.$$eval('[data-testid="wave-check-row"]', (trs) => trs.map((t) => [t.querySelector("th").textContent, t.getAttribute("data-verdict"), t.querySelector("td:last-child").textContent]));
+    assert.deepEqual(rows.map((r) => r.slice(0, 2)), [["Q1", "break"], ["Q3", "review"]]);
+    assert.match(rows[0][2], /2 answers have a different code now/);
+    assert.match(rows[1][2], /The question is reworded/);
+    ok("in wave 2 the check names the tracked scale whose codes moved as a break and the reworded question as one to look at");
+    await page.click('[data-testid="wave-fix"]');
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="wave-check-row"]').length === 1);
+    assert.match(await text('[data-testid="wave-note"]'), /Put right: Q1: “Yes” 2 → 1, “No” 1 → 2\./);
+    assert.equal(await page.getAttribute('[data-testid="wave-check-row"]', "data-verdict"), "review");
+    assert.deepEqual(errors, []);
+    ok("the codes are put back in one edit; the rewording stays for a person to decide");
+    await page.context().close();
+  }
 }
 
 await browser.close();

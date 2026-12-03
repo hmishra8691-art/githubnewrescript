@@ -2,6 +2,7 @@
 import { UploadHint } from "./UploadHint";
 import React from "react";
 import { ContinuityCheck } from "./ContinuityCheck";
+import { WaveManager } from "./WaveManager";
 import { buildVariableDictionary } from "@rescript/engine";
 import { pv, suggestKpis, trackWaves, trackerCsv, waveFromTable, waveNarrative, type KpiMeasure, type KpiTrack, type TrackerKpi, type TrackerReport, type WaveData } from "@rescript/analytics";
 import { useStudio } from "./store";
@@ -196,6 +197,7 @@ export function WaveTrackerPanel() {
       </div>
       {(sandbox || t.note) && <div className="sd-warn" data-testid="wt-note">{sandbox ? "Sandbox: waves stay in this browser session. In a saved project they are kept with the project." : t.note}</div>}
 
+      <WaveManager />
       <ContinuityCheck />
 
       <section className="wt-ask">

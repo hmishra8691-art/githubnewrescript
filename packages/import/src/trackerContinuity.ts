@@ -1,5 +1,5 @@
 import type { SurveyDefinition, VariableDef } from "@rescript/schema";
-import { buildVariableDictionary, recodeOptionCode, renameVariable } from "@rescript/engine";
+import { buildVariableDictionary, recodeOptionCode, renameVariable, waveVariablesOf } from "@rescript/engine";
 import type { LegacyTable } from "./dataMigration.js";
 
 /**
@@ -96,10 +96,10 @@ export function wordSimilarity(a: string | undefined, b: string | undefined): nu
 }
 
 const tracked = (v: VariableDef) => !!v.questionId && !v.derived && v.responseType !== "system" && v.loopVar === undefined;
-const toWave = (v: VariableDef): WaveVariable => ({ name: v.name, label: v.label, ...(v.questionText ? { text: v.questionText } : {}), responseType: v.responseType, values: v.valueCodes.map((c) => [String(c), v.valueLabels[String(c)] ?? ""] as [string, string]) });
 
 export function waveBookOfDefinition(def: SurveyDefinition): WaveBook {
-  return { source: "questionnaire", variables: buildVariableDictionary(def).filter(tracked).map(toWave) };
+  /* the engine's own reading of "how a question is asked now" (the wave manager's baseline is the same thing) */
+  return { source: "questionnaire", variables: waveVariablesOf(def) };
 }
 
 export function waveBookOfTable(table: LegacyTable): WaveBook {
