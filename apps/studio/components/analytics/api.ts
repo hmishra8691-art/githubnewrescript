@@ -1,5 +1,5 @@
 "use client";
-import type { AnalysisDefinition, AnalysisResult, AskOp, AskProposal, BuilderDraft, ChartAdvice, ChartRecommendation, ReportTemplate, StoryScene, UndoRecord, VariableMeta } from "@rescript/analytics";
+import type { AgentRefusal, Investigation, AnalysisDefinition, AnalysisResult, AskOp, AskProposal, BuilderDraft, ChartAdvice, ChartRecommendation, ReportTemplate, StoryScene, UndoRecord, VariableMeta } from "@rescript/analytics";
 import type { planPayload, ApplyPlanOutcome } from "@/lib/analysisPlanService";
 import type { ModelJobView } from "@/lib/modelJobState";
 import type { AdvancedItemStatus } from "@/lib/advancedModelsCore";
@@ -62,6 +62,8 @@ export class AxApi {
     try { notes = JSON.parse(decodeURIComponent(r.headers.get("x-rescript-export-notes") ?? "[]")); } catch { /* no notes */ }
     return { notes };
   }
+  /** the analysis agent (M6): one question followed step by step; computes and writes nothing */
+  investigate(body: { question?: string; outcome?: string; dataset: unknown; maxSteps?: number }) { return this.req<{ investigation: Investigation | AgentRefusal }>("investigate", { method: "POST", body: JSON.stringify(body) }); }
   /** Intelligent Mode: words → a proposal (writes nothing) */
   askPropose(body: { request: string; dataset: unknown; model?: boolean; focus?: { analysisId: string } }) { return this.req<AskProposal & { model: { status: string; detail: string } }>("intelligent/propose", { method: "POST", body: JSON.stringify(body) }); }
   /** the chosen items, each validated again by the server; returns what was done and how to undo it */

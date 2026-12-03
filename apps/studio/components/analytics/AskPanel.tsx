@@ -5,6 +5,7 @@ import { VoiceButton } from "../intelligent/VoiceButton";
 import type { AskItem, AskOp, AskProposal, DatasetSpec, UndoRecord } from "@rescript/analytics";
 import { AxApi, type Row } from "./api";
 import { ReportBuilderDialog } from "./ReportBuilderDialog";
+import { InvestigateView } from "./InvestigateView";
 
 /**
  * ASK — Intelligent Mode for analytics.
@@ -119,6 +120,7 @@ export function AskPanel({ api, dataset, analyses, canEdit, onChanged, focus = n
         </div>
       )}
       {!canEdit && <div className="ax-warn" style={{ marginTop: 8 }}>You can read analyses here but not change them.</div>}
+      <InvestigateView api={api} dataset={dataset} question={request} canEdit={canEdit} onSaved={onChanged} />
       {error && <div className="ax-error" style={{ marginTop: 8 }} data-testid="ax-ask-error">{error}</div>}
 
       {proposal && <div style={{ marginTop: 14 }} data-testid="ax-ask-review">

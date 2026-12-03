@@ -1152,7 +1152,40 @@ Not done:
 - The edited-after-install notice and "Detach" were tested in unit tests and by hand-reading, not in the browser check. The browser checks cover: putting in, a refused property, replacing, saving and reloading a file, refused files (Studio); and all four starters plus a refused out-of-range write on a respondent's preview page (runtime). The saved-response row for a kit question on a launched test link was not checked end to end.
 - Answers collected before a kit's declared answer changed are not converted.
 
+### M6 — The analysis agent (3 December)
+
+The roadmap text for M6 is not in the repository, so this is my reading of "analysis agent". What existed: the planner turns one sentence into one analysis; the plan run computes what the plan lists; the synthesis screens every outcome against every demographic. None of them follows a result. The agent takes one question and follows it, each step chosen from what the step before found, and keeps the trail.
+
+What exists now:
+
+- `packages/analytics/src/analysisAgent.ts`, `investigate(dataset, { question | outcome }, options)`:
+  - **understand**: which variable the question is about (a variable name or question code in the sentence, else the labels sharing most words). When it is none or several, it asks back with candidates and does nothing else.
+  - **describe**: base, mean, spread, shape. Under 30 answers, or an outcome that does not vary, stops the investigation. An outcome bunched at the top of its scale or strongly skewed switches the later comparisons to rank tests, and the step says so.
+  - **screen**: the outcome across every single-choice cut with 2 to 12 groups, corrected together as one family (Holm by default). It reports what holds and what looked different alone and did not survive.
+  - **pairwise**: for each of the three strongest cuts with more than two groups, which pairs differ (corrected within the pairs).
+  - **adjust**: the strongest cuts two at a time: does each difference remain with the other held constant, and does the gap depend on the other (interaction).
+  - **drivers**: relative importance (Shapley shares of R²) and a linear model on up to 12 measured variables. A near-copy of the outcome (|r| ≥ .90) is set aside. Ranking and allocation columns and system columns are not candidates. Strong overlap and thin data per driver are cautions on the step.
+  - **account**: for the largest group gap, how much remains once the leading drivers are held constant, on the same respondents.
+  - Every step names the step that led to it, and carries an ordinary analysis definition. It stops when nothing leads further or at the step budget (12), and says which. `investigationText` gives the trail as text.
+  - Every number comes from this package's statistics on the dataset given. No model writes a number or a sentence. It says association, never cause, and flags that a model cannot tell a driver from a consequence (a recommendation score among the drivers is named).
+- `POST /api/surveys/<id>/analytics/investigate` (`analytics.read`): builds the dataset the way an analysis run does and returns the investigation. It writes nothing.
+- Studio: Ask → "Investigate this question". The answer first, each point linked to its steps; every step with why, what was done, the numbers, the conclusion; cautions; what was not examined; why it stopped. "Save the analyses behind this" saves them through the ordinary analyses route, marked as coming from the investigation.
+
+Not done:
+
+- It is rule-driven. There is no language model in it: it cannot take a free-form instruction ("ignore the under-25s", "use the March wave only"), cannot be redirected halfway, and the sentences are assembled from fixed wording. A model that proposes the next step, with the engine still computing every number, is not built.
+- One outcome per investigation, and a rating or a number is followed fully. A single-choice outcome gets the description and the screen (chi-square) and stops; a multiple-choice, open-text, ranking or task question is refused.
+- The tests are unweighted. On a weighted dataset the agent says so; its numbers can differ slightly from a weighted table of the same cut.
+- Filters and segments from the question are not read. The dataset choice (live, test, clean) is the only scoping.
+- Cuts are single-choice variables only. Multiple-choice answers, numeric bands (age groups) and plan segments that are not already variables are not used as cuts.
+- The adjust step compares means (two-way analysis of variance) even when the earlier steps used rank tests; the step says its p-values are approximate then. It takes cuts two at a time, never three together.
+- The driver step is a linear model. It does not test non-linear or threshold effects, does not use the survey's own analysis plan or hypotheses, and its "accounts for the gap" step is a regression adjustment, not a mediation test with a confidence interval for the indirect part.
+- No memory between investigations, and an investigation is not saved: the trail lives on the screen (it can be copied as text). Only the analyses are saved.
+- The route was type-checked and passes the auth audit. It was not called over HTTP against a database: the browser check answers the call with the same engine function over the fixture rows.
+- Not tried on a large dataset; the pairwise step on many groups and Shapley on 12 drivers are the slow parts and were not measured.
+
 Tests:
+- M6: analytics `analysisAgent.test.ts` (12: the planted effects are found and the unplanted one is not, the screen's p-values equal the package's own corrected as one family, every handed-over analysis runs and gives the same statistic, drivers and the re-read gap, the switch to rank tests, the two early stops, shuffled answers report nothing, a near-copy set aside, asking back, a single-choice outcome, the budget and determinism, the weighted caution); `scripts/analytics-ask-test.mjs` with `ASK_ONLY=agent` (4 checks).
 - Programming P6–P10, final run on 3 December: schema 20, engine 3,095, templates 205, import 208, analytics 531, Studio 1,391, runtime 183, all passing; auth audit 372 handlers 0 problems, tenancy 0 problems, 122 migrations in sequence (P6–P10 add none), public docs current; browser sections p6 4, p7 3, p8 4, p9 3, p9r 4, p10 4; `logic-scripts-sandbox-test.mjs` section A (9) still passes with `api.props` added to every component.
 - P9: engine `componentKit.test.ts` (12: the starters pass their check, a file read back, seven kinds of finding, properties read through an alias, property values, install, refusals and notes, the answer check, the write channel, dictionary and flatten agree, `api.props`, a hand-written component as a kit); analytics `kitRoles.test.ts` (1); `scripts/programming-phase3-browser.mjs` `PRG_ONLY=p9` (3 checks, Studio) and `PRG_ONLY=p9r` (4 checks, runtime preview on :3001).
 - P10: templates `debugRun.test.ts` (9: the walk matches the engine's own, shown/why/answer source, changes and watches, passed-over reasons for a block and both branch arms, a terminating skip, why-not-shown in four situations, three kinds of stop, a refused answer, determinism and compare after an edit); `scripts/programming-phase3-browser.mjs` `PRG_ONLY=p10` (4 checks). Templates: 205 pass.

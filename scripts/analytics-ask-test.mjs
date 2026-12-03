@@ -25,7 +25,7 @@
 import { chromium } from "./lib/playwright.mjs";
 import { navLabels } from "./lib/nav.mjs";
 import assert from "node:assert/strict";
-import { checkSnapshot, reportAnalysisIds, failedResult, adviseChart, buildDataset, runAnalysis, recommendCharts, DEFAULT_THEME, BUILT_IN_REPORT_TEMPLATES, BUILT_IN_DASHBOARD_TEMPLATES, applyTemplate, applyDashboardTemplate, dashboardAsTemplate, templateKind, reportPages, draftReport, regenerateScene, storyHtml, gateInterpretation, proposeFromText, parseAskOps, parseUndo, surveyKnownNames } from "../packages/analytics/dist/index.js";
+import { investigate, checkSnapshot, reportAnalysisIds, failedResult, adviseChart, buildDataset, runAnalysis, recommendCharts, DEFAULT_THEME, BUILT_IN_REPORT_TEMPLATES, BUILT_IN_DASHBOARD_TEMPLATES, applyTemplate, applyDashboardTemplate, dashboardAsTemplate, templateKind, reportPages, draftReport, regenerateScene, storyHtml, gateInterpretation, proposeFromText, parseAskOps, parseUndo, surveyKnownNames } from "../packages/analytics/dist/index.js";
 import { applyOps, undoRecords } from "../apps/studio/lib/analyticsAskApply.ts";
 import { memoryDb } from "./lib/memdb.mjs";
 import { buildPptx, buildXlsx, isEmbeddableImage } from "../packages/analytics/dist/export/index.js";
@@ -167,6 +167,8 @@ async function fakeApi(route) {
   }
   if (head === "variables") return json(route, { variables: variableMetadata(def).filter((v) => !v.hidden), counts: { LIVE: rows.length, TEST: 0 }, surveyVersion: "1.0", revision: 3 });
   if (head === "home") return json(route, { analyses: store.analyses.filter((a) => !a.deleted_at), charts: store.charts, reports: store.reports.filter((r) => !r.deleted_at), shares: store.shares.filter((s) => !s.revoked_at) });
+  /* M6: the analysis agent — the real engine over the fixture rows, as the route runs it */
+  if (head === "investigate" && m === "POST") { const ds = buildDataset(def, rows, { spec: body.dataset }); return json(route, { investigation: investigate(ds, body.outcome ? { outcome: body.outcome, question: body.question } : { question: body.question }, { dataset: body.dataset }) }); }
   if (head === "run") { try { if (store.failRunNames?.has(body.definition?.name)) throw new Error("boom"); return json(route, { result: compute(body.definition) }); } catch (e) { return json(route, { error: "The analysis could not be computed. Check that its variables exist in this survey and have answers, then try again. (ref abc123)" }, 500); } }
   if (head === "export") {
     store.exports++;
@@ -328,6 +330,48 @@ const exportNow = async () => { await page.click('[data-testid="ax-report-export
 const sat = mkAnalysis("Overall satisfaction", { variables: ["SAT"] });
 const consider = mkAnalysis("Brands considered", { variables: ["CONSIDER"] });
 const region = mkAnalysis("Region", { variables: ["REGION"] });
+
+/* ------------------------------------------------------------------ M6: the analysis agent (Level 5 Phase 3) */
+async function agentChecks() {
+  console.log("\nM6 — the analysis agent");
+  const before = store.analyses.filter((a) => !a.deleted_at).length;
+  await openAsk();
+  await page.fill('[data-testid="ax-ask-input"]', "why is the sky blue");
+  await page.click('[data-testid="ax-investigate-go"]');
+  await page.waitForSelector('[data-testid="ax-investigate-refusal"]');
+  assert.match(await text('[data-testid="ax-investigate-refusal"]'), /does not name anything measured/);
+  await page.click('[data-testid="ax-investigate-candidate"][data-name="SAT"]');
+  await page.waitForSelector('[data-testid="ax-investigation"][data-outcome="SAT"]');
+  ok("a question that names nothing measured is not guessed at: the agent asks which variable, and picking one starts the investigation");
+
+  await page.fill('[data-testid="ax-ask-input"]', "what is behind overall satisfaction?");
+  await page.click('[data-testid="ax-investigate-go"]');
+  await page.waitForFunction(() => /Gender/.test(document.querySelector('[data-testid="ax-investigation-headline"]')?.textContent ?? ""));
+  assert.match(await text('[data-testid="ax-investigation-headline"]'), /differs most by Gender \(Female 3\.\d\d vs Male 3\.\d\d\) and moves most with/);
+  const actions = await page.$$eval('[data-testid="ax-investigation-step"]', (es) => es.map((e) => e.getAttribute("data-action")));
+  assert.deepEqual(actions, ["understand", "describe", "screen", "pairwise", "adjust", "drivers", "account"]);
+  assert.match(await text('[data-testid="ax-investigation-stopped"]'), /7 of 12 steps on 400 responses\. Stopped because nothing found leads further/);
+  assert.match(await text('[data-testid="ax-investigation-cautions"]'), /associations in survey answers, not causes/);
+  assert.equal(store.analyses.filter((a) => !a.deleted_at).length, before, "an investigation saves nothing");
+  ok("“what is behind overall satisfaction?” runs seven steps, names the planted gender gap and the drivers, says why it stopped and that these are not causes; nothing is saved");
+
+  /* a point's citation opens the step it rests on, with its numbers */
+  await page.click('[data-testid="ax-investigation-point"]:has-text("differs by Country") [data-testid="ax-investigation-cite"] >> nth=-1');
+  const openStep = page.locator('[data-testid="ax-investigation-step"][open]');
+  assert.equal(await openStep.getAttribute("data-action"), "pairwise");
+  assert.match(await openStep.textContent(), /Why:.*8 groups.*Did:.*Every pair of Country groups.*France vs UK.*holds/s);
+  ok("a point's step link opens the step behind it: why it was taken, what was done, and the pair that holds after correction");
+
+  await page.click('[data-testid="ax-investigation-save-all"]');
+  await page.waitForSelector('[data-testid="ax-investigation-saved"]');
+  const n = store.analyses.filter((a) => !a.deleted_at).length - before;
+  assert.ok(n >= 5, `saved ${n}`);
+  assert.match(await text('[data-testid="ax-investigation-saved"]'), new RegExp(`${n} of ${n} saved`));
+  const savedDefs = store.analyses.slice(-n).map((a) => a.definition);
+  assert.ok(savedDefs.every((d) => d.options?.agent === true && /From the investigation/.test(d.notes ?? "")));
+  for (const d of savedDefs) { const r = compute(d); assert.equal(r.error, undefined, `${d.name}: ${r.error?.message}`); }
+  ok(`“Save the analyses behind this” saves ${n} ordinary analyses, each marked as coming from the investigation, and each computes`);
+}
 const R = mkReport("Quarterly report", { title: "Quarterly report", mode: "live", blocks: [
   { id: "b-brands", type: "chart", title: "Brands considered", analysisId: consider.id, chart: { type: "pie", options: {} } },
   { id: "b-sat", type: "chart", title: "Overall satisfaction", analysisId: sat.id, chart: { type: "bar_vertical", options: {} } },
@@ -335,6 +379,7 @@ const R = mkReport("Quarterly report", { title: "Quarterly report", mode: "live"
 const openAsk = async () => { await page.goto(`${STUDIO}/analytics`, { waitUntil: "networkidle" }); await page.waitForSelector('[data-testid="ax-workspace"]'); await axTab(page, "ask"); await page.waitForSelector('[data-testid="ax-ask"]'); };
 const ask = async (t) => { await page.fill('[data-testid="ax-ask-input"]', t); await page.click('[data-testid="ax-ask-propose"]'); await page.waitForSelector('[data-testid="ax-ask-review"]'); await page.waitForFunction((x) => !document.querySelector('[data-testid="ax-ask-propose"]').textContent.includes("Reading"), null); };
 const items = () => page.$$eval('[data-testid="ax-ask-item"]', (es) => es.map((e) => ({ text: e.textContent.replace(/\s+/g, " ").trim(), status: e.getAttribute("data-status"), op: e.getAttribute("data-op") })));
+if (process.env.ASK_ONLY === "agent") { await agentChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 const live = () => store.analyses.filter((a) => !a.deleted_at);
 
 /* ------------------------------------------------------------------ 1 */
@@ -526,6 +571,8 @@ assert.match(await off.textContent(), /AI is off for this project.*Internal mode
 assert.ok(await page.locator('[data-testid="ax-ask-review"]').isVisible(), "the proposal from the engine's rules is still there");
 store.aiOff = false;
 ok("a project with AI switched off says so on the Ask tab, and the engine's proposal still stands");
+
+await agentChecks();
 
 console.log(`\n${passed} checks passed`);
 await browser.close();

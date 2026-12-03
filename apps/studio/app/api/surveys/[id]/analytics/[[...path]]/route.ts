@@ -1,4 +1,4 @@
-import { infographicDashboard, isReportFormat, checkViewerRules, mergeReport, type ReportLike, type ViewerRule } from "@rescript/analytics";
+import { investigate, infographicDashboard, isReportFormat, checkViewerRules, mergeReport, type ReportLike, type ViewerRule } from "@rescript/analytics";
 import { recordSave, revisionAt } from "@/lib/reportRevisions";
 import { shareView } from "@/lib/shareView";
 import { computeReport } from "@/lib/reportCompute";
@@ -17,7 +17,7 @@ import type { SurveyDefinition } from "@rescript/schema";
 import { audit, isFailure, requireEditRight, requireProject, type ProjectContext } from "@/lib/guard";
 import { builderItems, modelInterpretation, narrateStory, parseBrief } from "@/lib/analyticsBuilder";
 import { applyOps, askContext, datasetFrom, propose as proposeAsk, undoRecords } from "@/lib/analyticsAsk";
-import { compute, hashPassword, loadDefinition, loadTheme, newToken, variablesPayload, runPlanFor, latestRun, listRuns, runById, dueMilestone, ensurePlannedAnalyses, draftFindingsReport } from "@/lib/analytics";
+import { buildFor, compute, hashPassword, loadDefinition, loadTheme, newToken, variablesPayload, runPlanFor, latestRun, listRuns, runById, dueMilestone, ensurePlannedAnalyses, draftFindingsReport } from "@/lib/analytics";
 import { applyPlan, editPlan, planPayload } from "@/lib/analysisPlanService";
 import { cataloguePayload } from "@/lib/analyticsCatalogue";
 import { overviewPayload } from "@/lib/analyticsOverview";
@@ -50,6 +50,7 @@ export const maxDuration = 300; // 2026-11-07: 5× the old limit — no AI reque
  *   POST plan/apply                   APPLY the plan: saved analyses, run, charts, dashboard, findings report — idempotent
  *   GET  plan/latest · plan/runs      the analysis runs; POST plan/run · plan/report
  *   POST run                          compute an AnalysisDefinition server-side → AnalysisResult
+ *   POST investigate                  the analysis agent: { question | outcome, dataset } → the steps taken, what each found, the answer; nothing is written
  *   GET  home                         recent analyses / reports / shares for the landing page
  *   GET|POST  analyses|charts|segments|themes|reports|shares
  *   GET|PUT|DELETE  <collection>/<id>
@@ -469,6 +470,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
     const out = await interpretPayload(db, surveyId, loaded, ctx.user, { analysisId: typeof body.analysisId === "string" ? body.analysisId : undefined, definition: body.definition as AnalysisDefinition | undefined, model: body.model === true, fake: body.fake });
     if ("error" in out) return bad(out.error, out.status);
     return json(out);
+  }
+  /* THE ANALYSIS AGENT (M6): one question followed step by step on the dataset; computes, writes nothing. The analyses it names are saved through the ordinary analyses route */
+  if (head === "investigate") {
+    const ctx = await gate(req, surveyId, "analytics.read"); if (isFailure(ctx)) return ctx.response;
+    const spec = body.dataset as DatasetSpec | undefined;
+    if (!spec || !["TEST", "LIVE", "ALL"].includes(spec.environment)) return bad("dataset.environment must be TEST, LIVE or ALL.");
+    const question = typeof body.question === "string" ? body.question.slice(0, 400) : "", outcome = typeof body.outcome === "string" ? body.outcome.slice(0, 80) : "";
+    if (!question.trim() && !outcome) return bad("Ask a question, or name the variable to investigate.");
+    const loaded = await loadDefinition(db, surveyId); if ("error" in loaded) return bad(loaded.error, loaded.status);
+    try {
+      const ds = await buildFor(db, surveyId, loaded, { name: "investigation", kind: "descriptive", dataset: spec, variables: [] });
+      const maxSteps = Math.max(2, Math.min(20, Number(body.maxSteps) || 12));
+      return json({ investigation: investigate(ds, outcome ? { outcome, question } : { question }, { dataset: spec, maxSteps }) });
+    } catch (e) { const ref = Math.random().toString(36).slice(2, 8); console.error(`[analytics] investigate failed (${ref}):`, e); return bad(`The investigation could not be run (ref ${ref}).`, 500); }
   }
   if (head === "run") {
     const ctx = await gate(req, surveyId, "analytics.read"); if (isFailure(ctx)) return ctx.response;

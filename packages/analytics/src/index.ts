@@ -80,3 +80,4 @@ export { npsByGroups, npsForCases, type NpsGroupRow } from "./analyses/npsCompar
 export * from "./lineage.js";
 export * from "./fieldworkAgent.js";
 export * from "./syntheticValidation.js";
+export * from "./analysisAgent.js";
