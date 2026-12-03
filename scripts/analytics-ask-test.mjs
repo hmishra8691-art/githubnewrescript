@@ -552,6 +552,7 @@ async function textChecks() {
 }
 if (process.env.ASK_ONLY === "text") { await warm(); await textChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
 if (process.env.ASK_ONLY === "agent") { await warm(); await agentChecks(); console.log(`\n${passed} checks passed`); await browser.close(); process.exit(0); }
+await warm();
 const live = () => store.analyses.filter((a) => !a.deleted_at);
 
 /* ------------------------------------------------------------------ 1 */
