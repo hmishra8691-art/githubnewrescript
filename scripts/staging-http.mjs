@@ -8,8 +8,13 @@
  * guard, the SQL functions, row level security and the audit trail are the real ones.
  *
  * It seeds what it needs through the product's own routes and nothing else:
- *   - six accounts by POST /api/auth/signup (each gets its own workspace, as any signup does):
- *       owner · editor · reviewer · viewer · tester · outsider
+ *   - seven accounts by POST /api/auth/signup (each gets its own workspace, as any signup does):
+ *       admin · owner · editor · reviewer · viewer · tester · outsider
+ *     The first account ever made on a database becomes its platform administrator (migration
+ *     0008), and an administrator is let into every project. So `admin` is signed up first and
+ *     takes no part in the checks; the six that do are ordinary accounts.
+ *   - credits for the two surveys, by the administrator (POST /api/admin/billing/credit). A new
+ *     wallet is empty, and an empty wallet runs nothing billable, a free TEST migration included.
  *   - a survey in the owner's workspace (POST /api/surveys, strict), shared with the middle four
  *     in the role of the same name (POST …/share); the outsider gets nothing and has a survey of
  *     their own
@@ -51,7 +56,9 @@ const TEST = { environment: "TEST", dataset: "all" };
 
 /* ------------------------------------------------------------------ what is seeded */
 
-export const ROLES = ["owner", "editor", "reviewer", "viewer", "tester", "outsider"];
+export const ROLES = ["admin", "owner", "editor", "reviewer", "viewer", "tester", "outsider"];
+/** the accounts the checks are about; none of them may be a platform administrator */
+export const ORDINARY = ROLES.filter((r) => r !== "admin");
 /** the project role each seeded account is given on the owner's survey */
 export const SHARED_AS = { editor: "editor", reviewer: "reviewer", viewer: "viewer", tester: "test_user" };
 
@@ -138,6 +145,8 @@ class Session {
     let data = null; try { data = JSON.parse(text); } catch { /* not json */ }
     return { status: res.status, data, text: data ? "" : text.slice(0, 200), headers: res.headers };
   }
+  /** what the browser does every minute: without it a session is stale after its idle limit, however busy it is */
+  async beat() { if (this.cookie) await this.call("POST", "/api/auth/heartbeat", { json: {} }).catch(() => {}); }
   get(p) { return this.call("GET", p); }
   post(p, json) { return this.call("POST", p, { json }); }
   put(p, json) { return this.call("PUT", p, { json }); }
@@ -176,12 +185,14 @@ function assertStaging() {
 function loadState() { try { return JSON.parse(readFileSync(STATE, "utf8")); } catch { return { accounts: {} }; } }
 function saveState(s) { writeFileSync(STATE, JSON.stringify(s, null, 2), { mode: 0o600 }); }
 
+async function isAdmin(s) { const me = await s.get("/api/auth/me"); return me.data?.isPlatformAdmin === true; }
+
 async function account(state, role) {
   const s = new Session(role);
   let acc = state.accounts[role];
   if (acc) {
     const r = await s.post("/api/auth/login", { identifier: acc.email, password: acc.password, force: true });
-    if (r.status === 200 && s.cookie) return { s, acc, created: false };
+    if (r.status === 200 && s.cookie) return { s, acc, created: false, isAdmin: await isAdmin(s) };
     if (r.status !== 401) throw new Error(`${role}: sign-in answered ${say(r)}`);
     /* 401: the account in the state file is not in this database (a fresh staging project) — make it again */
     acc = null;
@@ -196,7 +207,7 @@ async function account(state, role) {
   }
   acc.userCode = r.data.user?.userCode ?? r.data.user?.user_code ?? null;
   state.accounts[role] = acc; saveState(state);
-  return { s, acc, created: true };
+  return { s, acc, created: true, isAdmin: await isAdmin(s) };
 }
 
 async function createSurvey(s, label) {
@@ -224,11 +235,25 @@ async function main() {
   const S = {}, A = {};
 
   section("seed", "Seed: accounts");
-  for (const role of ROLES) {
-    try { const a = await account(state, role); S[role] = a.s; A[role] = a.acc; check(`${role}: ${a.created ? "signed up" : "signed in"}`, true); }
-    catch (e) { check(`${role}: account`, false, e.message); }
+  /* a state file from before `admin` existed: whichever stored account turns out to be the administrator becomes `admin`, and its role is signed up afresh */
+  const order = !state.accounts.admin && Object.keys(state.accounts).length ? [...ORDINARY, "admin"] : ROLES;
+  for (const role of order) {
+    try {
+      let a = await account(state, role);
+      if (role !== "admin" && a.isAdmin && !state.accounts.admin) {
+        state.accounts.admin = a.acc; delete state.accounts[role]; saveState(state);
+        S.admin = a.s; A.admin = a.acc;
+        check(`the stored ${role} account is this database's platform administrator; kept as admin`, true);
+        a = await account(state, role);
+      }
+      if (role === "admin" && S.admin) continue;
+      S[role] = a.s; A[role] = a.acc;
+      if (role === "admin") check("admin: is the platform administrator", a.isAdmin, "the admin account is not a platform administrator. Only the first account ever created on a database is one, and this database already had accounts before the suite's. Reset staging, or delete scripts/.staging-http.state.json only if the database was reset.");
+      else check(`${role}: ${a.created ? "signed up" : "signed in"}, an ordinary account`, !a.isAdmin, "this account is a platform administrator, which is let into every project; the checks would mean nothing");
+    } catch (e) { check(`${role}: account`, false, e.message); }
   }
-  if (ROLES.some((r) => !S[r])) return finish("Accounts could not all be prepared; the rest needs every one of them.");
+  if (ROLES.some((r) => !S[r]) || results.some((r) => !r.ok)) return finish("Accounts could not all be prepared; the rest needs every one of them.");
+  const keep = setInterval(() => { for (const r of ROLES) void S[r].beat(); }, 45_000); keep.unref?.();
 
   section("seed", "Seed: surveys, sharing, responses");
   let mine, theirs;
@@ -248,8 +273,15 @@ async function main() {
     const okPre = check("migration preview maps the file (60 rows, writes nothing)", pre.status === 200 && pre.data?.rows === 60 && (pre.data?.plan?.columns?.length ?? 0) >= 6, say(pre));
     if (okPre) {
       batch = pre.data.batch;
-      const c = await S.owner.call("POST", `${P}/import-data`, { form: csvForm({ commit: "1", batch, expectedRows: 60 }) });
-      if (check("60 TEST responses stored", c.status === 200 && c.data?.ok && Number(c.data.stored) === 60, say(c))) stored = 60;
+      const empty = await S.owner.call("POST", `${P}/import-data`, { form: csvForm({ commit: "1", batch, expectedRows: 60 }) });
+      check("with an empty wallet nothing is stored (402)", empty.status === 402, say(empty));
+      const notAdmin = await S.owner.post("/api/admin/billing/credit", { surveyId: mine.id, amount: 25, reason: "staging suite" });
+      check("the owner cannot give their own project credits (403)", notAdmin.status === 403, say(notAdmin));
+      const credit = await S.admin.post("/api/admin/billing/credit", { surveyId: mine.id, amount: 25, reason: "staging suite", note: "test credits for scripts/staging-http.mjs" });
+      if (check("the administrator gives the owner's project 25 test credits", credit.status === 200 && credit.data?.ok === true, say(credit))) {
+        const c = await S.owner.call("POST", `${P}/import-data`, { form: csvForm({ commit: "1", batch, expectedRows: 60 }) });
+        if (check("60 TEST responses stored", c.status === 200 && c.data?.ok && Number(c.data.stored) === 60, say(c))) stored = 60;
+      }
     }
   }
   state.last = { at: new Date().toISOString(), surveyId: mine.id, surveyCode: mine.code, outsiderSurveyId: theirs.id, batch }; saveState(state);

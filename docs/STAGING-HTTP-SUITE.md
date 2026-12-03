@@ -4,10 +4,9 @@
 staging database. It is the test of the things a memory database and a faked backend cannot show:
 the guard as deployed, the SQL functions, row level security, and the audit trail.
 
-Status on 2026-12-03: written, and its fixtures checked against the packages (below). **It has not
-been run against staging yet.** The first run is the test of the suite as much as of the product;
-expect some checks to fail because the suite assumed a response shape wrongly, and read each
-failure before believing it.
+Status on 2026-12-03: first run against staging, 88 of 98 checks passed. None of the ten failures
+was a defect in the product; all three causes were the suite's (see "The first run"). The suite was
+changed for each and **has not been run again yet**.
 
 ## What it needs
 
@@ -49,8 +48,11 @@ node scripts/staging-http.mjs                   # another
 
 Only through the product's own routes:
 
-- six accounts by `POST /api/auth/signup`: owner, editor, reviewer, viewer, tester, outsider. Each
-  gets its own workspace, as any signup does. Passwords are generated on the first run and kept in
+- seven accounts by `POST /api/auth/signup`: admin, owner, editor, reviewer, viewer, tester,
+  outsider. Each gets its own workspace, as any signup does. `admin` is signed up first, so that it
+  is the database's platform administrator and the other six are ordinary accounts.
+- 25 test credits on the owner's survey, given by the administrator through
+  `POST /api/admin/billing/credit`. Passwords are generated on the first run and kept in
   `scripts/.staging-http.state.json` (git-ignored, mode 600); later runs sign in with them.
 - one survey per run in the owner's workspace (six questions), shared with the editor, reviewer,
   viewer and tester (as `test_user`); and one survey in the outsider's workspace.
@@ -78,6 +80,26 @@ dropping and re-pushing the project.
 7. **Idempotence** — the same migration batch is refused a second time; still 60 responses.
 8. **The audit trail** — the project's activity has `project.created`, `project.shared`,
    `responses.imported`, `survey.modified`, `responses.exported`, and nothing of the outsider's.
+
+## The first run (2026-12-03)
+
+88 of 98. The ten failures had three causes, each a fact about the product the suite had not
+allowed for:
+
+1. **The first account on a database is its platform administrator** (migration 0008), and an
+   administrator is let into every project. The suite's owner was that account, so "the owner
+   cannot read the outsider's survey" answered 200. The twelve checks in the other direction, by an
+   ordinary account, all passed. The suite now signs up a separate `admin` first.
+2. **An empty wallet runs nothing billable, a free TEST operation included** (`Meter.reserve`). A
+   new workspace's wallet is empty, so the migration commit was refused with 402. The suite now
+   checks that refusal, checks the owner cannot credit their own project, and has the administrator
+   give credits before storing.
+3. **A session is stale without its heartbeat.** The browser posts `/api/auth/heartbeat` every
+   minute; the suite did not, the run took about fifteen minutes on a cold dev server, and the
+   owner's session ended part-way (401 from then on). The suite now heartbeats every 45 seconds.
+
+Because of 2 and 3, sections 5 to 8 (revision conflicts, the data routes, idempotence, the audit
+trail) did not really run. They are untested until the next run.
 
 ## Checked without a database
 

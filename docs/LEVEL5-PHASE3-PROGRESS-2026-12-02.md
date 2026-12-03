@@ -1283,7 +1283,22 @@ Not done:
 - P7 co-editing, portal, report collaboration, P5, custom and expiring roles, locked projects,
   throttling: not in the suite.
 
+### Staging: the HTTP suite, first run (2026-12-03)
+
+Run against staging by the user: 88 of 98 checks passed. Passed: no session (4), tenant isolation
+by an ordinary account (15 of 16), the role table (53), no escalation (3 of 4). The ten failures
+were the suite's, from three facts it had not allowed for: the first account on a database is a
+platform administrator; an empty wallet refuses even a free TEST migration; a session without a
+heartbeat goes stale. The suite now has a separate admin, credits the survey through the admin
+route, and heartbeats.
+
+Not done:
+- The changed suite has not been run. Revision conflicts, the data routes, batch idempotence and
+  the audit trail have therefore still not been exercised against a real database.
+- Staging holds 0 responses.
+
 Tests:
+- Staging HTTP suite, first run on staging: 88 of 98 (the 10 failures were suite assumptions, corrected, not re-run).
 - Staging HTTP suite: fixtures checked against the built packages (definition parses; CSV 6/6 columns, 60 rows; frame codes 60/60; agent 3 steps; reproducible export 60 rows). The suite itself has not been run against staging.
 - Analytics M6–M9, final run on 3 December: schema 20, engine 3,097, templates 205, import 208, analytics 1,088 (all folders), Studio 1,393, runtime 183, all passing; auth audit 372 handlers 0 problems, tenancy 0 problems, 122 migrations in sequence (M6–M9 add none), public docs current; `scripts/analytics-ask-test.mjs` in full: 32 checks (the 18 it had, and 14 for M6–M9).
 - M9: analytics `textToNumbers.test.ts` (13: words, whole-word / prefix / phrase matching, negation and blocking, edit distance, the list with misspellings, numbers and ranges, frames as dataset variables with their bases, the reports, the variables in ordinary analyses, frames that cannot be computed, the plan and the picker's metadata, `checkFrame`); engine `textFrameActions.test.ts` (2); Studio `textFrames.test.ts` (2); `scripts/analytics-ask-test.mjs` with `ASK_ONLY=text` (4 checks).
