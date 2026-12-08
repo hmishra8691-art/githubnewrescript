@@ -1,11 +1,12 @@
 import { SurveyDefinition, PanelConfig, Localization, LanguageConfig, resolveVariant, type Condition, type FlowNode, type Question, type ImportMapEntry, type Quota } from "@rescript/schema";
 import { reconstruct, type Reconstruction } from "./reconstruct.js";
-import { rowColumn, runQualityCheck, listBlocks, constantCondition, recordTranslation, codeGate, gateReason, ensureBranchNames, reviewSurvey } from "@rescript/engine";
+import { rowColumn, runQualityCheck, listBlocks, constantCondition, recordTranslation, codeGate, gateReason, ensureBranchNames, reviewSurvey, validateUxScript } from "@rescript/engine";
 import type {
   CanonicalSurvey, CanonicalQuestion, CanonicalQuota, CanonicalOption, CExpr, CFlow, CSkipTarget, Issue, CanonicalKind, CanonicalEmbeddedField, InventoryItem,
 } from "./canonical.js";
 import { plainText, canonicalStats, exprHasRaw, type CanonicalStats } from "./canonical.js";
 import { analyzeQualtricsJs, type JsMigration } from "./jsMigrate.js";
+import { wrapQualtricsScript } from "./qualtricsRuntime.js";
 
 /**
  * THE RESCRIPT MAPPING ENGINE (§5–§9, §15, §24–§25, §27, §31).
@@ -187,6 +188,12 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
   const migratedScripts: Record<string, unknown>[] = [];
   const nativeTimers: { questionId: string; minSeconds: number; location: string }[] = [];
   const jsStatus = new Map<string, { status: InventoryItem["status"]; note: string }>();
+  /*
+   * 2026-12-08: a question's Qualtrics JavaScript that uses only what the script layer provides RUNS — as a UX
+   * behaviour on its question, switched on (qualtricsRuntime.ts). It is checked against the finished survey below
+   * and switched off again, with the reason, if the survey-script check refuses it.
+   */
+  const runtimeScripts: { behaviorId: string; questionId: string; location: string; variable: string; script: string; fields: string[]; uses: string[]; computed: boolean }[] = [];
   const scriptFor = (cu: CanonicalSurvey["custom"][number], questionId: string | null) => {
     /* S0b D3: the code gate's verdict travels with it, so whoever reviews it sees it before switching it on (it cannot be switched on while it fails) */
     const gate = codeGate(cu.code, "logic");
@@ -200,7 +207,14 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     if (cu.language === "javascript" && c.source.platform === "qualtrics") {
       const read = analyzeQualtricsJs(cu.code, cu.location, (qid) => qBySource.get(qid)?.variable);
       /* the adapter already rebuilt this script's behaviour with native features (qsf.ts convertKnownJs): that is the verdict */
-      const a: typeof read = cu.converted ? { ...read, verdict: "native", translated: undefined, native: { kind: "rules", detail: cu.converted }, summary: `Native: ${cu.converted}` } : read;
+      /* a script a native setting already reproduces WHOLE (a minimum time on the page, and nothing else) stays that setting; one that also writes fields runs as written, so the writes happen too */
+      const wholeNative = read.verdict === "native" && !read.writes.embedded.length;
+      const wrapped = !cu.converted && !wholeNative && questionId && cu.role !== "header" ? wrapQualtricsScript(cu.code, cu.location.split(/\s|·/)[0]) : null;
+      const runs = wrapped?.ok ? `it runs as a survey script on its question, through the Qualtrics script layer (${wrapped.uses!.join(", ")})` : "";
+      if (wrapped?.ok && questionId) runtimeScripts.push({ behaviorId: uid("ux_qjs"), questionId, location: cu.location, variable: qBySource.get(cu.location.split(/\s|·/)[0])?.variable ?? cu.location, script: wrapped.script!, fields: wrapped.fields!, uses: wrapped.uses!, computed: !!wrapped.computedFields });
+      const a: typeof read = cu.converted ? { ...read, verdict: "native", translated: undefined, native: { kind: "rules", detail: cu.converted }, summary: `Native: ${cu.converted}` }
+        : wrapped?.ok ? { ...read, verdict: "native", translated: undefined, native: { kind: "rules", detail: runs }, summary: `Runs: ${runs}.` }
+        : wrapped && read.verdict !== "native" ? { ...read, summary: `${read.summary} Not run as it is, because it ${wrapped.reasons!.join("; and it ")}.` } : read;
       jsMigrations.push({ ...a, questionId, scriptName: name });
       migration = `Migration: ${a.summary} `;
       if (a.translated?.gate.ok) migratedScripts.push({
@@ -917,6 +931,20 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     }
     if (added.length) issues.push({ location: "Vendors", type: "converted", severity: "info", message: `${added.length} sample supplier${added.length === 1 ? "" : "s"} set up with return links: ${added.join("; ")}. Survey ends without their own redirect return each respondent to their supplier.${added.length > 1 ? " With more than one supplier, each entry link carries the supplier's code (see Vendors)." : ""}`, autoAttempted: true });
   }
+  /* the scripts that run: one UX behaviour each, on its question; and the embedded fields they write that the flow does not declare */
+  if (runtimeScripts.length) {
+    const r = raw as { ux?: { styles?: unknown[]; animations?: unknown[]; behaviors?: unknown[] }; embeddedData?: { name: string; label?: string }[]; flow?: unknown[] };
+    r.ux = { styles: r.ux?.styles ?? [], animations: r.ux?.animations ?? [], behaviors: [...(r.ux?.behaviors ?? []), ...runtimeScripts.map((x) => ({
+      id: x.behaviorId, label: `Qualtrics script · ${x.variable}`.slice(0, 160), target: { kind: "question", questionId: x.questionId }, effects: [], script: x.script, enabled: true,
+      notes: `Imported from Qualtrics (${x.location}) and run as written, through the Qualtrics script layer: ${x.uses.join(", ")}.`.slice(0, 600), createdAt: now,
+    }))] };
+    const declared = new Set<string>((r.embeddedData ?? []).map((e) => e.name));
+    const walk = (nodes: unknown[]) => { for (const n of nodes as { type?: string; fields?: { name?: string }[]; children?: unknown[]; branches?: { children: unknown[] }[]; otherwise?: unknown[] }[]) { if (n?.type === "embedded_data") for (const f of n.fields ?? []) if (f?.name) declared.add(f.name); if (n?.children) walk(n.children); for (const b of n?.branches ?? []) walk(b.children); if (n?.otherwise) walk(n.otherwise); } };
+    walk(r.flow ?? []);
+    const added: string[] = [];
+    for (const x of runtimeScripts) for (const f of x.fields) if (!declared.has(f)) { declared.add(f); (r.embeddedData ??= []).push({ name: f, label: `Written by the script on ${x.variable}` }); added.push(f); }
+    if (added.length) issues.push({ location: "Embedded data", type: "inferred", severity: "info", message: `${added.length} embedded field${added.length === 1 ? "" : "s"} that question scripts write ${added.length === 1 ? "was" : "were"} not declared in the source's flow and ${added.length === 1 ? "is" : "are"} declared here so the value is stored: ${added.slice(0, 12).join(", ")}${added.length > 12 ? "…" : ""}.`, autoAttempted: true });
+  }
   const parsed = SurveyDefinition.safeParse(raw);
   const all = [...c.issues, ...issues];
   if (!parsed.success) {
@@ -924,6 +952,27 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     return { def: null, mapping, issues: sortIssues(all), created: canonicalStats(c), confidence, merge, quality: null, inventory: [...(c.inventory ?? []).map(adjustJs), ...inventory], unresolved, jsMigrations };
   }
   const def = parsed.data;
+  /*
+   * Each wrapped script against the finished survey. One the survey-script check refuses is switched off and says
+   * why; one that passes takes the place of "kept, disabled" in the report.
+   */
+  for (const x of runtimeScripts) {
+    const b = def.ux?.behaviors.find((y) => y.id === x.behaviorId);
+    if (!b) continue;
+    const check = validateUxScript(b.script ?? "", def);
+    const at = all.findIndex((i) => i.location === `${x.location} · JavaScript` && /runs custom JavaScript/.test(i.message));
+    if (check.errors.length) {
+      b.enabled = false;
+      b.notes = `Switched off: the survey-script check refuses it — ${check.errors.slice(0, 3).join("; ")}.`.slice(0, 600);
+      jsStatus.set(x.location, { status: "partial", note: `wrapped for the script layer, but the survey-script check refuses it (${check.errors[0]}); kept switched off` });
+      const m = jsMigrations.find((j) => j.location === x.location);
+      if (m) { m.verdict = "partial"; m.native = undefined; m.summary = `Partial: it uses only what the script layer provides, but the survey-script check refuses it — ${check.errors.slice(0, 2).join("; ")}.`; }
+      if (at >= 0) all[at] = { ...all[at], message: `${x.variable} runs custom JavaScript that could run here as written, but the survey-script check refuses it (${check.errors[0]}). It is kept, switched off.` };
+      continue;
+    }
+    if (at >= 0) all[at] = { ...all[at], type: "converted", severity: "low", message: `${x.variable}: its JavaScript runs here as written, as a script on the question (${x.uses.join(", ")}).`, suggestion: "Test the question in preview; the script is under Styles and behaviours.", autoAttempted: true };
+    if (x.computed) all.push({ location: `${x.location} · JavaScript`, type: "converted", severity: "medium", message: `${x.variable}: its script writes embedded fields whose names it works out as it runs. Each is stored only if the survey declares a field of that name; one it does not declare is skipped and noted in the script log.`, suggestion: "Run the question in preview and check the script log for “was not stored”; declare any field it names in the flow's Embedded Data.", autoAttempted: true, refs: [x.questionId] });
+  }
   /* 2026-11-07: every imported branch (a source's branch / splitter) gets a name and every path a label from its condition, unique in the survey — renameable afterwards like any other */
   ensureBranchNames(def);
   /* 2026-11-02: every dynamic relationship checked against the runtime, corrected with native features where the first mapping cannot behave as the source intended, re-checked, explained (reconstruct.ts) */

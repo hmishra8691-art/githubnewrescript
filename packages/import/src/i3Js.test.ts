@@ -55,22 +55,34 @@ test("the importer: the fixture's conditional hideNextButton needs a person; the
   assert.match(orig.notes ?? "", /Migration: Needs a person/);
   assert.ok(a.report!.scripts.length >= 1);
   assert.ok(a.report!.summary.some((s) => /custom script.* read, none run/.test(s)));
-  assert.ok(!scripts.some((s) => s.enabled), "the importer never switches a script on");
+  assert.ok(!scripts.some((s) => s.enabled), "no imported logic script is switched on");
+  /* it hides Next for some respondents and never shows it again: that is not run unread (qualtricsRuntime.ts) */
+  assert.match(m.summary, /Not run as it is, because it hides Next and nothing in it brings Next back/);
+  assert.equal((a.result!.def!.ux?.behaviors ?? []).filter((b) => b.script).length, 0);
 });
 
-test("corpus 04: the 'hide Next for 3 s' script becomes the page's native minimum time, its embedded write a migrated script (off)", async () => {
+test("corpus 04: the 'hide Next for 3 s, and note that it was seen' script runs as written — the hold on Next and the embedded write both happen", async () => {
+  /*
+   * 2026-12-08: this script used to become a native minimum time, with its embedded write left in a translated
+   * script that was switched off — so the hold was kept and the write was lost. It uses only what the Qualtrics
+   * script layer provides (qualtricsRuntime.ts), so it now runs whole, as a behaviour on its question. A script
+   * that ONLY holds Next for a fixed time is still the native timer (analyzeQualtricsJs's own tests above).
+   */
   const f = "04-large-121-questions.qsf";
   const DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "corpus", "qsf");
   let n = 0;
   const a = await analyzeImport(new Uint8Array(readFileSync(join(DIR, f))), f, { surveyId: "s1", uid: (p) => `${p}_${++n}` });
   const mig = a.result!.jsMigrations;
   assert.equal(mig.length, 1); assert.equal(mig[0].verdict, "native");
+  assert.match(mig[0].summary, /^Runs: /);
   const def = a.result!.def!;
   const q = def.questions.find((x) => x.variableName === "B7_2")!;
   const page = JSON.parse(JSON.stringify(def.flow)).flatMap(function all(nd: { children?: unknown[]; questionIds?: string[] }): unknown[] { return [nd, ...((nd.children ?? []) as never[]).flatMap(all)]; }).find((nd: { type: string; questionIds?: string[] }) => nd.type === "page" && nd.questionIds?.includes(q.id)) as { timer?: { minSeconds?: number } };
-  assert.equal(page.timer?.minSeconds, 3);
-  const scripts = def.scripts as { name: string; enabled: boolean; code: string }[];
-  const migrated = scripts.find((s) => s.name.startsWith("Migrated JS"))!;
-  assert.equal(migrated.enabled, false); assert.equal(migrated.code, "setEmbedded('seen6', '1');");
+  assert.equal(page.timer?.minSeconds, undefined, "not a timer as well: the script holds Next itself");
+  const mine = (def.ux?.behaviors ?? []).filter((b) => b.target.questionId === q.id && b.script);
+  assert.equal(mine.length, 1);
+  assert.notEqual(mine[0].enabled, false);
+  assert.match(mine[0].script!, /hideNextButton\(\)/); assert.match(mine[0].script!, /setEmbeddedData\('seen6', ?'1'\)/);
+  assert.ok(!(def.scripts as { name: string }[]).some((s) => s.name.startsWith("Migrated JS")), "no second, switched-off copy of the write");
   assert.equal(a.result!.inventory.find((i) => i.feature === "custom_js" && i.sourceId === "QID62")?.status, "imported");
 });

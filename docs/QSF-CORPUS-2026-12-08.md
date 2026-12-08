@@ -292,3 +292,105 @@ four files. It is not migrated, and should become a native conjoint design rathe
 - 39 files still fail the publish check.
 - The new tests were not run against the old code to watch them fail; the old behaviour is
   established by the before column above.
+
+## 6. JavaScript that runs (second pass, same day)
+
+The first pass left every question script switched off. This pass makes the largest family run.
+
+### How
+
+A UX behaviour's script already runs in the survey's sandboxed frame, on exactly the pages that
+show its question, for as long as the page is open; it hears "submit" when Next is pressed and
+writes through the engine-checked channel. So a Qualtrics script is not translated. It is wrapped
+(`packages/import/src/qualtricsRuntime.ts`):
+
+```
+a small Qualtrics object, written on the survey's script api (rs)
+the author's code, unchanged except for piped text
+start: run the onload handlers, then the onready handlers
+```
+
+The object provides `addOnload`, `addOnReady`, `addOnUnload`, `addOnPageSubmit`,
+`setEmbeddedData`, `getEmbeddedData`, `setJSEmbeddedData`, `getJSEmbeddedData`, and on the
+question (`this`): `questionId`, `hideNextButton`, `showNextButton`, `disableNextButton`,
+`enableNextButton`. Because `Qualtrics` is a real object and the code is the author's own,
+aliases (`var E = Qualtrics.SurveyEngine`), handlers registered inside handlers, closures and
+helper functions work without being recognised one by one. `${e://Field/x}` in the code is filled
+in from the survey's embedded data.
+
+A script is wrapped only when every use it makes of the page and of the Qualtrics api is one of
+those. The check reads the code's tokens. Anything that reaches for the document, jQuery, the
+question's container or choices, the network, or a Qualtrics call the layer lacks, stays as it
+was (kept, switched off, described), and the report now says which of these stopped it. Two more
+refusals are deliberate: a script that hides Next and never brings it back is not switched on
+unread, and a script too long for a survey script (20,000 characters with the layer) is left
+alone rather than failing the import. A wrapped script must still pass the survey-script check
+against the finished survey; one that does not is attached switched off, with the reason.
+
+Differences from Qualtrics, on purpose: `setJSEmbeddedData("x")` writes the field `__js_x`, as
+Qualtrics does; values read back are text; unload handlers run on submit; `disableNextButton`
+hides Next. A handler that throws puts Next back before the error is reported.
+
+An embedded field a script writes must exist. Names written as text (or texts joined with `+`)
+are declared by the import when the flow does not declare them. A name worked out as the script
+runs cannot be declared ahead: the script runs, a field the survey declares is stored, one it
+does not is skipped and logged, and the import says so on the question (126 scripts).
+
+### Measured on the 134 files
+
+| Question scripts in live questions | 1,057 |
+| --- | ---: |
+| Run here as written, switched on | 417 (in 13 files) |
+| Reproduced by native features (as before) | 38 |
+| Wrapped, but refused by the survey-script check (they use `prototype` or `window`) | 23 |
+| Still kept switched off | 579 |
+
+| | First pass | Now |
+| --- | ---: | ---: |
+| Scripts reproduced | 41 | 455 |
+| High findings, all files | 2,644 | 2,227 |
+| Files passing the publish check | 95 | 95 |
+
+Why the 579 do not run (a script can have several reasons):
+
+| Reason | Scripts |
+| --- | ---: |
+| Uses the question's container, choices or navigation (`getQuestionContainer`, `getSelectedChoices`, `setChoiceValue`, `clickNextButton`) | 455 |
+| Works on the page or a library (`document`, `jQuery`) | 415 |
+| Hides Next and nothing in it brings Next back | 77 |
+| Works on a video element (`currentTime`) | 40 |
+| Piped text other than embedded data (`${q://…}`, `${lm://…}`) | 35 |
+| A Qualtrics call the layer does not have | 10 |
+| Too long | 4 |
+
+### Tested
+
+- `qualtricsRuntime.test.ts`, 9 tests. Each wrapped script is run the way the frame runs it and
+  judged by what reaches the survey: the seconds written on Next; `__js_` names; reads, writes
+  and read-back on one page; piped text in a string and bare; unload order; a refused write
+  logged; Next hidden, shown, and put back after a failure; eight kinds of script left alone
+  with the reason; and the whole path through the import.
+- `scripts/qsf-script-runtime-test.mjs`, 7 checks **in the real runtime preview**, in a browser:
+  a QSF is imported, a respondent goes through three pages, and the values the scripts wrote
+  (seconds on the page, a counter kept across pages, a field named by joined texts, a piped
+  field) are read back from the next page's text. Next is hidden by a script and comes back on
+  its timer. No script error and no refused write.
+- Two existing tests were changed, because they asserted the old rule that the importer never
+  switches a script on: the "hold Next for 3 s and note it was seen" script now runs whole
+  instead of becoming a timer plus a switched-off write.
+
+### Not done
+
+- **None of the 417 was run from a real export in a browser.** The browser test uses a file
+  written for it, in the corpus's shapes. The real files' scripts pass the wrap check and the
+  survey-script check; that they behave as in Qualtrics is not demonstrated.
+- **The 579.** Next, in order of size: the question's container and jQuery over the sandbox's
+  copy of the page (most of the 455 and 415); the video gate, which needs the survey to tell a
+  script when a video ends; the choices api (`getSelectedChoices`, `setChoiceValue`) on the
+  survey's answer calls; `clickNextButton`; `${q://…}` pipes in code.
+- The look-and-feel header scripts (4 files) and custom CSS (17 files) are untouched.
+- A script that depends on being told the page-submit type ("prev", "jump") is always told
+  "next".
+- The older "translated logic script" path (`jsMigrate.ts` `translate`) produces code that could
+  not run for nested hooks. It is no longer used for scripts that wrap; for the rest it still
+  attaches its translation switched off. It should be removed or rebuilt.

@@ -1316,7 +1316,22 @@ Not done:
 - The 10 Word questionnaires in the archives were not read.
 - The repository's own QSF corpus has drifted from expected.json (predates this change); not fixed.
 
+### Qualtrics question JavaScript that runs (2026-12-08)
+
+`packages/import/src/qualtricsRuntime.ts`, `map.ts`, `docs/QSF-CORPUS-2026-12-08.md` §6. A
+Qualtrics script that uses only the engine hooks, embedded data and the Next button is wrapped in
+a small Qualtrics object written on the `rs` api and attached to its question as a UX behaviour,
+switched on. On the 134 real exports: 417 of 1,057 live question scripts now run (41 → 455
+reproduced, counting native conversions); high findings 2,644 → 2,227.
+
+Not done:
+- 579 scripts still switched off: they use the question's container, jQuery, the document, the
+  choices api, a video element, or `clickNextButton`. Each says which.
+- None of the 417 real scripts was run in a browser; the browser test uses a file written for it.
+- Header scripts and custom CSS untouched. 23 wrapped scripts are refused by the script check.
+
 Tests:
+- Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
 - Staging HTTP suite, first run on staging: 88 of 98 (the 10 failures were suite assumptions, corrected, not re-run).
 - Staging HTTP suite: fixtures checked against the built packages (definition parses; CSV 6/6 columns, 60 rows; frame codes 60/60; agent 3 steps; reproducible export 60 rows). The suite itself has not been run against staging.
