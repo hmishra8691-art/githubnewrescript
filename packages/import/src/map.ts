@@ -384,6 +384,12 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       if (r.kind === "embedded") return rule({ kind: "embedded", ref: r.id }, opName(x.op), x.value);
       /* seconds since the interview started, or the device class — native behaviour sources */
       if (r.kind === "behavior") return rule({ kind: "behavior", ref: r.id }, opName(x.op), x.value);
+      if (r.kind === "loop" && r.choice !== undefined) {
+        /* "this is iteration K": K is a choice of the question looped over, so the iteration's code is that choice's code */
+        const code = r.of ? optionCode(r.of, r.choice) : r.choice;
+        if (code === undefined) { issues.push({ location, type: "reference", severity: "high", message: `A condition names loop iteration ${r.choice} of ${r.of}, which has no such choice.`, autoAttempted: true, refs: r.of ? [r.of] : [] }); return null; }
+        return rule({ kind: "loop", ref: "code" }, opName(x.op), String(code));
+      }
       if (r.kind === "loop") return rule({ kind: "loop", ref: r.id === "field1" ? "label" : r.id }, opName(x.op), x.value);
       if (r.kind === "quota") {
         /*
@@ -405,6 +411,11 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       const qid = idOf.get(r.id);
       if (!qid) { issues.push({ location, type: "reference", severity: "high", message: `A condition refers to ${r.id}, which is not in the imported survey.`, suggestion: "Check whether the question was in the trash or another block.", autoAttempted: true, refs: [r.id] }); unresolved.push({ location, ref: r.id, kind: "question", message: `A condition refers to ${r.id}, which is not in the imported survey.` }); return null; }
       const src: Record<string, unknown> = { kind: "question", ref: qid };
+      if (r.rowsWith !== undefined) {
+        const cc = optionCode(r.id, r.rowsWith);
+        if (cc === undefined) { issues.push({ location, type: "reference", severity: "high", message: `A condition counts the rows of ${r.id} answered ${r.rowsWith}, which is not one of its answers.`, autoAttempted: true, refs: [r.id] }); return null; }
+        return rule({ ...src, count: { of: "matching", scope: "rows", responseIn: [String(cc)] } }, opName(x.op), x.value);
+      }
       if (r.row) { const rc = rowCode(r.id, r.row); if (rc) src.rowCode = rc; else { issues.push({ location, type: "reference", severity: "medium", message: `A condition names row ${r.row} of ${r.id}, which has no such row.`, autoAttempted: true, refs: [r.id] }); unresolved.push({ location, ref: `${r.id}/${r.row}`, kind: "row", message: `A condition names row ${r.row} of ${r.id}, which has no such row.` }); return null; } }
       let op = x.op;
       if (op === "displayed" || op === "notDisplayed") {

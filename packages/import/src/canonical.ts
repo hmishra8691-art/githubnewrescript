@@ -137,6 +137,10 @@ export interface CRef {
   row?: string;
   /** a matrix column's source id */
   col?: string;
+  /** a grid: read the NUMBER OF ROWS answered with this scale point (its source id) instead of an answer */
+  rowsWith?: string;
+  /** kind "loop" with `choice`: the question whose choice ids are the loop's iteration keys (absent: the keys are the static items' own codes) */
+  of?: string;
 }
 
 export type CSkipTarget =

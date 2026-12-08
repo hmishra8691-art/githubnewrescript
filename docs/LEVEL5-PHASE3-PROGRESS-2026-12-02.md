@@ -1297,7 +1297,27 @@ Not done:
   the audit trail have therefore still not been exercised against a real database.
 - Staging holds 0 responses.
 
+### QSF import against 134 real exports (2026-12-08)
+
+`docs/QSF-CORPUS-2026-12-08.md`, `scripts/qsf-corpus.mjs`, `packages/import/src/adapters/qsf.ts`.
+A census of 134 Qualtrics exports (14,741 questions) and the import measured on all of them. Four
+locator forms were read wrongly or not at all and are fixed: a grid cell (row, answer), the recode
+of a row's answer, a count of rows with one answer for any number, and "this is loop iteration K".
+A grid whose scale points are carried from another question is now reported. High findings
+6,122 → 2,644; publish-check errors 1,066 → 130; files passing the publish check 87 → 95.
+
+Not done:
+- No side-by-side run against Qualtrics. The automatic engine walks reach 5,068 of 10,605 placed
+  questions; the other half has not been exercised.
+- 1,075 question scripts are still kept switched off. Survey options (860), assets to re-host
+  (262), piping (226), validation (154), carried scale points (510 conditions) are measured and
+  unchanged.
+- 39 of the 134 files still fail the publish check.
+- The 10 Word questionnaires in the archives were not read.
+- The repository's own QSF corpus has drifted from expected.json (predates this change); not fixed.
+
 Tests:
+- QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
 - Staging HTTP suite, first run on staging: 88 of 98 (the 10 failures were suite assumptions, corrected, not re-run).
 - Staging HTTP suite: fixtures checked against the built packages (definition parses; CSV 6/6 columns, 60 rows; frame codes 60/60; agent 3 steps; reproducible export 60 rows). The suite itself has not been run against staging.
 - Analytics M6–M9, final run on 3 December: schema 20, engine 3,097, templates 205, import 208, analytics 1,088 (all folders), Studio 1,393, runtime 183, all passing; auth audit 372 handlers 0 problems, tenancy 0 problems, 122 migrations in sequence (M6–M9 add none), public docs current; `scripts/analytics-ask-test.mjs` in full: 32 checks (the 18 it had, and 14 for M6–M9).

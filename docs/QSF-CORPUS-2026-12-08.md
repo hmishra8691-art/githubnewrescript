@@ -1,0 +1,294 @@
+# 134 real Qualtrics exports: what they contain, and what the import does with them
+
+2026-12-08. Two archives of Qualtrics `.qsf` exports were supplied: 134 survey files (and 10 Word
+questionnaires beside some of them, not read in this pass). This document is the census of what
+those files contain, the measurement of the import engine on all of them before and after this
+change, and the list of what is still not reproduced.
+
+The files are client surveys. None of them is in this repository, no file name, question text or
+quota name from them is written here, and the outputs of the scripts below were kept outside the
+repository. Files are referred to by position (#1 to #134).
+
+How to repeat it on any folder of exports:
+
+```
+node scripts/qsf-corpus.mjs census <folder> --out <dir outside the repo>
+node scripts/qsf-corpus.mjs run    <folder> --out <dir outside the repo> --tag after
+node scripts/qsf-fidelity.mjs --dir <flat folder>      # engine-level check, slow
+```
+
+## 1. What the files contain
+
+134 files, all valid JSON, 14,741 question elements (20 to 367 per file, median 84). Counts are
+occurrences, then the number of files that have at least one.
+
+### Questions
+
+| Qualtrics type | Occurrences | Files |
+| --- | ---: | ---: |
+| Multiple choice (MC): single 5,984 vertical / 735 horizontal / 21 column, multi 2,622 vertical / 97 column, dropdown 187, NPS 45, select box 1 | 9,692 | 134 |
+| Matrix: Likert single 1,322, multi 83, dropdown 25, bipolar 27, constant sum 29, text entry 59, carousel-style SACV/MACV 39 | 1,584 | 122 |
+| Descriptive text and graphics (DB) | 1,509 | 131 |
+| Text entry (TE): single line 511, multi line 341, essay 216, form 123 | 1,193 | 130 |
+| Timing (page timer) | 345 | 32 |
+| Slider (bar, slider, stars, number scale) | 127 | 23 |
+| Pick, group and rank (PGR) | 127 | 22 |
+| Rank order (drag 68, radio 1, text 9) | 78 | 20 |
+| Constant sum (CS) | 48 | 17 |
+| Side by side (SBS) | 16 | 6 |
+| Hot spot 6, heat map 3 | 9 | 3 |
+| Meta info (browser) 7, Captcha 5, drill down 1 | 13 | 12 |
+
+There is no native Qualtrics MaxDiff or Conjoint question in any of the 134 files. The surveys
+that run a conjoint build it themselves, from question JavaScript, embedded data and loops (see
+"Scripts" below).
+
+### Logic
+
+| Thing | Occurrences | Files |
+| --- | ---: | ---: |
+| Question display logic | 3,742 | 123 |
+| Choice display logic | 6,147 | 88 |
+| Answer (scale point) display logic | 25 | 6 |
+| Skip logic on a question | 465 | 91 |
+| Flow branches | 3,968 | 134 |
+| ... of which nested three or more deep | 819 | 31 |
+| Carry-forward of choices | 605 | 104 |
+| Carry-forward of scale points (`DynamicAnswers`) | 21 | 12 |
+| Loop & Merge blocks | 55 | 24 |
+| Block randomizers in the flow | 198 | 57 |
+| ... presenting a subset | 134 | 50 |
+| Choice randomization | 3,831 | 130 |
+| ... "advanced" (fixed positions, subsets) | 3,121 | 127 |
+| Embedded data fields set in the flow | 18,135 | 134 |
+| ... with a piped value | 1,899 | 33 |
+| ... with arithmetic (`$e{ }`) | 337 | 24 |
+| End of survey elements | 1,287 | 134 |
+| ... with a redirect | 1,242 | 132 |
+| Web service calls in the flow | 9 | 6 |
+
+What conditions read, across questions, choices, branches and quotas (27,000 or so expressions):
+
+| Locator | Occurrences |
+| --- | ---: |
+| A choice of a choice question is / is not selected | about 17,700 |
+| A grid cell (row, answer) is / is not selected | 5,382 |
+| An embedded field compared with a value | about 6,200 |
+| The recode of the answer chosen in a grid row, compared with a number | 1,238 |
+| The same locator on a choice question | 120 |
+| "This is loop iteration K" | 834 |
+| The number of grid rows given one answer, compared with a number | 509 |
+| A quota is / is not met | 344 |
+| A choice or cell was displayed | 400 |
+| A text or numeric entry compared (with a number, a text, or another answer) | 500 |
+| The number of choices selected | 106 |
+| The device type | 21 |
+
+### Quotas
+
+2,088 quotas in 220 groups; every file has some. 1,761 simple and 327 cross quotas. Actions: end
+the survey 1,446, for branching only 638, do not display 4. 78 quotas in 10 files have a limit of
+zero (a cell closed on purpose).
+
+### Validation
+
+Force response on 9,944 questions; request response on 609. Choice ranges 354, content type
+(number 101, zip 21, email 8, date 1), character limits 98, totals 61, custom validation 67
+(43 files), AI text analysis 8.
+
+### Scripts, styles, media
+
+| Thing | Occurrences | Files |
+| --- | ---: | ---: |
+| Question JavaScript | 1,145 | 54 |
+| ... distinct scripts once names and numbers are set aside | 192 | |
+| Look and feel: custom CSS | 17 | 17 |
+| Look and feel: header with a script | 4 | 4 |
+| `<style>` written inside a question | 267 | 13 |
+| Images in question text | 173 | 24 |
+| Images as choices | 152 | 7 |
+| Video, audio or iframe | 156 | 12 |
+| Assets held in the Qualtrics library | 174 | 18 |
+| Translations on questions | 1,243 | 23 |
+
+What the scripts do (one script can do several):
+
+| Behaviour | Scripts | Files |
+| --- | ---: | ---: |
+| Write an embedded field | 695 | 31 |
+| Read an embedded field | 448 | 19 |
+| Work on the page (DOM) | 412 | 33 |
+| Attach a listener | 316 | 34 |
+| Hide or disable Next | 257 | 27 |
+| Work on a video or audio element | 198 | 18 |
+| Change styling | 119 | 21 |
+| Restrict or check typed input | 80 | 8 |
+| Press Next | 59 | 13 |
+| Wait (timer) | 57 | 15 |
+| Read or set the question's own answer | 99 | 12 |
+| Block paste or keys | 41 | 8 |
+| Randomise | 39 | 17 |
+| Call the network | 2 | 1 |
+
+The commonest single script, in more than 400 copies, records the seconds spent on a page into a
+named embedded field when Next is pressed. The second commonest keeps Next hidden until a video
+has played to the end.
+
+## 2. The import, measured
+
+Every one of the 134 files imports (none throws, none is refused). Of the 10,910 question items
+that are in a live block, 10,443 are created as they are, 461 are created in a different form
+(pick-group-and-rank as a drag-into-groups grid, side by side as separate grids, and the like),
+and 6 are not reproduced. The other 3,831 question elements are in the trash block of their file
+and are left there.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Files imported | 134 | 134 |
+| Findings marked high | 6,122 | 2,644 |
+| ... that are not about JavaScript | 5,047 | 1,569 |
+| Publish-check errors across all files | 1,066 | 130 |
+| Files that pass the publish check | 87 | 95 |
+| Files with no high finding | 35 | 52 |
+| Files with five or fewer | 55 | 83 |
+| Median high findings per file | 9 | 2 |
+
+Per feature: items in the files, and how many were not reproduced.
+
+| Feature | In the files | Not reproduced before | Not reproduced after |
+| --- | ---: | ---: | ---: |
+| Choice and row logic | 4,871 | 1,343 | 164 |
+| Flow branches | 4,317 | 157 | 31 |
+| Question display logic | 2,814 | 147 | 89 |
+| Quotas | 3,361 | 110 | 73 |
+| Carry-forward | 446 | 0 reported (14 carried scales dropped unsaid) | 14 (reported) |
+| Loops | 58 | 0 | 0 |
+| Block randomizers | 198 | 0 | 0 |
+| Question randomizers | 264 | 63 | 63 |
+| Validation rules | 984 | 154 | 154 |
+| Piping | 1,661 | 226 | 226 |
+| Question JavaScript | 1,057 | 677 (339 partly) | 677 (339 partly) |
+| Assets (images, media) | 283 | 262 to re-host | 262 to re-host |
+| Survey options | 1,184 | 860 | 860 |
+
+### 2a. The engine-level check (after the change)
+
+`scripts/qsf-fidelity.mjs` imports each file, compares the structure with the source, and walks
+the imported survey in the engine (deepest path, first answers, last answers, five random seeds).
+
+| | |
+| --- | ---: |
+| Items in the files, all features | 73,144 |
+| Reproduced as they are | 68,850 (94.1%) |
+| Reproduced in a different form | 1,559 (2.1%) |
+| Not reproduced | 2,735 (3.7%) |
+| Per file, as they are: lowest / median / highest | 78.9% / 91.9% / 99.8% |
+| Files whose structure matches the source | 134 of 134, no structural error |
+| Questions placed in the flow | 10,605 |
+| ... reached by at least one walk | 5,068 |
+| ... not reached by any walk | 4,948 |
+| ... unreachable in the source as well | 589 |
+| Questions a walk could not answer | 44 |
+| Errors raised while walking | 0 |
+| References left unresolved | 870 |
+| Files where every placed question was reached | 18 |
+
+The walks reach under half of the questions. That is not a finding that the other half is
+broken: the walks supply no panel variables, no quota state and no particular answers, and these
+surveys begin with screeners, quota checks and branches on embedded data that end the interview
+for a respondent who is nobody in particular. But it means the behaviour of those 4,948 questions
+has not been exercised here at all. Reaching them needs walks that are steered: one per quota
+cell and per branch arm, with the embedded fields the flow reads set to the values it tests.
+
+The same check was not run before the change, so there is no before column for it.
+
+The repository's own three-file QSF corpus reports drift from its recorded expectation (four
+entries, among them two questions of the loop file no longer reached by any walk). The drift is
+the same with this change removed, so it predates it; it is not looked into here.
+
+Three files have more high findings than before (one or two each). In all three the new finding
+is the carried scale reported below, which used to go unsaid.
+
+## 3. What was wrong, and is fixed
+
+All four are in how a condition's locator is read (`packages/import/src/adapters/qsf.ts`), and all
+four are general: they are about Qualtrics' own locator grammar, not about these files.
+
+1. **A grid cell was read as a choice.** `q://QID/SelectableChoice/<row>/<answer>` means "this
+   row was given this answer". Only the first part was read, so it became "choice `<row>` is
+   selected". Where the grid had a scale point with the row's number the condition converted
+   without complaint and was wrong (it was true whenever any row had that answer); where it did
+   not, it was reported as a missing choice and the question shown to everyone. 5,382 conditions
+   have this form. The older spelling with no part name (`q://QID/1/4`) is read the same way now.
+2. **The recode of a row's answer could not be compared** (`SelectedAnswerRecode`, 1,238
+   conditions: "rated above 2"). It is now the scale points whose recode satisfies the
+   comparison. On a choice question it is that choice being selected, when its recode satisfies
+   it.
+3. **A count of rows was only read for "at least one", "none", "every" and "not every"**
+   (`SelectedAnswerCount`, 509 conditions). Any number is now a count the engine makes itself
+   (`count: { of: "matching", scope: "rows", responseIn: [...] }`).
+4. **"This is loop iteration K" was converted to a rule that could never be true.** 834
+   conditions. The left side names the block and the iteration's key and the right side is
+   `lm://CurrentLoop`; it was read as a loop field called `BL_x,8`. It now compares the
+   iteration's code with choice K of the question the block loops over. Nothing reported this
+   before: it converted, silently, to something false.
+
+And one thing that was silently dropped is now said:
+
+5. **A grid whose scale points come from another question** (`DynamicAnswers`, 21 questions in
+   12 files). The grid arrived with only the scale points written on it. It is reported on the
+   question as not reproduced.
+
+Tests: `qsfGridLogic.test.ts`, six tests on a file written for the purpose. Each imported
+condition is run in the engine against answers, both ways.
+
+## 4. What is still not reproduced
+
+Ranked by how much of the corpus it touches. "A", "B" and "C" are the three outcomes asked for:
+A can be rebuilt natively, B needs something from the user, C cannot be migrated and must say so.
+
+| # | What | Size | Outcome today | What it would take |
+| --- | --- | --- | --- | --- |
+| 1 | Question JavaScript kept, switched off | 1,075 scripts, 54 files | C, reported per script with what it does | See below |
+| 2 | Survey options not carried | 860 items | C | Not yet broken down; next pass |
+| 3 | Images and media to re-host | 262 | B: the report lists each URL | An asset fetch step with the user's consent; library assets need the user's Qualtrics login |
+| 4 | Piping with no equivalent | 226 | C, text shown as written | Break down by pipe type; several are `${e://…}` forms that can be read |
+| 5 | Custom and special validation | 154 | C | Custom validation is a condition; the reader for conditions is the same one fixed above |
+| 6 | Conditions that name a choice their target does not have | 510; the ones examined are scale points carried from another question (21 such grids) | C: each is reported | Carry-forward into a grid's columns (the schema allows it; the engine's carry step does not do it) |
+| 7 | Conditions on a question that is not in the file | 92 | C | Nothing: the source refers to a deleted question |
+| 8 | "Loop iteration K" of a block that is gone | 114 in 2 files | C | Nothing: the source refers to a deleted block |
+| 9 | Question order randomized inside a block | 63 | A in part (pages shuffle) | Randomizing questions on one page |
+| 10 | Side-by-side columns in a condition | 30 | C | Map `QID#n` to the grid the column became |
+| 11 | Scoring categories | 55 files carry the element; 12 use it | A where a field holds a score | Already rebuilt for embedded fields; the rest is unread |
+| 12 | Web service in the flow | 9 in 6 files | C | A server-side call step; a product decision |
+| 13 | Zero-limit quotas fail the publish check | 78 quotas, 10 files | Imported as written | A decision: the source means "closed cell"; the publish check calls it an error |
+| 14 | Captcha, heat map, hot spot, drill down | 15 questions | C | No equivalent question types |
+
+On JavaScript. The import already sorts each script: 41 become native features, 339 are judged
+compatible, 390 partly, 283 not (they work on the page). Every one of the 1,075 is still listed
+as a high finding, because none is switched on. Three families cover most of the corpus and
+could become native, in this order:
+
+- record the time on a page into a named field (more than 400 scripts): needs a behaviour value
+  that can be stored under a chosen name;
+- keep Next hidden until the video ends (about 150): recognised today, and reported as not
+  reproduced;
+- block paste, limit characters, check a typed value (about 120): the last two are validation.
+
+The self-built conjoint (attribute tables in the script, tasks written to embedded fields) is in
+four files. It is not migrated, and should become a native conjoint design rather than a script.
+
+## 5. Not done
+
+- **No comparison against Qualtrics itself.** Nothing here ran a survey in Qualtrics and in the
+  import side by side. "Reproduced" means the importer's own inventory says so, plus the six new
+  behavioural tests on the four fixed locator forms.
+- **Half the imported questions were not reached by the automatic walks.** See section 2a.
+- The JavaScript, survey options, piping, validation, assets and carried-scale gaps in section 4
+  are measured and unchanged.
+- The 10 Word questionnaires in the archives were not read or compared with their QSF.
+- No change to Intelligent mode's interface: the migration report it shows is the same report,
+  with the corrected findings.
+- 39 files still fail the publish check.
+- The new tests were not run against the old code to watch them fail; the old behaviour is
+  established by the before column above.

@@ -75,6 +75,23 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
   const elements: Json[] = arr(qsf.SurveyElements);
   const byType = (t: string) => elements.filter((e) => e.Element === t);
   matrixRows = new Map(byType("SQ").filter((e) => str(e.Payload?.QuestionType) === "Matrix" && e.Payload?.Choices && typeof e.Payload.Choices === "object").map((e) => [str(e.Payload.QuestionID ?? e.PrimaryAttribute), (Array.isArray(e.Payload.ChoiceOrder) && e.Payload.ChoiceOrder.length ? e.Payload.ChoiceOrder.map(String) : Object.keys(e.Payload.Choices))] as [string, string[]]));
+  gridScale = new Map(); choiceRecodes = new Map(); loopSourceOf = new Map();
+  for (const e of byType("SQ")) {
+    const P: Json = e.Payload ?? {}; const id = str(P.QuestionID ?? e.PrimaryAttribute);
+    const rec: Json = P.RecodeValues && typeof P.RecodeValues === "object" ? P.RecodeValues : {};
+    if (str(P.QuestionType) === "Matrix" && P.Answers && typeof P.Answers === "object") {
+      const order = Array.isArray(P.AnswerOrder) && P.AnswerOrder.length ? P.AnswerOrder.map(String) : Object.keys(P.Answers);
+      gridScale.set(id, order.map((a: string) => ({ id: a, recode: numOr(rec[a], numOr(a, NaN)) })));
+    } else if (P.Choices && typeof P.Choices === "object") {
+      choiceRecodes.set(id, new Map(Object.keys(P.Choices).map((c) => [c, numOr(rec[c], numOr(c, NaN))] as [string, number])));
+      /* a carried choice is addressed as "x<id>" and recoded under that key */
+      for (const [k, v] of Object.entries(rec)) if (/^x/.test(k)) choiceRecodes.get(id)!.set(k, numOr(v, NaN));
+    }
+  }
+  for (const el of byType("BL")) for (const b of arr<Json>(el.Payload)) {
+    const lo: Json = b?.Options?.LoopingOptions ?? {};
+    if (b?.ID && b?.Options?.Looping && str(b.Options.Looping) !== "None") loopSourceOf.set(str(b.ID), str(b.Options.Looping) === "Question" && lo.QID ? str(lo.QID) : null);
+  }
   /* the table of contents: every element kind, counted, with what became of it */
   const kindCounts = new Map<string, number>();
   for (const e of elements) kindCounts.set(str(e.Element) || "?", (kindCounts.get(str(e.Element) || "?") ?? 0) + 1);
@@ -143,6 +160,16 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
         q.notes.push(`choices carried forward from ${m[1]} (${tail.replace(/^\//, "")})`);
         if (!questions.has(m[1])) { issues.push({ location: `${qid} · carry-forward`, type: "reference", severity: "high", message: `${q.variable} carries choices forward from ${m[1]}, which is not in the file.`, autoAttempted: false, refs: [qid, m[1]] }); inventory.push({ feature: "carry_forward", sourceId: qid, status: "unsupported", note: `source ${m[1]} missing` }); }
       } else { issues.push({ location: `${qid} · carry-forward`, type: "unsupported", severity: "medium", message: `${q.variable} carries choices forward from “${loc}”, a locator this import does not read.`, suggestion: "Set the carry-forward source in Studio.", autoAttempted: false, refs: [qid] }); inventory.push({ feature: "carry_forward", sourceId: qid, status: "unsupported", note: loc }); }
+    }
+    /*
+     * A grid whose SCALE POINTS come from another question (`DynamicAnswers`). The rows can be carried here; the
+     * scale cannot yet, so the grid would arrive with only the scale points written on it (often none) and every
+     * condition on a carried one would name an answer that does not exist. Said once, on the question.
+     */
+    if (grid && p.DynamicAnswers?.Locator) {
+      const from = /q:\/\/(QID\d+)\//.exec(str(p.DynamicAnswers.Locator))?.[1] ?? "another question";
+      issues.push({ location: `${qid} · carried scale`, type: "unsupported", severity: "high", message: `${q.variable} takes its scale points (columns) from ${from}. A grid's columns cannot be carried from another question here, so it has only the ${q.options.length} written on it.`, suggestion: `Add the scale points by hand, or turn the grid so that the carried list is its rows.`, autoAttempted: false, refs: [qid, ...(from.startsWith("QID") ? [from] : [])] });
+      inventory.push({ feature: "carry_forward", sourceId: `${qid} scale`, status: "unsupported", note: `scale points carried from ${from}` });
     }
   }
 
@@ -802,6 +829,18 @@ function convertKnownJs(questions: Map<string, CanonicalQuestion>, qsfQ: Map<str
 
 /** the rows of each grid question, by QID — set while a QSF is being read, for conditions that speak of "any row" */
 let matrixRows = new Map<string, string[]>();
+/**
+ * THE 134-FILE CORPUS (2026-12-08). Three more things a condition can say that need the target question's own shape:
+ *   - `SelectedAnswerRecode/<row>` compares the RECODE of the answer chosen in a grid row ("rated above 2"), so the
+ *     grid's scale points and their recodes are kept;
+ *   - on a plain choice question the same locator reads one choice's recode when it is selected;
+ *   - `BL_x,8 = lm://CurrentLoop` names an iteration by its key, which is a choice id of the question the block loops over.
+ */
+let gridScale = new Map<string, { id: string; recode: number }[]>();
+let choiceRecodes = new Map<string, Map<string, number>>();
+let loopSourceOf = new Map<string, string | null>();
+const numOr = (v: unknown, d: number) => (v !== undefined && v !== null && /^-?\d+(\.\d+)?$/.test(String(v).trim()) ? Number(v) : d);
+const cmpNum = (op: COp, a: number, b: number) => (op === "eq" ? a === b : op === "ne" ? a !== b : op === "gt" ? a > b : op === "gte" ? a >= b : op === "lt" ? a < b : op === "lte" ? a <= b : null);
 
 export function readLogic(logic: Json, location: string, issues: Issue[]): CExpr {
   const sets = Object.keys(logic).filter((k) => /^\d+$/.test(k)).sort((a, b) => Number(a) - Number(b)).map((k) => logic[k]);
@@ -859,12 +898,26 @@ function readExpression(x: Json, location: string, issues: Issue[]): CExpr {
   const right = x.RightOperand === undefined || x.RightOperand === "" ? undefined : /^-?\d+(\.\d+)?$/.test(str(x.RightOperand)) ? Number(x.RightOperand) : str(x.RightOperand);
   if (lt === "Question") {
     const loc = str(x.ChoiceLocator || x.LeftOperand);
-    const m = /^q:\/\/(QID\d+)\/([A-Za-z]+)(?:\/([\w-]+))?(?:\/([\w-]+))?/.exec(loc);
-    if (!m) return raw("the question locator is not recognised");
-    const [, qid, part, a, b] = m;
+    /* an older export writes a grid cell with no part name: `q://QID22/1/4` is row 1, answer 4 */
+    const legacy = /^q:\/\/(QID\d+)\/(x?\d+)\/(\d+)$/.exec(loc);
+    const m = legacy ? [loc, legacy[1], "SelectableChoice", legacy[2], legacy[3]] : /^q:\/\/(QID\d+)\/([A-Za-z]+)(?:\/([\w-]+))?(?:\/([\w-]+))?/.exec(loc);
+    if (!m) {
+      const sbs = /^q:\/\/(QID\d+)(?:%23|#)(\d+)\//.exec(loc);
+      return raw(sbs ? `it reads column ${sbs[2]} of the side-by-side question ${sbs[1]}, which is imported as separate grids` : "the question locator is not recognised");
+    }
+    const [, qid, part, a, b] = m as string[];
     const ref: CRef = { kind: "question", id: qid };
     switch (part) {
-      case "SelectableChoice": if (a) ref.choice = a; return { t: "cmp", ref, op: op === "eq" ? "selected" : op === "ne" ? "notSelected" : op };
+      case "SelectableChoice":
+        /*
+         * On a GRID the locator has two parts, row then answer: `SelectableChoice/4/1` is "row 4 was answered 1". Reading
+         * only the first part made it "choice 4 is selected" — a row id taken for a scale point, which either named a
+         * scale point that happens to share the number (a wrong condition, silently) or none at all.
+         */
+        if (a && b && matrixRows.has(qid)) { ref.row = a; ref.choice = b; }
+        else if (a === "Group") return raw("a pick-group-and-rank condition on a group");
+        else if (a) ref.choice = a;
+        return { t: "cmp", ref, op: op === "eq" ? "selected" : op === "ne" ? "notSelected" : op };
       case "SelectedChoicesCount": case "ChoiceCount": {
         /* "the respondent selected N / more than N / fewer than N choices" — a count condition Rescript evaluates itself */
         const n = typeof right === "number" ? right : Number(right);
@@ -889,11 +942,35 @@ function readExpression(x: Json, location: string, issues: Issue[]): CExpr {
         const none = (op === "eq" && n === 0) || (op === "lt" && n === 1) || (op === "lte" && n === 0);
         if (a && !rows.length) return raw("a count of rows with one answer, on a grid whose rows come from another question");
         const all = (op === "eq" || op === "gte") && n === rows.length, notAll = (op === "ne" || op === "lt") && n === rows.length;
-        if (!a || (!any && !none && !all && !notAll)) return raw("a count of rows with one answer, other than “at least one”, “none”, “every row” or “not every row”");
+        if (!a || !Number.isFinite(n)) return raw("a count of rows with one answer, without the answer or the number");
+        /* any other number is a count the engine makes itself: "rows answered A ≥ 5" */
+        if (!any && !none && !all && !notAll) return ["eq", "ne", "gt", "gte", "lt", "lte"].includes(op) ? { t: "cmp", ref: { kind: "question", id: qid, rowsWith: a }, op, value: n } : raw(`a count of rows with operator ${x.Operator}`);
         const each = (sel: boolean): CExpr[] => rows.map((r): CExpr => ({ t: "cmp", ref: { kind: "question", id: qid, row: r, choice: a }, op: sel ? "selected" : "notSelected" }));
         if (all) return { t: "group", op: "and", children: each(true) };
         if (notAll) return { t: "group", op: "or", children: each(false) };
         return { t: "group", op: any ? "or" : "and", children: each(any) };
+      }
+      case "SelectedAnswerRecode": {
+        if (!a) return raw("an answer-recode condition without a row or choice");
+        if (op === "displayed" || op === "notDisplayed") { if (matrixRows.has(qid)) ref.row = a; else ref.choice = a; return { t: "cmp", ref, op }; }
+        if (op === "answered" || op === "unanswered") { if (matrixRows.has(qid)) { ref.row = a; return { t: "cmp", ref, op }; } ref.choice = a; return { t: "cmp", ref, op: op === "answered" ? "selected" : "notSelected" }; }
+        if (typeof right !== "number") return raw("an answer-recode condition compared with something that is not a number");
+        const scale = gridScale.get(qid);
+        if (scale) {
+          /* the row's answer satisfies the comparison exactly when it is one of the scale points whose recode does */
+          const hit = scale.filter((sp) => Number.isFinite(sp.recode) && cmpNum(op, sp.recode, right) === true);
+          if (scale.some((sp) => !Number.isFinite(sp.recode)) || cmpNum(op, 0, 0) === null) return raw("an answer-recode condition on a scale whose recodes are not all numbers");
+          if (!hit.length) return { t: "const", value: false };
+          const one = (sp: { id: string }): CExpr => ({ t: "cmp", ref: { kind: "question", id: qid, row: a, choice: sp.id }, op: "selected" });
+          return hit.length === 1 ? one(hit[0]) : { t: "group", op: "or", children: hit.map(one) };
+        }
+        /* a choice question: the choice's own recode, when it is selected; nothing when it is not */
+        const rc = choiceRecodes.get(qid)?.get(a);
+        if (rc === undefined || !Number.isFinite(rc)) return raw("an answer-recode condition on a choice with no numeric recode");
+        const ok = cmpNum(op, rc, right);
+        if (ok === null) return raw(`an answer-recode condition with operator ${x.Operator}`);
+        ref.choice = a;
+        return ok ? { t: "cmp", ref, op: "selected" } : { t: "const", value: false };
       }
       case "QuestionText": case "QuestionScore": return raw(`a ${part} condition`);
       default: return raw(`the locator part ${part} is not supported`);
@@ -903,6 +980,16 @@ function readExpression(x: Json, location: string, issues: Issue[]): CExpr {
     const field = str(x.LeftOperand).replace(/^e:\/\/Field\//, "");
     if (!field) return raw("no embedded field named");
     return { t: "cmp", ref: { kind: "embedded", id: field }, op, ...(right !== undefined ? { value: right } : {}) };
+  }
+  if (lt === "LoopAndMerge") {
+    /* "this is iteration 8": the left side names the block and the iteration's key, the right side is the current loop */
+    const it = /^(BL_\w+),\s*(\w+)$/.exec(str(x.LeftOperand));
+    if (it && /^lm:\/\/CurrentLoop$/.test(str(x.RightOperand))) {
+      if (op !== "eq" && op !== "ne") return raw(`a current-loop condition with operator ${x.Operator}`);
+      const of = loopSourceOf.get(it[1]);
+      if (of === undefined) return raw(`it asks which loop iteration this is, of a block (${it[1]}) that is not in the file or does not loop`);
+      return { t: "cmp", ref: { kind: "loop", id: "code", choice: it[2], ...(of ? { of } : {}) }, op };
+    }
   }
   if (lt === "LoopAndMerge" || lt === "LoopAndMergeField") return { t: "cmp", ref: { kind: "loop", id: str(x.LeftOperand).replace(/^lm:\/\/Field\//, "field") }, op, ...(right !== undefined ? { value: right } : {}) };
   return raw(`a ${lt || "?"} condition has no Rescript equivalent`);
