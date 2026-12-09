@@ -241,6 +241,7 @@ export const SANDBOX_API: Record<ApiMethod, { sig: string; effect: string; write
   closePopup: { sig: "rs.closePopup()", effect: "close the survey's popup" },
   goToPage: { sig: "rs.goToPage(pageIdOrCode)", effect: "ask to move to a page (the engine's navigation rule decides)" },
   goToSection: { sig: "rs.goToSection(blockIdOrName)", effect: "ask to move to a block / section" },
+  next: { sig: "rs.next()", effect: "press the page's own Next button, as the respondent would: validation and holds (a video still playing) apply, a disabled Next refuses, at most three presses per page" },
   getEmbedded: { sig: "rs.getEmbedded(name)", effect: "read an embedded field" },
   getCalc: { sig: "rs.getCalc(name)", effect: "read a calculated variable" },
   getTiming: { sig: "rs.getTiming()", effect: "READ-ONLY timing: {elapsedSeconds, pageSeconds, questionSeconds(code)} — null when the survey records no timing; there is no way to write paradata" },

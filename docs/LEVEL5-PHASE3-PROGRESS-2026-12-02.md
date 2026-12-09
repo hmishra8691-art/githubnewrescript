@@ -1330,6 +1330,30 @@ Not done:
 - None of the 417 real scripts was run in a browser; the browser test uses a file written for it.
 - Header scripts and custom CSS untouched. 23 wrapped scripts are refused by the script check.
 
+### Qualtrics scripts: the page, jQuery, video holds and answers (8 December, patch 0358)
+
+Detail and numbers: `docs/QSF-CORPUS-2026-12-08.md` section 7.
+
+- The Qualtrics layer is engine source (`qualtricsCompat.ts`); a behaviour carries `compat` and its script is
+  the author's code alone.
+- Scripts get the question's container, translated Qualtrics selectors and a jQuery subset over the sandbox's
+  copy of the page.
+- "Hold Next until the video ends" scripts become `requireComplete` on the question; the renderer now holds
+  Next for clips inside question text. Question text is memoised, which stops a playing clip being rebuilt.
+- Answer calls (`getSelectedChoices`, `setChoiceValue` and the rest) and `clickNextButton`, through a new
+  script call `next` that presses the survey's real Next.
+- On the 134 files: 705 of 1,057 scripts reproduced (577 running, 90 video settings, 38 native), from 455;
+  high findings 2,227 to 1,912.
+
+Not done:
+
+- No script from a real export was run in a browser; behaviour is shown only on files written for the tests.
+- 322 scripts stay off and 30 are refused by the script check; reasons and counts are in the report.
+- Untranslated Qualtrics selectors find nothing, silently.
+- A clip restarted on pause is imported as a plain hold.
+- Whether the Studio's behaviour editor keeps `compat` on save was not checked.
+- Header scripts and custom CSS untouched.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1430,3 +1454,4 @@ Tests:
 - Studio `pretestRequest.test.ts` (the sentences that ask for each, and those that do not).
 
 Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
+- 8 December, 0358: engine 3,097, import 228 (`qualtricsRuntime.test.ts` 14), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7.

@@ -5,6 +5,7 @@ import type {
   CanonicalSurveyOptions,
 } from "../canonical.js";
 import { applyRecode, recogniseQualtricsJs } from "../jsPatterns.js";
+import { videoGateOf } from "../qualtricsRuntime.js";
 import { plainText } from "../canonical.js";
 
 /**
@@ -772,8 +773,20 @@ function convertKnownJs(questions: Map<string, CanonicalQuestion>, qsfQ: Map<str
   const hide = (q: CanonicalQuestion) => { q.settings = { ...(q.settings ?? {}), hidden: true }; q.required = false; };
   const found = [...questions].map(([qid, q]) => ({ qid, q, cu: jsOf(q) })).filter((x) => x.cu).map((x) => ({ ...x, pattern: recogniseQualtricsJs(x.cu!.code) }));
 
+  /*
+   * 2026-12-08: "keep Next hidden until the video has ended" (with or without a guard against seeking ahead) is a
+   * setting of the question here — the survey holds Next for a video in the question's text itself. Read from
+   * what the script touches, not from one spelling of it (qualtricsRuntime.ts videoGateOf).
+   */
+  for (const { qid, q, cu } of found) {
+    const gate = cu ? videoGateOf(cu.code) : null;
+    if (!gate) continue;
+    q.settings = { ...(q.settings ?? {}), requireComplete: true, ...(gate.seekGuard ? { allowSeek: false } : {}) };
+    settle(qid, q, "converted", `the script that keeps Next hidden until the video has played to the end${gate.seekGuard ? " and returns a respondent who seeks ahead" : ""} became a setting of the question: Next is held until the video in the question's text (or, when it has none, on the page) has ended${gate.seekGuard ? ", and seeking past the furthest point watched is undone" : ""}. A video that cannot play does not hold the page.${gate.resumesOnPause ? " The script also restarted the video whenever it was paused; that is not reproduced — a respondent may pause, and Next still waits for the end." : ""} The code is kept, switched off, for reference.`, gate.resumesOnPause ? "low" : "info");
+  }
   /* first the questions that tick what they show: their choices become fixed, which the unions below read */
   for (const { qid, q, pattern } of found) {
+    if (q.custom.some((c) => c.converted)) continue;
     if (pattern?.kind !== "select_displayed" || !["single", "multi", "dropdown", "multi_dropdown"].includes(q.kind)) continue;
     const shown = shownBy(qid);
     if (!shown) continue;

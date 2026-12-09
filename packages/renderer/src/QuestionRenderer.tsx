@@ -62,6 +62,7 @@ import { announceSelection } from "./optionPopup";
 import { CellMultiDropdown } from "./cellMultiDropdown";
 import { TimeSelects } from "./TimeSelects";
 import { enhanceMediaCarousels } from "./mediaCarousel";
+import { useInlineMediaHold } from "./mediaGate";
 import { ZoomProvider, Zoomable, useZoom, enhanceZoomableImages } from "./Lightbox";
 import { CardFace, cardFrameClass } from "./CardFace";
 import { programmerCardClass, HiddenQuestionHead, ProgrammerFoot, type ProgrammerView } from "./programmerView";
@@ -3155,6 +3156,16 @@ function QuestionRendererCard(props: QRProps) {
   /* inserted media laid out as a carousel gets its ← → and dots (`mediaCarousel.ts`) */
   const cardRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => enhanceMediaCarousels(cardRef.current?.closest<HTMLElement>(".rs-card") ?? cardRef.current), [text, instruction]);
+  /*
+   * ONE OBJECT PER TEXT (2026-12-08). This React re-applies `dangerouslySetInnerHTML` whenever the prop OBJECT is
+   * new, even when the HTML in it is the same — so every re-render of the question (an option ticked, a hold
+   * released) rebuilt the question's text from scratch: a video in it started again, and anything holding one of
+   * its elements held a detached one. The object is now the same for as long as the text is.
+   */
+  const textHtml = React.useMemo(() => ({ __html: text }), [text]);
+  const instructionHtml = React.useMemo(() => ({ __html: instruction ?? "" }), [instruction]);
+  /* a <video> / <audio> written into the question's text holds Next until it has ended, when the question says so (mediaGate.tsx) */
+  useInlineMediaHold(cardRef, p.q.id, { on: !!p.q.settings.requireComplete, allowSeek: p.q.settings.allowSeek !== false }, [text, instruction]);
 
   // Variant renderer dispatch (family/variant architecture). Questions
   // without a variant — every pre-existing survey — fall through to the
@@ -3254,7 +3265,7 @@ function QuestionRendererCard(props: QRProps) {
           {pv && <HiddenQuestionHead q={p.q} pv={pv} />}
           <TextZoom deps={[text]} />
           {/* the block's content IS its text (`normalizeQuestionContent` moved any legacy HTML Content there) */}
-          <div {...anchor("text")} className="rs-qhtml" ref={cardRef} {...{ [SCOPE_ATTR]: textScope }} dangerouslySetInnerHTML={{ __html: text }} />
+          <div {...anchor("text")} className="rs-qhtml" ref={cardRef} {...{ [SCOPE_ATTR]: textScope }} dangerouslySetInnerHTML={textHtml} />
           {/* a content block's media was configured in the builder and never drawn (Prince 11 §4) */}
           <QuestionMedia q={p.q} anchor={anchor("media")} decorative={!!a11y?.decorative} altText={a11y?.altText} />
           {pv && <ProgrammerFoot q={p.q} pv={pv} />}
@@ -3316,19 +3327,19 @@ function QuestionRendererCard(props: QRProps) {
       {textIsDocument ? (
         <div className="rs-qtext rs-qhtml" {...anchor("text")}>
           {qNumber && <span className="rs-qnum" data-testid="rs-qnum">{qNumber} </span>}
-          <div {...{ [SCOPE_ATTR]: textScope }} dangerouslySetInnerHTML={{ __html: text }} />
+          <div {...{ [SCOPE_ATTR]: textScope }} dangerouslySetInnerHTML={textHtml} />
           {p.q.required && <span className="rs-required">*</span>}
         </div>
       ) : (
         <p className="rs-qtext" {...anchor("text")}>
           {qNumber && <span className="rs-qnum" data-testid="rs-qnum">{qNumber} </span>}
-          <span {...{ [SCOPE_ATTR]: textScope }} dangerouslySetInnerHTML={{ __html: text }} />
+          <span {...{ [SCOPE_ATTR]: textScope }} dangerouslySetInnerHTML={textHtml} />
           {p.q.required && <span className="rs-required">*</span>}
         </p>
       )}
       {instruction && (hasStyleBlock(instruction)
-        ? <div className="rs-qinstruction rs-qhtml" {...anchor("instruction")} {...{ [SCOPE_ATTR]: instructionScope }} dangerouslySetInnerHTML={{ __html: instruction }} />
-        : <p className="rs-qinstruction" {...anchor("instruction")} {...{ [SCOPE_ATTR]: instructionScope }} dangerouslySetInnerHTML={{ __html: instruction }} />)}
+        ? <div className="rs-qinstruction rs-qhtml" {...anchor("instruction")} {...{ [SCOPE_ATTR]: instructionScope }} dangerouslySetInnerHTML={instructionHtml} />
+        : <p className="rs-qinstruction" {...anchor("instruction")} {...{ [SCOPE_ATTR]: instructionScope }} dangerouslySetInnerHTML={instructionHtml} />)}
       {!MEDIA_OWNING_RENDERERS.has(variantDef?.renderer ?? `base:${p.q.type}`) && (
         <QuestionMedia q={p.q} anchor={anchor("media")} decorative={!!a11y?.decorative} altText={a11y?.altText} />
       )}

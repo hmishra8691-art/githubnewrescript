@@ -233,7 +233,8 @@ test("the fidelity report counts items per feature, with examples and reasons, a
   assert.equal(f.question.unsupported, 1); assert.deepEqual(f.question.examples.unsupported, ["QID28"]);
   assert.ok(f.question.partial >= 5 && f.question.reasons.length >= 2);
   assert.equal(f.loop.imported, 2); assert.equal(f.block_randomizer.imported, 1);
-  assert.equal(f.custom_js.unsupported, 2);
+  /* 2026-12-08: QID5's script (jQuery on its own text box, an embedded write, Next) runs through the Qualtrics script layer; the look-and-feel header script does not */
+  assert.equal(f.custom_js.unsupported, 1); assert.equal(f.custom_js.imported, 1);
   assert.equal(f.translation.imported, 22);
   assert.equal(f.asset.detected, 4);
   assert.match(a.rep.summary.join(" "), /Of \d+ source elements checked, \d+ came across as they were, \d+ with a change, \d+ could not be reproduced \(\d+(\.\d)?% as-is\)/);

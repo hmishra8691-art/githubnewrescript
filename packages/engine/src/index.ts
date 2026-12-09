@@ -329,3 +329,4 @@ export { STUDY_STAGES, STAGE_NAMES, AUTONOMY_LEVELS, ALWAYS_EXPLICIT, createStud
 export type { StudyStage, Autonomy, StageStatus, GateCheck, Checkpoint, PendingApproval, RunEvent, StudyRun, StudyFacts, StageSummary } from "./studyRun.js";
 export { assembleBrief, citeText } from "./multiBrief.js";
 export type { BriefSource, Citation, FactKey, BriefFact, BriefConflict, ReuseSuggestion, QuotaOffer, MultiBrief } from "./multiBrief.js";
+export * from "./qualtricsCompat.js";

@@ -50,7 +50,9 @@ const DROP_ATTR = /^(on|src|srcset|href|xlink|action|formaction|srcdoc|poster|no
 const MAX_NODES = 6000, MAX_TEXT = 2000, MAX_DEPTH = 60, MAX_OPS = 2000;
 
 /** the tags a script may create, and the attributes each may carry */
-const CREATE_TAGS = new Set(["div", "span", "p", "b", "i", "u", "em", "strong", "small", "sub", "sup", "br", "hr", "ul", "ol", "li", "a", "button", "label", "h1", "h2", "h3", "h4", "h5", "h6", "code", "pre", "blockquote", "section", "header", "footer", "nav", "aside", "mark", "kbd", "abbr"]);
+const CREATE_TAGS = new Set(["div", "span", "p", "b", "i", "u", "em", "strong", "small", "sub", "sup", "br", "hr", "ul", "ol", "li", "a", "button", "label", "h1", "h2", "h3", "h4", "h5", "h6", "code", "pre", "blockquote", "section", "header", "footer", "nav", "aside", "mark", "kbd", "abbr",
+  /* 2026-12-08: a table a script builds itself (a comparison grid, a conjoint profile card) — layout only, it carries nothing a <div> could not */
+  "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col"]);
 const TOKEN = /^[A-Za-z_][\w:-]{0,63}$/;
 
 /**
@@ -278,6 +280,8 @@ export class DomBridge {
       else if (n === "id" && /^[\w-]{1,60}$/.test(v)) el.setAttribute("id", v);
       else if (n === "type" && tag === "button") el.setAttribute("type", "button");
       else if (n === "for" && tag === "label" && /^[\w-]{1,60}$/.test(v)) el.setAttribute("for", v);
+      else if ((n === "colspan" || n === "rowspan") && (tag === "td" || tag === "th") && /^\d{1,3}$/.test(v)) el.setAttribute(n, v);
+      else if (n === "scope" && tag === "th" && /^(row|col|rowgroup|colgroup)$/.test(v)) el.setAttribute("scope", v);
       else if (attrAllowed(n)) el.setAttribute(n, v);
     }
     if (tag === "button" && !el.hasAttribute("type")) el.setAttribute("type", "button");

@@ -198,6 +198,8 @@ __MICRO__
     /* SECTION NAVIGATION: a request the HOST checks with the engine's rule (refused jumps are logged with the reason) */
     goToPage: function (pageIdOrCode) { send("goToPage", [pageIdOrCode == null ? "" : String(pageIdOrCode)]); },
     goToSection: function (blockIdOrTitle) { send("goToSection", [blockIdOrTitle == null ? "" : String(blockIdOrTitle)]); },
+    /* press the page's own Next, as the respondent would: validation and holds apply; the host refuses when Next is not available */
+    next: function () { send("next", []); },
     log: function () { send("log", Array.prototype.map.call(arguments, String)); },
     /*
      * ONE FIELD, ONE HANDLE (audit 2026-11-17, P1-03): rs.field("Q3").set(rs.field("S1").value()).then(() => rs.field("Q3").lock()).

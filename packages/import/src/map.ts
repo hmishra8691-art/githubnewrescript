@@ -1,12 +1,13 @@
 import { SurveyDefinition, PanelConfig, Localization, LanguageConfig, resolveVariant, type Condition, type FlowNode, type Question, type ImportMapEntry, type Quota } from "@rescript/schema";
 import { reconstruct, type Reconstruction } from "./reconstruct.js";
-import { rowColumn, runQualityCheck, listBlocks, constantCondition, recordTranslation, codeGate, gateReason, ensureBranchNames, reviewSurvey, validateUxScript } from "@rescript/engine";
+import { rowColumn, runQualityCheck, listBlocks, constantCondition, recordTranslation, codeGate, gateReason, ensureBranchNames, reviewSurvey, validateUxScript, runnableUxScript, compileStyle } from "@rescript/engine";
 import type {
   CanonicalSurvey, CanonicalQuestion, CanonicalQuota, CanonicalOption, CExpr, CFlow, CSkipTarget, Issue, CanonicalKind, CanonicalEmbeddedField, InventoryItem,
 } from "./canonical.js";
 import { plainText, canonicalStats, exprHasRaw, type CanonicalStats } from "./canonical.js";
 import { analyzeQualtricsJs, type JsMigration } from "./jsMigrate.js";
 import { wrapQualtricsScript } from "./qualtricsRuntime.js";
+import type { QualtricsCompatConfig } from "@rescript/engine";
 
 /**
  * THE RESCRIPT MAPPING ENGINE (§5–§9, §15, §24–§25, §27, §31).
@@ -193,8 +194,8 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
    * behaviour on its question, switched on (qualtricsRuntime.ts). It is checked against the finished survey below
    * and switched off again, with the reason, if the survey-script check refuses it.
    */
-  const runtimeScripts: { behaviorId: string; questionId: string; location: string; variable: string; script: string; fields: string[]; uses: string[]; computed: boolean }[] = [];
-  const scriptFor = (cu: CanonicalSurvey["custom"][number], questionId: string | null) => {
+  const runtimeScripts: { behaviorId: string; questionId: string; location: string; variable: string; body: string; config: QualtricsCompatConfig; names: string[]; fields: string[]; uses: string[]; styles: string[]; computed: boolean }[] = [];
+  const scriptFor = (cu: CanonicalSurvey["custom"][number], questionId: string | null, own?: { code: string; kind: QualtricsCompatConfig["kind"]; choices: QualtricsCompatConfig["choices"] }) => {
     /* S0b D3: the code gate's verdict travels with it, so whoever reviews it sees it before switching it on (it cannot be switched on while it fails) */
     const gate = codeGate(cu.code, "logic");
     const verdict = gate.ok ? "Script check: passes. " : `Script check: refused — ${gateReason(gate)}. `;
@@ -209,9 +210,9 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       /* the adapter already rebuilt this script's behaviour with native features (qsf.ts convertKnownJs): that is the verdict */
       /* a script a native setting already reproduces WHOLE (a minimum time on the page, and nothing else) stays that setting; one that also writes fields runs as written, so the writes happen too */
       const wholeNative = read.verdict === "native" && !read.writes.embedded.length;
-      const wrapped = !cu.converted && !wholeNative && questionId && cu.role !== "header" ? wrapQualtricsScript(cu.code, cu.location.split(/\s|·/)[0]) : null;
+      const wrapped = !cu.converted && !wholeNative && questionId && cu.role !== "header" ? wrapQualtricsScript(cu.code, { qid: cu.location.split(/\s|·/)[0], id: questionId, ...(own ?? {}) }) : null;
       const runs = wrapped?.ok ? `it runs as a survey script on its question, through the Qualtrics script layer (${wrapped.uses!.join(", ")})` : "";
-      if (wrapped?.ok && questionId) runtimeScripts.push({ behaviorId: uid("ux_qjs"), questionId, location: cu.location, variable: qBySource.get(cu.location.split(/\s|·/)[0])?.variable ?? cu.location, script: wrapped.script!, fields: wrapped.fields!, uses: wrapped.uses!, computed: !!wrapped.computedFields });
+      if (wrapped?.ok && questionId) runtimeScripts.push({ behaviorId: uid("ux_qjs"), questionId, location: cu.location, variable: qBySource.get(cu.location.split(/\s|·/)[0])?.variable ?? cu.location, body: wrapped.body!, config: { qid: cu.location.split(/\s|·/)[0], id: questionId, code: own?.code ?? "", kind: own?.kind ?? "other", choices: own?.choices ?? [], ids: {}, codes: {} }, names: wrapped.names!, fields: wrapped.fields!, uses: wrapped.uses!, styles: wrapped.styles ?? [], computed: !!wrapped.computedFields });
       const a: typeof read = cu.converted ? { ...read, verdict: "native", translated: undefined, native: { kind: "rules", detail: cu.converted }, summary: `Native: ${cu.converted}` }
         : wrapped?.ok ? { ...read, verdict: "native", translated: undefined, native: { kind: "rules", detail: runs }, summary: `Runs: ${runs}.` }
         : wrapped && read.verdict !== "native" ? { ...read, summary: `${read.summary} Not run as it is, because it ${wrapped.reasons!.join("; and it ")}.` } : read;
@@ -315,6 +316,8 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
         /* a constant sum's target, from its "must add to N" rule — the renderer draws the running total against it */
         ...(cq.kind === "constant_sum" && cq.validation.some((v) => v.kind === "sum_equals" && typeof v.value === "number") ? { sumTarget: cq.validation.find((v) => v.kind === "sum_equals")!.value as number } : {}),
         ...(cs.defaultValue !== undefined ? { defaultValue: cs.defaultValue } : {}),
+        /* a video in the question's text must be watched to the end (a Qualtrics video-gate script, qualtricsRuntime.ts videoGateOf) */
+        ...(cs.requireComplete === true ? { requireComplete: true, ...(cs.allowSeek === false ? { allowSeek: false } : {}) } : {}),
         ...(cs.headerRepeat === "auto" || cs.headerRepeat === "off" || typeof cs.headerRepeat === "number" ? { headerRepeat: cs.headerRepeat } : {}),
         ...(cs.fieldLabelPosition === "left" || cs.fieldLabelPosition === "above" || cs.fieldLabelPosition === "right" ? { fieldLabelPosition: cs.fieldLabelPosition } : {}),
         /* "I don't know" (engine dontKnow.ts): only where the source asked for it, and only on a type that can carry it */
@@ -368,7 +371,7 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     // notes carry what the source said and could not be reproduced
     const notes = [...cq.notes];
     // custom code is preserved, never run: a DISABLED script on the question (see `scripts` below)
-    for (const cu of cq.custom) { notes.push(`custom ${cu.language} (${cu.role}) kept, disabled, in Scripts`); scripts.push(scriptFor(cu, id)); }
+    for (const cu of cq.custom) { notes.push(`custom ${cu.language} (${cu.role}) kept, disabled, in Scripts`); scripts.push(scriptFor(cu, id, { code, kind: cq.kind === "single" || cq.kind === "dropdown" ? "single" : cq.kind === "multi" || cq.kind === "multi_dropdown" ? "multi" : (cq.kind === "text" || cq.kind === "numeric") && !cq.rows.length ? "text" : "other", choices: Array.isArray(q.options) ? cq.options.map((o, i): [string, string | number, string | number] => [o.sourceId, (opts[i] as { code: string | number }).code, o.code]) : [] })); }
     /* 2026-11-13: a note the source wrote about the question travels with it, verbatim, as the programmer's note */
     for (const sn of cq.sourceNotes ?? []) notes.push(`Note in the source: “${sn}”`);
     if (notes.length) q.notes = `Imported from ${c.source.platform} ${cq.sourceId} (${cq.sourceType}).\n${notes.join("\n")}`;
@@ -934,8 +937,12 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
   /* the scripts that run: one UX behaviour each, on its question; and the embedded fields they write that the flow does not declare */
   if (runtimeScripts.length) {
     const r = raw as { ux?: { styles?: unknown[]; animations?: unknown[]; behaviors?: unknown[] }; embeddedData?: { name: string; label?: string }[]; flow?: unknown[] };
-    r.ux = { styles: r.ux?.styles ?? [], animations: r.ux?.animations ?? [], behaviors: [...(r.ux?.behaviors ?? []), ...runtimeScripts.map((x) => ({
-      id: x.behaviorId, label: `Qualtrics script · ${x.variable}`.slice(0, 160), target: { kind: "question", questionId: x.questionId }, effects: [], script: x.script, enabled: true,
+    /* a <style> the script wrote out in full is the survey's own style now, scoped to the question the script is on */
+    const scriptStyles = runtimeScripts.flatMap((x) => x.styles.map((css, i) => ({ id: `${x.behaviorId}_css${i + 1}`, label: `Styles from the script on ${x.variable}`.slice(0, 160), target: { kind: "question", questionId: x.questionId }, rules: [], css: css.slice(0, 20000), createdAt: now })));
+    r.ux = { styles: [...(r.ux?.styles ?? []), ...scriptStyles], animations: r.ux?.animations ?? [], behaviors: [...(r.ux?.behaviors ?? []), ...runtimeScripts.map((x) => ({
+      id: x.behaviorId, label: `Qualtrics script · ${x.variable}`.slice(0, 160), target: { kind: "question", questionId: x.questionId }, effects: [], script: x.body, enabled: true,
+      /* run inside the Qualtrics script layer (engine qualtricsCompat.ts), which is told where this question and the ones the code names are here */
+      compat: { kind: "qualtrics", config: { ...x.config, ids: Object.fromEntries([[x.config.qid, x.questionId], ...x.names.flatMap((n): [string, string][] => (idOf.get(n) ? [[n, idOf.get(n)!]] : []))]), codes: Object.fromEntries(x.names.flatMap((n): [string, string][] => { const b = built.find((y) => y.id === idOf.get(n)); return b ? [[n, String(b.code)]] : []; })) } },
       notes: `Imported from Qualtrics (${x.location}) and run as written, through the Qualtrics script layer: ${x.uses.join(", ")}.`.slice(0, 600), createdAt: now,
     }))] };
     const declared = new Set<string>((r.embeddedData ?? []).map((e) => e.name));
@@ -959,7 +966,9 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
   for (const x of runtimeScripts) {
     const b = def.ux?.behaviors.find((y) => y.id === x.behaviorId);
     if (!b) continue;
+    /* the author's code is what the check reads; the whole of what the frame runs must also parse */
     const check = validateUxScript(b.script ?? "", def);
+    if (!check.errors.length) { try { new Function("rs", runnableUxScript(b)); } catch (e) { check.errors.push(`with the script layer it does not parse: ${(e as Error).message}`); } }
     const at = all.findIndex((i) => i.location === `${x.location} · JavaScript` && /runs custom JavaScript/.test(i.message));
     if (check.errors.length) {
       b.enabled = false;
@@ -971,6 +980,13 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       continue;
     }
     if (at >= 0) all[at] = { ...all[at], type: "converted", severity: "low", message: `${x.variable}: its JavaScript runs here as written, as a script on the question (${x.uses.join(", ")}).`, suggestion: "Test the question in preview; the script is under Styles and behaviours.", autoAttempted: true };
+    /* its styles: one the survey's CSS check refuses is left out (it would be dropped at run time anyway), and said */
+    for (const st of (def.ux?.styles ?? []).filter((y) => y.id.startsWith(`${x.behaviorId}_css`))) {
+      const c = compileStyle(def, st);
+      if (!c.errors.length) continue;
+      def.ux!.styles = def.ux!.styles.filter((y) => y.id !== st.id);
+      all.push({ location: `${x.location} · JavaScript`, type: "converted", severity: "medium", message: `${x.variable}: the styles its script adds could not be carried over (${c.errors[0]}), so what the script builds is shown unstyled.`, suggestion: "Add the styles under Styles and behaviours.", autoAttempted: true, refs: [x.questionId] });
+    }
     if (x.computed) all.push({ location: `${x.location} · JavaScript`, type: "converted", severity: "medium", message: `${x.variable}: its script writes embedded fields whose names it works out as it runs. Each is stored only if the survey declares a field of that name; one it does not declare is skipped and noted in the script log.`, suggestion: "Run the question in preview and check the script log for “was not stored”; declare any field it names in the flow's Embedded Data.", autoAttempted: true, refs: [x.questionId] });
   }
   /* 2026-11-07: every imported branch (a source's branch / splitter) gets a name and every path a label from its condition, unique in the survey — renameable afterwards like any other */

@@ -221,8 +221,12 @@ test("Qualtrics corpus 3: a field set inside a branch is set; a cross quota's ce
   const pick = (considered: number[]) => (walkSurvey(def, "deepest", 2, { force: { [by("Portfolio_Awareness").id]: [1, 3, 5], [by("Portfolio_Consideration").id]: considered, [by("Portfolio_Preference").id]: undefined }, keepState: true }).state!.answers as Record<string, unknown>)[by("Portfolio_Preference").id];
   assert.equal(pick([3]), "3", "one brand considered → it is the preference");
   assert.equal(pick([3, 5]), undefined, "two → the respondent chooses");
-  /* what is not reproduced is said for what it is */
-  assert.equal(a.report!.risks.high.filter((i) => /Next hidden until the video has played/.test(i.message)).length, 9);
+  /* 2026-12-08: the nine "Next hidden until the video has played" scripts used to be reported as not reproduced; each is now the question's own "watch to the end" setting (renderer useInlineMediaHold), with seeking ahead undone */
+  assert.equal(a.report!.risks.high.filter((i) => /Next hidden until the video has played/.test(i.message)).length, 0);
+  const gated = def.questions.filter((x) => x.settings.requireComplete === true);
+  assert.equal(gated.length, 9);
+  assert.ok(gated.every((x) => x.settings.allowSeek === false && /<video/i.test(x.text)), "each has its video in its own text, and the guard against seeking ahead");
+  assert.equal(a.result!.issues.filter((i) => /became a setting of the question: Next is held until the video/.test(i.message)).length, 9);
 });
 
 test("Qualtrics corpus 5: a script that does nothing here is not a risk", async () => {

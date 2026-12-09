@@ -394,3 +394,131 @@ Why the 579 do not run (a script can have several reasons):
 - The older "translated logic script" path (`jsMigrate.ts` `translate`) produces code that could
   not run for nested hooks. It is no longer used for scripts that wrap; for the rest it still
   attaches its translation switched off. It should be removed or rebuilt.
+
+## 7. The page, jQuery, video and answers (third pass, same day)
+
+Section 6 ended with 579 scripts kept switched off. This pass takes the three largest reasons.
+
+### How
+
+**The layer moved into the engine.** The Qualtrics object is now source text in
+`packages/engine/src/qualtricsCompat.ts`, and a behaviour that needs it carries
+`compat: { kind: "qualtrics", config }` beside the author's code. The frame runs
+`runnableUxScript(behaviour)`: the layer, then the author's code inside a function whose
+`document`, `jQuery`, `$` and `$j` are the layer's, then the start call. The stored script is
+the author's code and nothing else, so the 20,000-character limit applies to what the author
+wrote and one layer serves every script.
+
+**1. The question's container and jQuery.** A survey script already sees a copy of its page and
+asks for changes rather than making them. On that:
+
+- `getQuestionContainer`, `getQuestionTextContainer`, `getChoiceContainer` and
+  `questionContainer` return the question's element on this page.
+- Selectors written for Qualtrics' page are translated to this one: `#NextButton`, `#QIDn`,
+  `.QuestionText`, `.InputText` / `.TextEntryBox`, `.Selection` / `.LabelWrapper`.
+- A jQuery subset: finding (`find`, `closest`, `parent`, `children`, `filter`, `not`, `is`,
+  `eq`, `first`, `last`), events (`on`, `bind`, `one`, `off`, `click`, `change`, `keyup`,
+  `keydown`, `blur`, `focus`, `hover`), showing and hiding (with the slide and fade names),
+  `css`, classes, `attr`, `prop`, `data`, reading `val`, `text`, `html`, adding and removing
+  elements, `ready`, and the static `each`, `trim`, `isArray`, `inArray`, `extend`, `map`.
+  A click handler put on Next becomes a submit handler.
+- Elements a script builds go through the page bridge's allow list, which now includes table
+  elements. `<style>` text a script adds as a fixed string is carried into the survey's own
+  styles, after the same check every style gets.
+
+**2. Hold Next until the video ends.** These scripts are not run. The importer recognises the
+shape (hide Next, show it on the clip's `ended`, optionally undo seeking) and sets the
+question's `requireComplete` (and `allowSeek: false` when the script undid seeking). The
+renderer now honours that for a `<video>` or `<audio>` inside the question's text: Next is held
+until each clip on the question has ended, seeking ahead is undone when not allowed, and a clip
+that fails to load releases the hold rather than trapping the respondent. This is the survey
+telling the page when a clip finished, done once in the renderer instead of per script.
+
+A fault found on the way: the question text was handed to React as a new object on every
+render, so the text's elements were rebuilt whenever anything on the page changed, and a
+playing clip was thrown away with them. The text is now memoised. This affected every survey
+with media in question text, not only imports.
+
+**3. Answers and Next.** `getChoices`, `getSelectedChoices`, `getChoiceRecodeValue`,
+`getChoiceValue`, `getTextValue`, `getChoiceDisplayed`, `setChoiceValue` and
+`setChoiceValueByRecodeValue` work on the survey's answer calls, with Qualtrics' choice ids and
+recodes mapped to this survey's option codes by the importer. `clickNextButton` waits for the
+script's own writes to land, then asks the survey to go on through a new script call, `next`.
+The survey presses its real Next button, so validation and required answers still apply; it
+waits up to four seconds if Next is held, and refuses after three presses on one page.
+
+A script is still switched on only when everything it uses is something the layer has. What is
+refused is listed below with counts.
+
+### Measured on the 134 files
+
+| Question scripts in live questions | 1,057 |
+| --- | ---: |
+| Run here as written, switched on | 577 (in 29 files) |
+| Video holds, now a setting on the question | 90 |
+| Reproduced by other native features (as before) | 38 |
+| Wrapped, but refused by the survey-script check | 30 |
+| Still kept switched off | 322 |
+
+| | First pass | Second | Now |
+| --- | ---: | ---: | ---: |
+| Scripts reproduced | 41 | 455 | 705 |
+| High findings, all files | 2,644 | 2,227 | 1,912 |
+| Files with no high finding | | 52 | 59 |
+| Files passing the publish check | 95 | 95 | 95 |
+
+The 30 refused by the check: `prototype` 17, `window` 9, a `for` without braces 4.
+
+Why the rest do not run (a script can have several reasons):
+
+| Reason | Scripts |
+| --- | ---: |
+| Changes a field directly (`.val(x)`, `.value =`, `.click()`, `trigger`) | 75 |
+| Hides Next and nothing in it brings Next back | 71 |
+| Limits typing by changing the field (`maxLength`) | 70 |
+| Reads Qualtrics' own page markup, which this page does not have | 70 |
+| Reads ticked choices from the page's fields (`:checked`) | 67 |
+| A browser facility a survey script does not have | 55 |
+| Works on a video or audio element beyond a plain hold | 54 |
+| Piped text the layer does not fill in | 34 |
+| Cancels an event (`preventDefault`, blocking paste) | 33 |
+| Builds an element a survey script may not create | 21 |
+| A Qualtrics call the layer does not have | 10 |
+| Other (`<style>` worked out as it runs, `this.value`, `this.addOnPageSubmit`) | 10 |
+
+### Tested
+
+- `qualtricsRuntime.test.ts`, now 14 tests: the container and jQuery calls, the answer calls
+  with id and recode mapping, `clickNextButton`, the video shape and its two options, and each
+  refusal with its reason.
+- `scripts/qsf-script-page-test.mjs`, 10 checks **in the real runtime preview**, in a browser:
+  jQuery on Qualtrics selectors counting keys in a text field and writing the count; a hidden
+  coding page that ticks an answer and presses Next by itself; a table built with jQuery,
+  styled by CSS the script carried; Next held while a clip plays, a seek ahead undone, Next
+  released at the end.
+- `scripts/qsf-script-runtime-test.mjs`: the 7 checks of section 6 still pass.
+- Full suites after the change: engine 3,097, import 228, renderer 12, schema 20, Studio 1,393,
+  runtime 183, none failing.
+
+### Not done
+
+- **No script from a real export was run in a browser.** The 577 pass the wrap check and the
+  survey-script check. The browser tests use files written for them in the corpus's shapes.
+  That each real script behaves as in Qualtrics is not demonstrated.
+- **Selectors.** Only the listed Qualtrics selectors are translated. A script that looks for
+  another Qualtrics class or id runs, finds nothing, and does nothing; the import does not
+  detect that case apart from the markup it knows to refuse.
+- **The 322 and the 30.** Largest next steps: direct field changes and `:checked` reads could
+  be mapped onto the answer calls (about 140); `maxLength` could become the question's own
+  length rule (70); the check could allow `prototype` and `window` for reads the layer can
+  serve (26). Blocking paste and cancelling events cannot be done from a sandboxed script at
+  all and would need a native setting.
+- **Video.** A script that restarts a paused clip is imported as a plain hold; the restart is
+  not reproduced. The 54 that do more with a clip than hold Next stay off.
+- **Studio.** Whether the Studio's behaviour editor keeps `compat` when such a behaviour is
+  edited and saved was not checked. If it drops it, the script would stop running after an
+  edit.
+- `jQuery.trigger` only logs; `val(x)` is refused rather than routed to an answer call.
+- Header scripts and custom CSS remain untouched, as in section 6.
+- The repository's own small QSF fidelity corpus has an `expected.json` that drifted before
+  this work; it was not corrected here.

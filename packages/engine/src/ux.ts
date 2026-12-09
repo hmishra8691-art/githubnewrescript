@@ -687,7 +687,9 @@ export const UX_SCRIPT_API = ["listen", "getAnswer", "getQuestion", "getBlock", 
   /* S5b (TE-12): read-only timing */
   "getTiming",
   /* audit 2026-11-17 (P1-03): lock / unlock a field (never a required unanswered one) and the per-field handle rs.field(code) */
-  "lock", "unlock", "field"] as const;
+  "lock", "unlock", "field",
+  /* 2026-12-08: press the page's own Next (validation and holds apply) */
+  "next"] as const;
 /** S1a: the rs calls that ask the host to write (each returns a promise of { ok, reason }) */
 export const UX_SCRIPT_WRITES = ["setAnswer", "setEmbedded", "setCalc", "flag"] as const;
 const TARGET_FIRST = new Set(["addClass", "removeClass", "toggleClass", "animate", "setStyle", "clearStyle", "show", "hide", "showMessage", "hideMessage", "scrollTo", "focus", "lock", "unlock", "field"]);
@@ -753,7 +755,8 @@ export function validateUxScript(code: string, def: SurveyDefinition): ScriptChe
   if (usedApi.some((u) => FILLS.has(u.name)) || /\.\s*(value|checked|selectedIndex|selected)\s*=(?!=)|\bdispatchEvent\b/.test(bare)) warnings.push("to write an answer from a script use rs.setAnswer(code, value) — the survey checks it like the respondent's own input; prefer a default value, a punch rule or a calculation when they can say it");
   if (usedApi.some((u) => FILLS.has(u.name)) || /\.\s*(value|checked|selectedIndex|selected)\s*=(?!=)|\bdispatchEvent\b/.test(bare)) errors.unshift("scripts cannot fill in or change answers — to start a question with an answer, set its default value (the set_default_value action, or Properties → Default value)");
   for (const u of usedApi) if (!(UX_SCRIPT_API as readonly string[]).includes(u.name) && !FILLS.has(u.name)) errors.push(`rs.${u.name} is not part of the survey api (${UX_SCRIPT_API.join(", ")})`);
-  if (!usedApi.length && !/(^|[^\w$.])document(?![\w$])/.test(bare)) warnings.push("the script uses neither the rs api nor the document, so it cannot change anything");
+  /* a script kept from Qualtrics reaches the survey through the Qualtrics object its layer gives it (qualtricsCompat.ts) */
+  if (!usedApi.length && !/(^|[^\w$.])(document|Qualtrics)(?![\w$])/.test(bare)) warnings.push("the script uses neither the rs api nor the document, so it cannot change anything");
   const firstString = (at: number) => { const s = strings.find((x) => x.start >= at && /^\s*\(\s*$/.test(bare.slice(at, x.start))); return s?.value; };
   const seenListen = new Set<string>();
   for (const u of usedApi) {

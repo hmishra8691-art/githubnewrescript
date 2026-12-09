@@ -5,7 +5,7 @@ import {
   UX_PRESET_FRAMES, checkDeclarations, compileUxCss, evaluateUxTriggers, resolveUxTarget, uxAnimationNeedsRuntime,
   uxPlayToken, uxSelector, uxToken, uxAnswered, uxSelectedCodes, defaultUxLookups, validateUxScript, UX_SCRIPT_EVENT_ALIASES,
   uxGuardHolds, createResponseState, guardScriptLoops, popupUiFor, type ResponseState, type ScriptWrite,
-  codeGate, gateReason, isComponentBehavior,
+  codeGate, gateReason, isComponentBehavior, runnableUxScript,
 } from "@rescript/engine";
 import { DomBridge, answerLockReason, HIDING_STYLE } from "./uxDom";
 import { uxSandboxDoc } from "./uxSandbox";
@@ -444,6 +444,8 @@ export function UxLayer(p: UxLayerProps) {
     const look = defaultUxLookups(def);
     const hosts: ScriptHost[] = [];
     for (const b of withScript) {
+      /* how many times this script has asked for Next on this page (rs.next is bounded — see its case below) */
+      let nextPresses = 0;
       /*
        * One reporter for everything a script says. The Studio's preview and a
        * test interview show it in the inspector; EVERY mode also writes
@@ -547,7 +549,7 @@ export function UxLayer(p: UxLayerProps) {
             const tree = dom.tree();
             dom.primed(tree);
             // loops are bounded, not banned: every loop body counts its iterations (see guardScriptLoops)
-            post({ type: "init", code: guardScriptLoops(b.script!).code, tree, answers: answersByCode(), ...readsRef.current(), meta: { questions, block: p.blockId ? { id: p.blockId } : null, page: p.pageId ? { id: p.pageId, index: p.pageIndex ?? null } : null } });
+            post({ type: "init", code: guardScriptLoops(runnableUxScript(b)).code, tree, answers: answersByCode(), ...readsRef.current(), meta: { questions, block: p.blockId ? { id: p.blockId } : null, page: p.pageId ? { id: p.pageId, index: p.pageIndex ?? null } : null } });
             dom.watch((t) => post({ type: "sync", tree: t }));
             frame.contentWindow?.postMessage({ __rsux: 1, type: "event", ev: "page", target: "self", self: true, payload: {} }, "*");
             break;
@@ -618,6 +620,29 @@ export function UxLayer(p: UxLayerProps) {
               if (r.ok) { report(`${fn}("${target}") — navigated`); trace({ kind: "effect", op: "navigate", target: { kind: "page", pageId: target } as UxTarget, count: 1 }); }
               else { report(`${fn}("${target}") refused: ${r.reason ?? "not allowed"}`, "warn", "navigation_refused"); trace({ kind: "refused", text: `${fn}("${target}") refused: ${r.reason ?? "not allowed"}` }); }
             }, 0);
+            break;
+          }
+          case "next": {
+            /*
+             * rs.next() (2026-12-08) — PRESS NEXT, as the respondent would. The page's own button is clicked, after
+             * the current event has finished, so validation, holds (a video still playing, a save in flight) and the
+             * page's own submit handlers all apply exactly as they do to a person. A script cannot skip any of them:
+             * a disabled Next refuses. Bounded per page, so a script that presses Next on a page that will not
+             * advance (a required question left empty) does not hammer the button.
+             */
+            if (++nextPresses > 3) { if (nextPresses === 4) report("rs.next() refused: this script has already pressed Next three times on this page", "warn", "navigation_refused"); break; }
+            /* Next is briefly disabled while a page settles (the previous page is still being saved); a script that runs as its page opens waits for it, up to 4 s */
+            const started = Date.now();
+            const press = () => {
+              if (!frame.isConnected) return; // the page this script was on has gone
+              const btn = (root.ownerDocument ?? document).querySelector<HTMLButtonElement>('[data-testid="rs-next"]');
+              if (btn?.disabled && Date.now() - started < 4000) { setTimeout(press, 150); return; }
+              const why = !btn ? "this page has no Next button" : btn.disabled ? "Next is not available (the page is held — a video still playing, a required wait)" : null;
+              if (why) { report(`rs.next() refused: ${why}`, "warn", "navigation_refused"); trace({ kind: "refused", text: `rs.next() refused: ${why}` }); return; }
+              btn!.click();
+              report("rs.next() — pressed Next"); trace({ kind: "effect", op: "navigate", target: { kind: "button", button: "next" } as UxTarget, count: 1 });
+            };
+            setTimeout(press, 0);
             break;
           }
           case "setAnswer":

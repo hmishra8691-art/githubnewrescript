@@ -155,6 +155,14 @@ export const UxBehavior = z.object({
    * pipeline by `migrateLegacyCustomCode` so they keep running.
    */
   source: z.enum(["question_custom_js", "branding_custom_js", "copilot_custom_code"]).optional(),
+  /**
+   * A script kept as it was written for ANOTHER PLATFORM (2026-12-08). The frame runs it inside that platform's
+   * layer — for "qualtrics", a `Qualtrics` object, the page and jQuery as its scripts expect them, all on the `rs`
+   * api (engine `qualtricsCompat.ts`). `script` stays the author's own code, and is what the script check reads;
+   * `config` is what the layer needs to know about this survey (the question's id, code and choices here).
+   * Absent on every script written for this platform.
+   */
+  compat: z.object({ kind: z.literal("qualtrics"), config: z.record(z.any()) }).optional(),
   once: z.boolean().optional(),
   /**
    * …and only while this holds. A behaviour used to be one event and a list of
