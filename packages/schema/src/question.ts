@@ -576,6 +576,12 @@ export const CarryForward = z.object({
    */
   columns: z.array(z.union([z.string(), z.number()])).optional(),
   /**
+   * GRID sources only (2026-12-10): the opposite — keep the rows where NONE of these columns was chosen ("the
+   * brands NOT rated Excellent", a Qualtrics "unselected choices for answer"). Use with `filter: "displayed"`: a row
+   * the respondent saw and left unanswered counts as not chosen. Applied where `columns` is.
+   */
+  notColumns: z.array(z.union([z.string(), z.number()])).optional(),
+  /**
    * WHAT IS INHERITED, AND HOW IT READS HERE (2026-11-13). All by SOURCE CODE, so the link to the source question
    * stays live and the stored answer is always the source's own code:
    *

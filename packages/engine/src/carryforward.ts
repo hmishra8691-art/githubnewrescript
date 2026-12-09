@@ -173,7 +173,8 @@ export function codesFrom(
 
 /** A grid whose answer is keyed by row: its rows are the items a list draws from. */
 function rowsAreItems(q: Question): boolean {
-  return q.rows.length > 0 && gridAxes(q).isGrid;
+  /* 2026-12-10: a grid whose rows are themselves carried has none written on it, and its items are still its rows — without this, a list carried on from it was its scale points */
+  return (q.rows.length > 0 || q.carryForward?.into === "rows") && gridAxes(q).isGrid;
 }
 
 /**
@@ -220,6 +221,12 @@ function carriedOptions(cf: CarryForward, ctx: EvalContext): Option[] {
     const answer = lookupAnswer(ctx.state.answers, src.id, ctx.loop);
     const cells = answer && typeof answer === "object" && !Array.isArray(answer) ? answer as Record<string, unknown> : {};
     codes = codes.filter((c) => rowHoldsColumn(cells[String(c)], cf.columns!));
+  }
+  /* 2026-12-10: and its opposite — the rows where NONE of these columns was chosen (schema `notColumns`) */
+  if (cf.notColumns?.length && rowsAreItems(src)) {
+    const answer = lookupAnswer(ctx.state.answers, src.id, ctx.loop);
+    const cells = answer && typeof answer === "object" && !Array.isArray(answer) ? answer as Record<string, unknown> : {};
+    codes = codes.filter((c) => !rowHoldsColumn(cells[String(c)], cf.notColumns!));
   }
   /* 2026-11-13: + always, − exclude (exclude wins), in the source's own order when both sets are known */
   const always = new Set((cf.always ?? []).map(String));
@@ -274,7 +281,9 @@ function withOwn<T extends { code: string | number }>(carried: T[], own: T[], ke
 function optionFromSource(src: Question, code: string | number, def: SurveyDefinition): Option {
   /* a grid's carried item is a ROW — its code can equal a scale point's
    * ("1".."5" both ways), which lent a brand the label "Strongly agree" */
-  const opt = rowsAreItems(src) && src.rows.some((r) => String(r.code) === String(code))
+  /* 2026-12-10: …and when the grid's rows are themselves carried there is no row written on it to find: the item
+   * is still a row, never a scale point (code 2 was labelled "Fair" where it is the brand carried from two back) */
+  const opt = rowsAreItems(src) && (src.rows.some((r) => String(r.code) === String(code)) || src.carryForward?.into === "rows")
     ? undefined
     : src.options.find((o) => String(o.code) === String(code));
   if (opt) {
@@ -299,7 +308,8 @@ function optionFromSource(src: Question, code: string | number, def: SurveyDefin
      * empty view before ever resolving anything.
      */
     const view = authoringQuestionView(src, def);
-    const viaOpt = view.options.find((o) => String(o.code) === String(code));
+    /* a grid with carried rows: look among the rows first (see above) */
+    const viaOpt = rowsAreItems(src) && src.carryForward.into === "rows" ? undefined : view.options.find((o) => String(o.code) === String(code));
     if (viaOpt) {
       return {
         ...viaOpt,

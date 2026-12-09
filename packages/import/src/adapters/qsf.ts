@@ -117,12 +117,27 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
     if (p.QuestionType === "MC" && ["single", "multi", "dropdown", "multi_dropdown"].includes(q.kind) && !q.options.length && !p.DynamicChoices) issues.push({ location: qid, type: "structure", severity: "high", message: `${q.variable} is a choice question with no choices in the file — respondents could not answer it.`, suggestion: "Add its answers in Studio.", autoAttempted: false, refs: [qid] });
   }
 
-  /* a grid whose rows are carried from another question has that question's choices as rows ("x" + id in a locator) */
+  /*
+   * A grid whose rows are carried from another question has that question's items as rows ("x" + id in a locator).
+   * 2026-12-10: every carry-forward locator is read, not three of them — the text-entry form, "unselected for answer
+   * N", a source that is itself a grid (its ROWS are what is carried, not its scale) and a source that is itself
+   * carried ("xx" + id). Conditions on such a grid named rows the import said the grid did not have.
+   */
+  carriedGrids = new Set([...qsfQ].filter(([, p]) => str(p.QuestionType) === "Matrix" && str(p.DynamicChoices?.Locator)).map(([qid]) => qid));
+  const itemIds = (qid: string, depth = 0): string[] => {
+    const q = questions.get(qid), p = qsfQ.get(qid);
+    if (!q || !p || depth > 4) return [];
+    const isGrid = str(p.QuestionType) === "Matrix";
+    const own = isGrid ? (matrixRows.get(qid) ?? q.rows.map((r) => r.sourceId)) : q.options.map((o) => o.sourceId);
+    if (own.length) return own;
+    const from = /q:\/\/(QID\d+)\/ChoiceGroup\//.exec(str(p.DynamicChoices?.Locator))?.[1];
+    return from && from !== qid ? itemIds(from, depth + 1).map((id) => `x${id}`) : [];
+  };
   for (const [qid, p] of qsfQ) {
     if (matrixRows.get(qid)?.length || str(p.QuestionType) !== "Matrix") continue;
-    const from = /q:\/\/(QID\d+)\/ChoiceGroup\/(?:SelectedChoices|AllChoices|DisplayedChoices)/.exec(str(p.DynamicChoices?.Locator));
-    const src = from ? questions.get(from[1]) : undefined;
-    if (src?.options.length) matrixRows.set(qid, src.options.map((o) => `x${o.sourceId}`));
+    const from = /q:\/\/(QID\d+)\/ChoiceGroup\//.exec(str(p.DynamicChoices?.Locator))?.[1];
+    const ids = from && from !== qid ? itemIds(from).map((id) => `x${id}`) : [];
+    if (ids.length) matrixRows.set(qid, ids);
   }
 
   // logic, now that every question exists
@@ -159,8 +174,10 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
         const tail = loc.slice(loc.indexOf(m[1]) + m[1].length);
         const filter = /Unselected|NotSelected/.test(tail) ? "notSelected" : /Selected/.test(tail) ? "selected" : /Displayed/.test(tail) ? "displayed" : "all";
         /* `SelectedChoicesForAnswer/3` on a grid: the ROWS that were answered 3 — not "the selected choices" of a choice question */
-        const forAnswer = /SelectedChoicesForAnswer\/([\w-]+)/.exec(tail)?.[1];
-        q.carryForward = { questionId: m[1], filter, into: grid ? "rows" : "options", ...(forAnswer !== undefined ? { answer: forAnswer } : {}) };
+        const forAnswer = /(?:^|\/)SelectedChoicesForAnswer\/([\w-]+)/.exec(tail)?.[1];
+        /* `UnselectedChoicesForAnswer/3` (2026-12-10): the rows shown that were NOT answered 3 — it was read as "the rows not selected", which a grid does not have */
+        const notForAnswer = /UnselectedChoicesForAnswer\/([\w-]+)/.exec(tail)?.[1];
+        q.carryForward = { questionId: m[1], filter, into: grid ? "rows" : "options", ...(forAnswer !== undefined ? { answer: forAnswer } : {}), ...(notForAnswer !== undefined ? { notAnswer: notForAnswer } : {}) };
         q.notes.push(`choices carried forward from ${m[1]} (${tail.replace(/^\//, "")})`);
         if (!questions.has(m[1])) { issues.push({ location: `${qid} · carry-forward`, type: "reference", severity: "high", message: `${q.variable} carries choices forward from ${m[1]}, which is not in the file.`, autoAttempted: false, refs: [qid, m[1]] }); inventory.push({ feature: "carry_forward", sourceId: qid, status: "unsupported", note: `source ${m[1]} missing` }); }
       } else { issues.push({ location: `${qid} · carry-forward`, type: "unsupported", severity: "medium", message: `${q.variable} carries choices forward from “${loc}”, a locator this import does not read.`, suggestion: "Set the carry-forward source in Studio.", autoAttempted: false, refs: [qid] }); inventory.push({ feature: "carry_forward", sourceId: qid, status: "unsupported", note: loc }); }
@@ -1094,6 +1111,8 @@ function convertKnownJs(questions: Map<string, CanonicalQuestion>, qsfQ: Map<str
 
 /** the rows of each grid question, by QID — set while a QSF is being read, for conditions that speak of "any row" */
 let matrixRows = new Map<string, string[]>();
+/** the grids whose rows are carried from another question (2026-12-10): which rows a respondent gets is known only in the interview */
+let carriedGrids = new Set<string>();
 /**
  * THE 134-FILE CORPUS (2026-12-08). Three more things a condition can say that need the target question's own shape:
  *   - `SelectedAnswerRecode/<row>` compares the RECODE of the answer chosen in a grid row ("rated above 2"), so the
@@ -1114,7 +1133,14 @@ export function readLogic(logic: Json, location: string, issues: Issue[]): CExpr
     const items = Object.keys(set ?? {}).filter((k) => /^\d+$/.test(k)).sort((a, b) => Number(a) - Number(b)).map((k) => set[k]);
     const parts: { conj: string; e: CExpr }[] = items.map((x, i) => ({ conj: i === 0 ? "And" : str(x.Conjuction || x.Conjunction || "And"), e: readExpression(x, location, issues) }));
     const e = joinAndOr(parts);
-    setExprs.push({ conj: str(items[0]?.Conjuction || items[0]?.Conjunction || set?.Conjuction || "And"), e });
+    /*
+     * 2026-12-10: HOW TWO CONDITION SETS ARE JOINED is the later set's `Type`: "ElseIf" is the builder's "Or If",
+     * "AndIf" its "And If". It was read from a `Conjuction` field a set does not carry, so every "Or If" was taken as
+     * AND — 652 sets in 48 of the 134 corpus files. A branch "country A and brand X, OR country B and brand Y" became
+     * one that needs both, which no respondent can meet; nothing reported it, because the result was well-formed.
+     */
+    const setType = str(set?.Type);
+    setExprs.push({ conj: setType === "ElseIf" ? "Or" : setType === "AndIf" ? "And" : str(set?.Conjuction || set?.Conjunction || items[0]?.Conjuction || items[0]?.Conjunction || "And"), e });
   }
   if (!setExprs.length) return { t: "const", value: true };
   if (setExprs.length) setExprs[0].conj = "And";
@@ -1226,9 +1252,16 @@ function readExpressionPlain(x: Json, location: string, issues: Issue[]): CExpr 
         const n = typeof right === "number" ? right : Number(right);
         const any = (op === "gte" && n === 1) || (op === "gt" && n === 0);
         const none = (op === "eq" && n === 0) || (op === "lt" && n === 1) || (op === "lte" && n === 0);
-        if (a && !rows.length) return raw("a count of rows with one answer, on a grid whose rows come from another question");
-        const all = (op === "eq" || op === "gte") && n === rows.length, notAll = (op === "ne" || op === "lt") && n === rows.length;
         if (!a || !Number.isFinite(n)) return raw("a count of rows with one answer, without the answer or the number");
+        /*
+         * 2026-12-10: the rows of a grid can come from another question, and which rows a respondent gets is known
+         * only in the interview. The count does not need them: "rows answered A ≥ 5" is counted by the engine over the
+         * rows that respondent has. (It was refused: 11 conditions in the corpus, 12 in one survey seen since.) The
+         * same goes for a grid whose rows are known but are a carried list — "all of them" cannot be a fixed number.
+         */
+        const carriedRows = carriedGrids.has(qid);
+        if (!rows.length || carriedRows) return ["eq", "ne", "gt", "gte", "lt", "lte"].includes(op) ? { t: "cmp", ref: { kind: "question", id: qid, rowsWith: a }, op, value: n } : raw(`a count of rows with operator ${x.Operator}`);
+        const all = (op === "eq" || op === "gte") && n === rows.length, notAll = (op === "ne" || op === "lt") && n === rows.length;
         /* any other number is a count the engine makes itself: "rows answered A ≥ 5" */
         if (!any && !none && !all && !notAll) return ["eq", "ne", "gt", "gte", "lt", "lte"].includes(op) ? { t: "cmp", ref: { kind: "question", id: qid, rowsWith: a }, op, value: n } : raw(`a count of rows with operator ${x.Operator}`);
         const each = (sel: boolean): CExpr[] => rows.map((r): CExpr => ({ t: "cmp", ref: { kind: "question", id: qid, row: r, choice: a }, op: sel ? "selected" : "notSelected" }));

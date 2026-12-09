@@ -1435,6 +1435,24 @@ Not done:
 - `Q_TotalDuration` piped into text (103 uses, 3 files) and `Q_CHL` values other than preview are still empty.
 - No recorded run of a real bot against any of this.
 
+### Qualtrics import: "Or If", counts on carried grids, parked blocks (10 December, patch 0362)
+
+Detail and numbers: `docs/QSF-CORPUS-2026-12-08.md` section 11.
+
+- Condition sets joined by "Or If" were read as AND (652 sets in 48 of the 134 files). Fixed.
+- "N or more rows answered A" on a grid whose rows are carried converts; every carry-forward locator is read;
+  "unselected choices for answer" is a new carry-forward setting (`notColumns`).
+- Engine: a grid with carried rows is a grid of rows to the question that carries on from it.
+- Questions in a block that is not in the source's flow are reported once, on the block, not once each as high.
+- High findings on the 134 files: 1,029 to 431 (492 of the difference was the duplicate report).
+
+Not done:
+
+- No comparison with Qualtrics on real respondents.
+- A grid carrying both rows and scale; loop-iteration conditions on a block that does not loop; conditions on
+  questions missing from the file; zero-limit quota cells; the Web Service step.
+- Mixed "And If" / "Or If" order was not checked against Qualtrics.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1539,3 +1557,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 9 December, 0359: engine 3,101 (`quotaCell.test.ts` 4), import 243 (`qsfPending.test.ts` 15), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-pending-page-test.mjs` 11, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7.
 - 9 December, 0360: engine 3,104 (`displayedReached.test.ts` 3), import 244 (`qsfPending.test.ts` 16), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-script-skin-test.mjs` 15, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7, `qsf-pending-page-test.mjs` 11.
 - 10 December, 0361: engine 3,110 (`verification.test.ts` 6), import 247 (`qsfPending.test.ts` 19), renderer 12, schema 20, Studio 1,396 (`verificationGuide.test.ts` 3), runtime 183; browser `qsf-verification-page-test.mjs` 9, `qsf-script-skin-test.mjs` 15, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7, `qsf-pending-page-test.mjs` 11.
+- 10 December, 0362: engine 3,113 (`carryNotColumns.test.ts` 3), import 249 (`qsfPending.test.ts` 21), renderer 12, schema 20, Studio 1,396, runtime 183; browser scripts unchanged (9, 15, 10, 7, 11).

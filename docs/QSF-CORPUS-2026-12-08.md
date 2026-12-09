@@ -938,3 +938,92 @@ in the engine for a clean and a doubtful respondent, the captcha, AI text analys
 and wrong refused, right accepted, the fraud branches let a first-time person through, a duration branch the
 respondent meets ends the survey, the channel condition. The duplicate marker is live-only and is covered in the
 engine test, not in the browser.
+
+## 11. Condition sets, carried grids and parked blocks (seventh pass, 10 December)
+
+Started from a review screen showing twelve high findings on one survey: "a count of rows with one answer, on a
+grid whose rows come from another question". Fixing that led to two faults that mattered far more.
+
+### "Or If" was read as AND
+
+A Qualtrics condition is one or more SETS. How a later set joins the ones before it is its `Type`: `ElseIf` is the
+builder's "Or If", `AndIf` its "And If". The reader looked for a `Conjuction` field, which a set does not carry, and
+so took every later set as AND.
+
+| Later sets in the 134 files | sets | files |
+|---|---|---|
+| `AndIf` (read correctly, by luck) | 1,824 | |
+| `ElseIf` (read as AND, wrong) | 652 | 48 |
+
+A branch "country A and brand X, or country B and brand Y" became one that needs both. The result was a
+well-formed condition, so nothing reported it: it only showed where the review found a branch nobody could enter
+(33 high findings said so, without the cause). In 48 files, logic behaved differently from Qualtrics. Fixed in
+`readLogic`; AND still binds tighter than OR, as before.
+
+This is the kind of fault section 9 and the status note warned about: the report checks structure, and a
+conversion that is well-formed and wrong passes it.
+
+### A count of rows on a grid whose rows are carried
+
+"Five or more rows answered Extremely unfavorable" was refused whenever the grid's rows came from another question,
+because the reader wanted the list of rows. The engine's own count (`count: {of: matching, scope: rows}`) does not
+need it: it counts over the rows that respondent has. All such conditions now use it.
+
+Around that:
+
+- Every carry-forward locator gives a grid its rows for conditions: the text-entry form, a source that is itself a
+  grid (its rows are carried, not its scale), a source that is itself carried.
+- `UnselectedChoicesForAnswer/N` (the rows shown that were not answered N) is a new carry-forward setting,
+  `notColumns`, used with `filter: displayed`. It was read as "not selected", which a grid does not have.
+- Engine: a grid whose rows are carried is still a grid of rows to a question that carries on from it. It was
+  treated as having no rows, so the next question received its scale points, and a carried brand could be labelled
+  with a scale point's text.
+- Publish check: a code that reaches a question through another grid's answered rows is accepted.
+
+### Parked blocks were reported twice
+
+A block that is not in the Qualtrics flow is kept at the end behind a branch that never applies, and said once, on
+the block. The questionnaire review then reported every question in it as "can never be shown", high: 492 of the
+988 high findings, in 7 files. Those are no longer repeated.
+
+### Measured on the 134 files
+
+| | before this pass | after |
+|---|---|---|
+| High findings | 1,029 | 431 |
+| Files with no high finding | 67 | 69 |
+| Files with five or fewer | 109 | 117 |
+| Most in one file | 186 | 73 |
+| Files passing the publish check | 106 | 108 |
+
+Of the 598 fewer, 492 are the duplicate report and are not a change in what is converted. The rest are conditions
+that now convert or are no longer contradictions.
+
+### What is left in the high list (431)
+
+| | findings | files |
+|---|---|---|
+| A condition on a loop iteration of a block that is not in the file or does not loop | 114 | 4 |
+| A condition on a question that is not in the imported survey | 92 | 5 |
+| Scripts kept off | 53 | |
+| Quota cells with a limit of zero | 32 | 18 |
+| A grid cell a condition names that the grid does not have | 16 | 1 |
+| A quota naming an answer its question does not have | 15 | 1 |
+| End of survey inside a randomizer | 9 | 1 |
+| Web Service step | 9 | 6 |
+| A grid that carries both its rows and its scale | 7 | |
+| A choice question with no choices in the file | 7 | |
+
+### Not done
+
+- No imported survey was compared with Qualtrics on real respondents; the "Or If" fault was found by reading the
+  files, and others of its kind may remain.
+- A grid that carries both its rows and its scale still carries only its rows.
+- Whether Qualtrics evaluates mixed "And If" / "Or If" sets strictly left to right was not checked against
+  Qualtrics; AND is taken to bind tighter.
+
+### Tests
+
+Import `qsfPending.test.ts` (21, two new): the count on a carried grid and on a twice-carried grid, the
+"unselected for answer" rows, and the three ways sets join. Engine `carryNotColumns.test.ts` (3).
+

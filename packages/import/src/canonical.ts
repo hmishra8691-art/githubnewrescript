@@ -62,6 +62,8 @@ export interface CanonicalCarryForward {
   into: "options" | "rows";
   /** a GRID source: carry its rows that were answered with this scale point (its source id) */
   answer?: string;
+  /** a GRID source: carry the rows it showed that were NOT answered with this scale point (its source id) */
+  notAnswer?: string;
 }
 
 /**

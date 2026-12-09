@@ -454,6 +454,18 @@ function lintCondition(
           const from = ctx.def.questions.find((x) => x.id === cf!.sourceQuestionId);
           if (!from) break;
           for (const k of optionCodes(from)) codes.add(k);
+          /* 2026-12-10: a grid's answered ROWS can be what is carried (`answered_rows`) — they arrive under their row codes */
+          if (cf.filter === "answered_rows") {
+            for (const r of from.rows ?? []) codes.add(String(r.code));
+            /* …and those rows may themselves be carried from a further question, whose items they are */
+            for (let rf = from.carryForward, h2 = 0; rf && rf.into === "rows" && h2 < 5; h2++) {
+              const f2 = ctx.def.questions.find((x) => x.id === rf!.sourceQuestionId);
+              if (!f2) break;
+              for (const k of optionCodes(f2)) codes.add(k);
+              for (const r of f2.rows ?? []) codes.add(String(r.code));
+              rf = f2.carryForward;
+            }
+          }
           cf = from.carryForward;
         }
         /* a right-hand question (`Q1 = Q6`) is compared by value at runtime, not against the code list */

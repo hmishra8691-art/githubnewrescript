@@ -698,7 +698,9 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     /* "the rows answered with this scale point": the grid's answered rows, kept where that column was chosen */
     const col = cq.carryForward.answer !== undefined ? optionCode(cq.carryForward.questionId, cq.carryForward.answer) : undefined;
     if (cq.carryForward.answer !== undefined && col === undefined) issues.push({ location: `${cq.sourceId} · carry-forward`, type: "reference", severity: "high", message: `${cq.variable} carries the rows of ${cq.carryForward.questionId} answered with answer ${cq.carryForward.answer}, which that question does not have; every answered row is carried.`, autoAttempted: true, refs: [cq.sourceId] });
-    (q as { carryForward?: unknown }).carryForward = { sourceQuestionId: src, filter: cq.carryForward.answer !== undefined ? "answered_rows" : filter, ...(col !== undefined ? { columns: [col] } : {}), into: cq.carryForward.into, keepOwn: (cq.carryForward.into === "rows" ? (q.rows?.length ?? 0) : (q.options?.length ?? 0)) > 0 };
+    const notCol = cq.carryForward.notAnswer !== undefined ? optionCode(cq.carryForward.questionId, cq.carryForward.notAnswer) : undefined;
+    if (cq.carryForward.notAnswer !== undefined && notCol === undefined) issues.push({ location: `${cq.sourceId} · carry-forward`, type: "reference", severity: "high", message: `${cq.variable} carries the rows of ${cq.carryForward.questionId} not answered with answer ${cq.carryForward.notAnswer}, which that question does not have; every row shown is carried.`, autoAttempted: true, refs: [cq.sourceId] });
+    (q as { carryForward?: unknown }).carryForward = { sourceQuestionId: src, filter: cq.carryForward.answer !== undefined ? "answered_rows" : cq.carryForward.notAnswer !== undefined ? "displayed" : filter, ...(col !== undefined ? { columns: [col] } : {}), ...(notCol !== undefined ? { notColumns: [notCol] } : {}), into: cq.carryForward.into, keepOwn: (cq.carryForward.into === "rows" ? (q.rows?.length ?? 0) : (q.options?.length ?? 0)) > 0 };
     mapping.push({ kind: "question", source: `${cq.sourceId} carry-forward`, rescript: `${q.id} ← ${src}` });
     inventory.push({ feature: "carry_forward", sourceId: cq.sourceId, status: "imported" });
   }
@@ -1203,11 +1205,21 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     const imported = new Set(built.map((b) => b.id));
     const seen = new Set(all.map((i) => i.message));
     const codeOfId = new Map(def.questions.map((q) => [q.id, q.code]));
+    /*
+     * 2026-12-10: questions the import itself PARKED — a block that is not in the source's flow is kept at the end
+     * behind a branch that never applies, and said once, on the block. The review then called every question in it
+     * "can never be shown", as a high finding: 492 of the 988 high findings on the 134 corpus files, about a thing
+     * that is true of the source and already reported.
+     */
+    const parked = new Set<string>();
+    const park = (ns: readonly unknown[], inside: boolean) => { for (const n of ns as { id?: string; type?: string; questionIds?: string[]; children?: unknown[]; branches?: { children?: unknown[] }[] }[]) { const here = inside || (n.type === "branch" && String(n.id ?? "").startsWith("unused_")); if (here) for (const id of n.questionIds ?? []) parked.add(id); for (const b of n.branches ?? []) park(b.children ?? [], here); park(n.children ?? [], here); } };
+    park(def.flow, false);
     for (const f of rv.findings) {
       const ofImport = !existing || f.questionIds.length === 0 || f.questionIds.some((id) => imported.has(id));
       const kept = f.severity === "critical" ? ["logic", "reachability", "options", "structure"].includes(f.category) : f.severity === "warning" && ["logic", "options", "scales"].includes(f.category);
       /* a question the source hides on purpose (a hidden variable, a "hidden" setting) is not one that "can never be shown" by mistake */
       const deliberate = f.questionIds.length > 0 && f.questionIds.every((id) => { const q = def.questions.find((x) => x.id === id); return !!q && (q.type === "hidden" || q.type === "calculated" || q.type === "embedded_data" || (q.settings as { hidden?: boolean } | undefined)?.hidden === true); });
+      if (f.questionIds.length > 0 && f.questionIds.every((id) => parked.has(id))) continue;
       if (!ofImport || !kept || deliberate || seen.has(f.message)) continue;
       seen.add(f.message);
       const codes = f.questionIds.map((id) => codeOfId.get(id) ?? id);

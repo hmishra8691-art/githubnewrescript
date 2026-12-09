@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import type { Condition, FlowNode, Question, SurveyDefinition } from "@rescript/schema";
 import { applyEmbeddedFieldInFlow, compileStyle, createResponseState, effectiveQuestion, evaluateCondition, resolvePipingText, rowOtherCode, setBehavior, setOtherTextFor, validateQuestion, type ResponseState } from "@rescript/engine";
 import { analyzeImport } from "./index.js";
-import { qsfFieldValue, qsfText, unconvertedPiping } from "./adapters/qsf.js";
+import { qsfFieldValue, qsfText, readLogic, unconvertedPiping } from "./adapters/qsf.js";
 import { translateQualtricsCss, translateSelector } from "./qualtricsCss.js";
 
 const enc = (o: unknown) => new TextEncoder().encode(JSON.stringify(o));
@@ -512,4 +512,68 @@ test("AI text analysis switches on the open-end checks for text answers only; an
   assert.deepEqual(att.attentionCheck?.expected.map(String), [String(att.options.find((o) => o.label === "Blue")!.code)]);
   assert.equal(def.questions.find((x) => x.variableName === "COUNTY")!.attentionCheck, undefined, "a real question with an “if none, select …” hint is not one");
   assert.equal(def.questions.find((x) => x.variableName === "MULTI")!.attentionCheck, undefined, "single-choice only");
+});
+
+/* ---- 2026-12-10: a count of rows on a grid whose rows are carried from another question ---- */
+
+test("“N or more rows answered A” on a grid with carried rows is counted in the interview, over the rows that respondent has", async () => {
+  const grid = (id: string, tag: string, from: string, tail: string) => q(id, { QuestionText: "Rate each", DataExportTag: tag, QuestionType: "Matrix", Selector: "Likert", SubSelector: "SingleAnswer", Choices: [], ChoiceOrder: [],
+    DynamicChoices: { DynamicType: "ChoiceGroup", Locator: `q://${from}/ChoiceGroup/${tail}`, Type: "Dynamic" }, Answers: { 1: { Display: "Poor" }, 2: { Display: "Fair" }, 3: { Display: "Good" } }, AnswerOrder: [1, 2, 3] });
+  const count = (qid: string, ans: string, Operator: string, RightOperand: string) => leaf({ LogicType: "Question", QuestionID: qid, ChoiceLocator: `q://${qid}/SelectedAnswerCount/${ans}`, LeftOperand: `q://${qid}/SelectedAnswerCount/${ans}`, Operator, RightOperand });
+  const br = (FlowID: string, cond: Record<string, unknown>) => ({ Type: "Branch", FlowID, BranchLogic: when(cond), Flow: [{ Type: "EndSurvey", FlowID: `${FlowID}_e` }] });
+  const f = {
+    SurveyEntry: { SurveyID: "SV_t", SurveyName: "Carried rows", SurveyLanguage: "EN" },
+    SurveyElements: [
+      { SurveyID: "SV_t", Element: "BL", PrimaryAttribute: "Survey Blocks", Payload: [{ Type: "Default", Description: "Main", ID: "BL_main", BlockElements: ["QID1", "QID2", "QID3"].map((QuestionID) => ({ Type: "Question", QuestionID })) }] },
+      { SurveyID: "SV_t", Element: "FL", PrimaryAttribute: "Survey Flow", Payload: { Type: "Root", FlowID: "FL_1", Flow: [
+        { Type: "Block", ID: "BL_main", FlowID: "FL_2" },
+        br("FL_40", count("QID2", "1", "GreaterThanOrEqual", "2")),
+        br("FL_41", count("QID2", "3", "EqualTo", "0")),
+        br("FL_42", count("QID3", "2", "GreaterThanOrEqual", "1")),
+      ] } },
+      { SurveyID: "SV_t", Element: "SO", PrimaryAttribute: "Survey Options", Payload: { BackButton: "false" } },
+      q("QID1", { QuestionText: "Which have you visited?", DataExportTag: "SEEN", QuestionType: "MC", Selector: "MAVR", SubSelector: "TX", Choices: { 1: { Display: "North" }, 2: { Display: "South" }, 3: { Display: "East" }, 4: { Display: "West" } }, ChoiceOrder: [1, 2, 3, 4] }),
+      grid("QID2", "RATE", "QID1", "SelectedChoicesTextEntry"),
+      grid("QID3", "AGAIN", "QID2", "UnselectedChoicesForAnswer/3"),
+    ],
+  };
+  const a = await analyzeImport(enc(f), "carried.qsf", { surveyId: "s", uid: (() => { let n = 0; return (p: string) => `${p}_${++n}`; })() });
+  const def = a.result!.def!;
+  assert.ok(!a.result!.issues.some((i) => /could not be converted|not one of its answers|has no such row/.test(i.message)), JSON.stringify(a.result!.issues.filter((i) => i.severity === "high").map((i) => i.message)));
+  assert.deepEqual(a.result!.quality?.errors ?? [], [], "the publish check passes");
+  const rate = def.questions.find((x) => x.variableName === "RATE")!, again = def.questions.find((x) => x.variableName === "AGAIN")!;
+  const [poor2, noGood, fair1] = ["FL_40", "FL_41", "FL_42"].map((id) => branch(def, id));
+  const state = createResponseState(def, { seed: 3 });
+  const ev = (c: Condition) => evaluateCondition(c, { def, state });
+  /* this respondent visited North, South and West: three rows */
+  state.answers[def.questions.find((x) => x.variableName === "SEEN")!.id] = [1, 2, 4];
+  state.answers[rate.id] = { 1: 1, 2: 3, 4: 2 };
+  /* "unselected choices for answer 3": the rows shown that were not answered Good — South was, so North and West */
+  assert.deepEqual(effectiveQuestion(again, { def, state }).rows.map((r) => String(r.code)), ["1", "4"]);
+  assert.equal(ev(poor2), false, "one row answered Poor is not two");
+  assert.equal(ev(noGood), false, "a row was answered Good");
+  state.answers[rate.id] = { 1: 1, 2: 1, 4: 2 };
+  assert.equal(ev(poor2), true, "two rows answered Poor");
+  assert.equal(ev(noGood), true, "no row answered Good");
+  /* the second grid's rows are the first grid's rows not answered Good; the count works there too */
+  assert.equal(ev(fair1), false);
+  state.answers[again.id] = { 1: 2 };
+  assert.equal(ev(fair1), true, "a row of the twice-carried grid answered Fair");
+});
+
+/* ---- 2026-12-10: how condition sets are joined ---- */
+
+test("two condition sets joined by “Or If” are OR; by “And If” are AND — read from the set's Type", () => {
+  const sel = (qid: string, c: string) => leaf({ LogicType: "Question", QuestionID: qid, ChoiceLocator: `q://${qid}/SelectableChoice/${c}`, LeftOperand: `q://${qid}/SelectableChoice/${c}`, Operator: "Selected" });
+  const set = (Type: string, ...xs: Record<string, unknown>[]) => ({ ...Object.fromEntries(xs.map((x, i) => [i, i ? { Conjuction: "And", ...x } : x])), Type });
+  const issues: never[] = [];
+  const text = (e: unknown): string => { const x = e as { t: string; op?: string; children?: unknown[]; ref?: { id: string; choice?: string } }; return x.t === "group" ? `(${x.children!.map(text).join(` ${x.op} `)})` : `${x.ref!.id}.${x.ref!.choice}`; };
+  /* (country 1 and brand 1) OR (country 2 and brand 2) */
+  const either = readLogic({ 0: set("If", sel("QID1", "1"), sel("QID2", "1")), 1: set("ElseIf", sel("QID1", "2"), sel("QID2", "2")), Type: "BooleanExpression" }, "t", issues);
+  assert.equal(text(either), "((QID1.1 and QID2.1) or (QID1.2 and QID2.2))");
+  const both = readLogic({ 0: set("If", sel("QID1", "1")), 1: set("AndIf", sel("QID2", "2")), Type: "BooleanExpression" }, "t", issues);
+  assert.equal(text(both), "(QID1.1 and QID2.2)");
+  /* And binds tighter: A, OR B, AND C  is  A or (B and C) */
+  const mixed = readLogic({ 0: set("If", sel("QID1", "1")), 1: set("ElseIf", sel("QID1", "2")), 2: set("AndIf", sel("QID2", "2")), Type: "BooleanExpression" }, "t", issues);
+  assert.equal(text(mixed), "(QID1.1 or (QID1.2 and QID2.2))");
 });
