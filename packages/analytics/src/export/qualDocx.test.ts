@@ -91,3 +91,35 @@ test("the qualitative report: method, codebook, themes with cited claims and exa
   assert.ok(!/020 7946 0958/.test(redacted.text), "no phone number in the redacted copy");
   assert.match(redacted.text, /Personal details are redacted in this copy/);
 });
+
+/* 2026-12-10: the analysis written for each session is a section of the qualitative report */
+import { readSessionAnalysis, sessionAnalysisInput, sessionAnalysisSections, quoteText, editSessionAnalysis } from "../qual/sessionAnalysis.js";
+
+test("the qualitative report prints each session's analysis: who said it and when, a researcher's hand marked, quotes redacted for a reader who may not see contact details", async () => {
+  const def = base();
+  const segs = [
+    { id: "l1", speaker: "Moderator", start: 4, text: "What do you think of the new pack?" },
+    { id: "l2", speaker: "P1", start: 12, text: "I like the colours, but it is harder to open. Ask Priya, she agrees." },
+    { id: "l3", speaker: "P2", start: 20, text: "Freshness is the main thing for me." },
+  ];
+  const input = sessionAnalysisInput({ title: "Pack group", segments: segs, speakers: { Moderator: { role: "moderator" } } }, { names: ["Priya"] });
+  let a = readSessionAnalysis({
+    summary: { mainPoints: [{ text: "Colours liked; opening is harder.", evidence: [2] }], conflicts: [], unexpected: [] },
+    participants: [{ speaker: "P1", sentiment: "mixed", opinions: [{ text: "Likes the colours.", evidence: [2] }], experiences: [], concerns: [], quotes: [{ turn: 2, quote: "Ask [name], she agrees" }] }],
+    themes: [{ name: "Freshness", kind: "unmet_need", sentiment: "positive", agreement: "agree", points: [{ text: "Freshness comes first.", evidence: [3] }], quotes: [{ turn: 3, quote: "Freshness is the main thing" }] }],
+    findings: [{ text: "The pack is harder to open.", evidence: [2] }], conclusions: [], recommendations: [{ text: "Fix the opening.", findings: [1] }],
+  }, input);
+  const e = editSessionAnalysis(a, { op: "add", path: "conclusions", text: "Test the opening with older buyers." }, input);
+  assert.ok(e.ok); a = e.analysis;
+  const state: QualState = { codebook: emptyCodebook(), excerpts: [] } as unknown as QualState;
+  const build = (redact: boolean) => buildQualReportDocx(def, { state, segments: [], sources: [], date: "2026-12-10", ...(redact ? { redact: (t: string) => redactText(t, { names: ["Priya"] }).text } : {}),
+    sessionAnalyses: [{ title: "Pack group", at: "2026-12-10T09:00:00Z", origin: "ai", edited: true, counts: a.counts, sections: sessionAnalysisSections(a, (q) => quoteText(q, segs, { redact, names: ["Priya"] })) }] });
+  const buf = await build(false);
+  assert.ok(checkDocx(buf).ok);
+  const text = readDocxText(buf);
+  for (const want of ["Session analyses", "Pack group", "2 participants, 2 participant turns · written 2026-12-10 · edited by a researcher", "Key findings", "The pack is harder to open. (P1 0:12)", "Freshness", "Unmet need · one person only · 1 of 2: P2", "“Freshness is the main thing” — P2, 0:20", "Opinion: Likes the colours. (P1 0:12)", "“Ask Priya, she agrees.” — P1, 0:12", "Test the opening with older buyers. [researcher's note]", "Fix the opening. (from finding 1)", "not counts across the study"]) assert.ok(text.toLowerCase().includes(want.toLowerCase()), `missing: ${want}`);
+  const red = readDocxText(await build(true));
+  assert.ok(!red.includes("Priya") && red.includes("“Ask [name], she agrees.” — P1, 0:12"), "a reader without the right to contact details sees the quote redacted");
+  /* without any analysed session the report is as it was */
+  assert.ok(!readDocxText(await buildQualReportDocx(def, { state, segments: [], sources: [], date: "2026-12-10" })).includes("Session analyses"));
+});

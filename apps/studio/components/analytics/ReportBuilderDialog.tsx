@@ -3,6 +3,7 @@ import React from "react";
 import type { BuilderDraft, ReportBrief } from "@rescript/analytics";
 import { AxApi, type Row } from "./api";
 import { resolveReportTheme } from "../../lib/reportThemeResolve";
+import { sessionBlocks, useSessionAnalyses } from "./SessionAnalysisBlocks";
 
 /**
  * "BUILD WITH RESCRIPT" — the intelligent report builder's front door.
@@ -34,6 +35,10 @@ export function ReportBuilderDialog({ api, analyses, onClose, onCreated, initial
   const [excluded, setExcluded] = React.useState<Set<string>>(new Set());
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  /* 2026-12-10: the project's analysed qualitative sessions can go into the report, after the survey's findings */
+  const sessions = useSessionAnalyses(api.surveyId);
+  const [withSessions, setWithSessions] = React.useState<Set<string> | null>(null);   // null = every analysed session
+  const pickedSessions = sessions.filter((x) => (withSessions ? withSessions.has(x.id) : true));
 
   const brief = (ids?: string[]): ReportBrief => ({
     objective: objective.trim(), audience, tone, keyQuestions: questions.split(/\n/).map((q) => q.trim()).filter(Boolean),
@@ -60,7 +65,9 @@ export function ReportBuilderDialog({ api, analyses, onClose, onCreated, initial
       const want = resolveReportTheme(initial?.theme, initial?.theme ? ((await api.list("themes").catch(() => ({ items: [] as Row[] }))).items as unknown as { id: string; name: string }[]) : []);
       if (want?.kind === "saved") themeId = want.themeId;
       else if (want?.kind === "create") themeId = String((await api.create("themes", { name: want.name, theme: want.theme, scope: "survey" })).item.id);
-      const r = await api.create("reports", { name: draft.report.title, kind: "report", mode: "live", definition: draft.report, ...(themeId ? { themeId } : {}) });
+      const qualBlocks = (await Promise.all(pickedSessions.map((x) => sessionBlocks(api.surveyId, x.id)))).flat();
+      const definition = qualBlocks.length ? { ...draft.report, blocks: [...draft.report.blocks, ...qualBlocks] } : draft.report;
+      const r = await api.create("reports", { name: draft.report.title, kind: "report", mode: "live", definition, ...(themeId ? { themeId } : {}) });
       onCreated(r.item); onClose();
     }
     catch (e) { setError((e as Error).message); setBusy(false); }
@@ -115,13 +122,18 @@ export function ReportBuilderDialog({ api, analyses, onClose, onCreated, initial
           </ul>
           {draft.skipped.length > 0 && <><div className="flabel" style={{ marginTop: 8 }}>Left out ({draft.skipped.length})</div>
             <ul style={{ margin: "0 0 0 18px", padding: 0 }}>{draft.skipped.map((s) => <li key={s.id} className="muted" style={{ fontSize: 13 }} data-testid="ax-builder-skipped"><b>{s.name}</b> — {s.reason}</li>)}</ul></>}
+          {sessions.length > 0 && <div data-testid="ax-builder-sessions" style={{ marginTop: 10 }}>
+            <div className="flabel">Qualitative sessions ({pickedSessions.length} of {sessions.length})</div>
+            <div className="muted" style={{ fontSize: 12.5, marginBottom: 4 }}>Each ticked session's analysis is added after the survey's findings as its own section: summary, key findings, themes, participants, conclusions and recommendations, every statement with the speaker and time it rests on. They are what people in one discussion said, and the report says so.</div>
+            {sessions.map((x) => <label key={x.id} className="ax-toggle" style={{ display: "block" }}><input type="checkbox" checked={withSessions ? withSessions.has(x.id) : true} onChange={() => setWithSessions((cur) => { const n = new Set(cur ?? sessions.map((y) => y.id)); if (n.has(x.id)) n.delete(x.id); else n.add(x.id); return n; })} data-testid="ax-builder-session" /> {x.title}{x.edited ? <span className="muted"> — edited by a researcher</span> : null}</label>)}
+          </div>}
           {draft.story && <div className="muted" style={{ marginTop: 8, fontSize: 13 }}>The animated story has {draft.story.scenes.length} scenes: {draft.story.scenes.map((s) => s.type).join(" → ")}.</div>}
           {error && <div className="ax-error" style={{ marginTop: 8 }}>{error}</div>}
           <div className="row" style={{ marginTop: 14 }}>
             <button className="btn" onClick={() => { setDraft(null); setError(null); }}>← Change the brief</button>
             <span className="grow" />
             {excluded.size > 0 && <button className="btn" onClick={() => void rebuildWithout()} disabled={busy} data-testid="ax-builder-rebuild">Rebuild without {excluded.size}</button>}
-            <button className="btn primary" onClick={() => void create()} disabled={busy || !draft.included.length} data-testid="ax-builder-create">{busy ? "Creating…" : "Create the report"}</button>
+            <button className="btn primary" onClick={() => void create()} disabled={busy || (!draft.included.length && !pickedSessions.length)} data-testid="ax-builder-create">{busy ? "Creating…" : "Create the report"}</button>
           </div>
         </div>}
       </div>

@@ -134,7 +134,7 @@ export function sessionCombinePrompt(input: SessionAnalysisInput, parts: readonl
 /* ------------------------------------------------------------ what is kept */
 
 export interface EvidenceRef { turn: string; n: number; speaker: string; start: number | null }
-export interface CheckedClaim { text: string; evidence: EvidenceRef[]; speakers: string[] }
+export interface CheckedClaim { text: string; evidence: EvidenceRef[]; speakers: string[]; /** a researcher changed the wording (the evidence is as it was) */ edited?: boolean; /** a researcher wrote it: it is theirs, not the AI's, and may cite no turn */ added?: boolean }
 /** a quote as a place in a turn: characters `from`–`to` of the turn's ORIGINAL text */
 export interface CheckedQuote { turn: string; n: number; speaker: string; start: number | null; from: number; to: number }
 export type Sentiment = "positive" | "negative" | "mixed" | "neutral";
@@ -148,7 +148,7 @@ export interface SessionAnalysis {
   themes: ThemeAnalysis[];
   findings: CheckedClaim[];
   conclusions: CheckedClaim[];
-  recommendations: { text: string; findings: number[]; evidence: EvidenceRef[] }[];
+  recommendations: { text: string; findings: number[]; evidence: EvidenceRef[]; edited?: boolean; added?: boolean }[];
   heldBack: HeldBack[];
   /** counted here, from the transcript: never from the model */
   counts: { turns: number; participantTurns: number; participants: number; words: number; durationSeconds: number | null };
@@ -313,4 +313,159 @@ export function fakeSessionAnalysis(input: SessionAnalysisInput, turns: readonly
     findings: point, conclusions: point,
     recommendations: point.length ? [{ text: "Read the transcript: this stand-in output is not analysis.", findings: [1] }] : [],
   };
+}
+
+/* ------------------------------------------------------------ a researcher's edits (2026-12-10) */
+
+/**
+ * WHERE A STATEMENT IS: "summary.mainPoints.0", "summary.conflicts.1", "findings.2", "conclusions.0",
+ * "recommendations.1", "themes.0" (the whole theme), "themes.0.name", "themes.0.points.1", "themes.0.quotes.0",
+ * "participants.P1.opinions.0" (also experiences, concerns, quotes).
+ *
+ *   text     change the wording. The evidence stays as it was and the statement is marked edited — the researcher
+ *            is rewording what the transcript carries, not writing something new under the AI's evidence.
+ *   remove   take the statement (or theme, or quote) out. Removing a finding renumbers the findings; a
+ *            recommendation that rested only on it goes with it, and the reply says so.
+ *   add      the researcher's own statement in a list. It is marked as theirs. It may cite turns of the transcript
+ *            (by id); turns that do not exist, or the moderator's, are not accepted as its evidence.
+ *
+ * Pure: the same input gives the same analysis, and the stored one is replaced whole.
+ */
+export type AnalysisEdit =
+  | { op: "text"; path: string; text: string }
+  | { op: "remove"; path: string }
+  | { op: "add"; path: string; text: string; evidence?: string[] };
+
+const LISTS = new Set(["opinions", "experiences", "concerns"]);
+const clean = (t: unknown) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 900);
+
+export function editSessionAnalysis(a: SessionAnalysis, edit: AnalysisEdit, input?: SessionAnalysisInput): { ok: true; analysis: SessionAnalysis; note?: string } | { ok: false; error: string } {
+  const next: SessionAnalysis = JSON.parse(JSON.stringify(a));
+  const parts = String(edit.path ?? "").split(".");
+  const bad = (error: string) => ({ ok: false as const, error });
+  /* the list a path names, and (when it names one item) the index in it */
+  const locate = (): { list: unknown[]; index: number | null; kind: "claim" | "quote" | "theme" | "recommendation" | "finding" } | { themeName: ThemeAnalysis } | null => {
+    const idx = (x: string | undefined) => (x !== undefined && /^\d+$/.test(x) ? Number(x) : null);
+    if (parts[0] === "summary" && ["mainPoints", "conflicts", "unexpected"].includes(parts[1])) return { list: next.summary[parts[1] as "mainPoints"], index: idx(parts[2]), kind: "claim" };
+    if (parts[0] === "findings") return { list: next.findings, index: idx(parts[1]), kind: "finding" };
+    if (parts[0] === "conclusions") return { list: next.conclusions, index: idx(parts[1]), kind: "claim" };
+    if (parts[0] === "recommendations") return { list: next.recommendations, index: idx(parts[1]), kind: "recommendation" };
+    if (parts[0] === "themes") {
+      const t = idx(parts[1]) === null ? undefined : next.themes[idx(parts[1])!];
+      if (parts.length <= 2) return { list: next.themes, index: idx(parts[1]), kind: "theme" };
+      if (!t) return null;
+      if (parts[2] === "name") return { themeName: t };
+      if (parts[2] === "points") return { list: t.points, index: idx(parts[3]), kind: "claim" };
+      if (parts[2] === "quotes") return { list: t.quotes, index: idx(parts[3]), kind: "quote" };
+      return null;
+    }
+    if (parts[0] === "participants") {
+      /* a speaker's label may itself contain a dot: the list name is the part before the last */
+      const hasIndex = /^\d+$/.test(parts[parts.length - 1]);
+      const listName = parts[parts.length - (hasIndex ? 2 : 1)];
+      const speaker = parts.slice(1, parts.length - (hasIndex ? 2 : 1)).join(".");
+      const p = next.participants.find((x) => x.speaker === speaker);
+      if (!p) return null;
+      if (LISTS.has(listName)) return { list: p[listName as "opinions"], index: hasIndex ? Number(parts[parts.length - 1]) : null, kind: "claim" };
+      if (listName === "quotes") return { list: p.quotes, index: hasIndex ? Number(parts[parts.length - 1]) : null, kind: "quote" };
+    }
+    return null;
+  };
+  const at = locate();
+  if (!at) return bad("There is no such part of the analysis.");
+
+  if (edit.op === "text") {
+    const text = clean(edit.text);
+    if (!text) return bad("Write something, or remove the statement instead.");
+    if ("themeName" in at) { at.themeName.name = text.slice(0, 120); return { ok: true, analysis: next }; }
+    if (at.index === null || at.kind === "quote" || at.kind === "theme") return bad(at.kind === "quote" ? "A quote is the participant's own words and cannot be reworded. Remove it instead." : "Name the statement to change.");
+    const item = at.list[at.index] as { text: string; edited?: boolean; added?: boolean } | undefined;
+    if (!item) return bad("That statement is no longer there. Reload the analysis.");
+    if (item.text !== text) { item.text = text; if (!item.added) item.edited = true; }
+    return { ok: true, analysis: next };
+  }
+
+  if (edit.op === "remove") {
+    if ("themeName" in at || at.index === null) return bad("Name the statement to remove.");
+    if (at.index >= at.list.length) return bad("That statement is no longer there. Reload the analysis.");
+    at.list.splice(at.index, 1);
+    let note: string | undefined;
+    if (at.kind === "finding") {
+      /* findings are renumbered; a recommendation keeps the findings it still has, and goes when it has none */
+      const gone = at.index + 1;
+      const before = next.recommendations.length;
+      next.recommendations = next.recommendations.map((r) => ({ ...r, findings: r.findings.filter((n) => n !== gone).map((n) => (n > gone ? n - 1 : n)) })).filter((r) => r.findings.length > 0 || r.added);
+      const lost = before - next.recommendations.length;
+      if (lost) note = `${lost} recommendation${lost === 1 ? "" : "s"} rested only on that finding and ${lost === 1 ? "was" : "were"} removed with it.`;
+      for (const r of next.recommendations) { const ev = new Map<string, EvidenceRef>(); for (const n of r.findings) for (const e of next.findings[n - 1]?.evidence ?? []) ev.set(e.turn, e); if (!r.added || r.findings.length) r.evidence = [...ev.values()].slice(0, 12); }
+    }
+    return { ok: true, analysis: next, ...(note ? { note } : {}) };
+  }
+
+  /* add */
+  const text = clean(edit.text);
+  if (!text) return bad("Write the statement to add.");
+  if ("themeName" in at || at.index !== null || at.kind === "quote" || at.kind === "theme") return bad("A statement is added to a list of statements.");
+  if (at.list.length >= 30) return bad("This list is full.");
+  const byId = new Map((input?.turns ?? []).map((t) => [t.id, t]));
+  const cited = [...new Set(edit.evidence ?? [])].map((id) => byId.get(id)).filter((t): t is AnalysisTurn => !!t && t.role === "participant");
+  if ((edit.evidence?.length ?? 0) > 0 && !cited.length) return bad("None of those turns is a participant's turn in this transcript.");
+  const evidence: EvidenceRef[] = cited.slice(0, 12).map((t) => ({ turn: t.id, n: t.n, speaker: t.speaker, start: t.start }));
+  if (at.kind === "recommendation") (at.list as SessionAnalysis["recommendations"]).push({ text, findings: [], evidence, added: true });
+  else (at.list as CheckedClaim[]).push({ text, evidence, speakers: [...new Set(cited.map((t) => t.speaker))].sort((x, y) => x.localeCompare(y, undefined, { numeric: true })), added: true });
+  return { ok: true, analysis: next };
+}
+
+/* ------------------------------------------------------------ the analysis as a document (2026-12-10) */
+
+const stamp = (s: number | null | undefined) => (s == null ? "" : ` ${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
+const KIND_WORDS: Record<string, string> = { shared_view: "Shared view", difference: "Difference between people", pain_point: "Pain point", unmet_need: "Unmet need", behaviour: "Behaviour", positive: "Positive", negative: "Negative", other: "Theme" };
+const AGREE_WORDS: Record<string, string> = { agree: "people agreed", mixed: "views were mixed", disagree: "people disagreed", one_voice: "one person only" };
+
+export interface AnalysisDocSection { heading: string; note?: string; lines: string[]; quotes: string[]; sub?: AnalysisDocSection[] }
+
+/**
+ * One session's analysis as headed sections of plain lines — what the Word report, the report builder's text blocks
+ * and the download all print, so the three cannot say different things. Every line carries who said it and when;
+ * a researcher's own or reworded statement is marked. `quoteOf` gives a quote's words (already redacted for the
+ * reader when it must be).
+ */
+export function sessionAnalysisSections(a: SessionAnalysis, quoteOf: (q: CheckedQuote) => string): AnalysisDocSection[] {
+  const ev = (e: EvidenceRef[]) => (e.length ? ` (${e.map((x) => `${x.speaker}${stamp(x.start)}`).join("; ")})` : "");
+  const mark = (c: { edited?: boolean; added?: boolean }) => (c.added ? " [researcher's note]" : c.edited ? " [reworded by the researcher]" : "");
+  const line = (c: CheckedClaim) => `${c.text}${ev(c.evidence)}${mark(c)}`;
+  const q = (list: CheckedQuote[]) => list.map((x) => `“${quoteOf(x)}” — ${x.speaker}${x.start != null ? `,${stamp(x.start)}` : ""}`);
+  const out: AnalysisDocSection[] = [];
+  const sum: AnalysisDocSection = { heading: "Summary of the discussion", lines: a.summary.mainPoints.map(line), quotes: [], sub: [] };
+  if (a.summary.conflicts.length) sum.sub!.push({ heading: "Where people differed", lines: a.summary.conflicts.map(line), quotes: [] });
+  if (a.summary.unexpected.length) sum.sub!.push({ heading: "Unexpected", lines: a.summary.unexpected.map(line), quotes: [] });
+  if (sum.lines.length || sum.sub!.length) out.push(sum);
+  if (a.findings.length) out.push({ heading: "Key findings", lines: a.findings.map((c, i) => `${i + 1}. ${line(c)}`), quotes: [] });
+  if (a.themes.length) out.push({ heading: "Themes", note: "Who is in a theme is counted from the turns it cites; the kind of theme is the AI's reading.", lines: [], quotes: [], sub: a.themes.map((t) => ({ heading: t.name, note: `${KIND_WORDS[t.kind] ?? "Theme"} · ${AGREE_WORDS[t.agreement]} · ${t.speakers.length} of ${a.counts.participants}: ${t.speakers.join(", ")}`, lines: t.points.map(line), quotes: q(t.quotes) })) });
+  out.push({ heading: "Participant by participant", lines: [], quotes: [], sub: a.participants.map((p) => ({ heading: p.speaker, note: `${p.turns} turn${p.turns === 1 ? "" : "s"}, ${p.shareOfTalk}% of what participants said`, lines: [...p.opinions.map((c) => `Opinion: ${line(c)}`), ...p.experiences.map((c) => `Experience: ${line(c)}`), ...p.concerns.map((c) => `Concern: ${line(c)}`)], quotes: q(p.quotes) })) });
+  if (a.conclusions.length) out.push({ heading: "Conclusions", lines: a.conclusions.map(line), quotes: [] });
+  if (a.recommendations.length) out.push({ heading: "Recommendations", note: "Suggestions from one session; each rests on the findings named beside it.", lines: a.recommendations.map((r) => `${r.text}${r.findings.length ? ` (from finding${r.findings.length === 1 ? "" : "s"} ${r.findings.join(", ")})` : ""}${mark(r)}`), quotes: [] });
+  return out;
+}
+
+/** the same sections as markdown (a report's text block, the download) */
+export function sessionAnalysisMarkdown(sections: readonly AnalysisDocSection[], level = 2, o: { /** the report's text block reads only #, **bold**, *italic* and - lists: notes and quotes are written in those */ simple?: boolean } = {}): string {
+  const h = (n: number) => "#".repeat(Math.min(6, n));
+  const one = (s: AnalysisDocSection, n: number): string => [`${h(n)} ${s.heading}`, s.note ? (o.simple ? `*${s.note}*` : `_${s.note}_`) : "", s.lines.map((l) => (/^\d+\. /.test(l) && !o.simple ? l : `- ${l}`)).join("\n"), o.simple ? s.quotes.map((x) => `- ${x}`).join("\n") : s.quotes.map((x) => `> ${x}`).join("\n>\n"), ...(s.sub ?? []).map((x) => one(x, n + 1))].filter(Boolean).join("\n\n");
+  return sections.map((s) => one(s, level)).join("\n\n");
+}
+
+/**
+ * One session's analysis as blocks of a report (the analytics report builder): a section heading, then one text
+ * block per part. The opening block says where it comes from and that it is one session, so a reader of a report
+ * of survey numbers does not take it for a count of respondents.
+ */
+export function sessionAnalysisBlocks(title: string, a: SessionAnalysis, quoteOf: (q: CheckedQuote) => string, o: { id: string; at?: string; origin?: string; edited?: boolean }): { id: string; type: "section" | "text"; title?: string; subtitle?: string; markdown?: string }[] {
+  const sections = sessionAnalysisSections(a, quoteOf);
+  const from = `Qualitative findings from one session (“${title}”): ${a.counts.participants} participant${a.counts.participants === 1 ? "" : "s"}, ${a.counts.participantTurns} participant turns. Written by AI from the session's transcript${o.at ? ` on ${o.at.slice(0, 10)}` : ""}${o.edited ? ", then edited by the researcher" : ""}; every statement names the speaker and the time it rests on. These are what people in one discussion said, not measurements of a population.`;
+  return [
+    { id: `sa-${o.id}`, type: "section", title: `Qualitative: ${title}`.slice(0, 160), subtitle: "Session analysis" },
+    { id: `sa-${o.id}-0`, type: "text", markdown: from },
+    ...sections.map((s, i) => ({ id: `sa-${o.id}-${i + 1}`, type: "text" as const, title: s.heading, markdown: sessionAnalysisMarkdown([{ ...s, heading: "" }], 2, { simple: true }).replace(/^#+\s*\n+/, "") })),
+  ];
 }

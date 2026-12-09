@@ -1,4 +1,5 @@
 "use client";
+import { sessionBlocks, useSessionAnalyses } from "./SessionAnalysisBlocks";
 import { StoryReports } from "./StoryStudio";
 import React from "react";
 import { reportAnalysisIds } from "@rescript/analytics";
@@ -438,6 +439,8 @@ export function ReportsPanel({ api, analyses, themes, items, onChange, pendingAd
   const idsOf = (b: ReportBlock | DashboardWidget): (string | undefined)[] =>
     "panels" in b ? b.panels.map((pnl) => pnl.analysisId) : "analysisId" in b ? [b.analysisId] : "analysisIds" in b ? (b.analysisIds ?? []) : [];
 
+  /* 2026-12-10: the project's analysed qualitative sessions, to add to a report as text blocks */
+  const sessions = useSessionAnalyses(api.surveyId);
   const addBlock = (type: ReportBlock["type"]) => {
     if (!def || isDash) return;
     const first = analyses[0]?.id ?? "", firstName = analyses[0]?.name;
@@ -571,6 +574,14 @@ export function ReportsPanel({ api, analyses, themes, items, onChange, pendingAd
             ? (["kpi", "chart", "table", "text", "filter", "photo", "icon_panel", "steps", "ranked_list"] as DashboardWidget["type"][]).map((t) => <button key={t} className="btn small" onClick={() => addWidget(t)} disabled={["icon_panel", "ranked_list", "kpi", "chart", "table"].includes(t) && !analyses.length} data-testid={`ax-add-widget-${t}`}>{t.replace("_", " ")}</button>)
             : (["cover", "executive_summary", "section", "chart", "table", "kpi", "panel_grid", "insights", "text", "methodology", "page_break"] as ReportBlock["type"][]).map((t) => <button key={t} className="btn small" onClick={() => addBlock(t)} disabled={["chart", "table", "kpi", "panel_grid", "insights", "executive_summary"].includes(t) && !analyses.length} data-testid={`ax-add-${t}`}>{t === "page_break" ? "page break" : t.replace("_", " ")}</button>)}</div>
           {!analyses.length && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>Save an analysis first to add charts, tables and KPIs.</div>}
+          {!isDash && sessions.length > 0 && <div style={{ marginTop: 8 }} data-testid="ax-add-session">
+            <div className="flabel">Add a qualitative session</div>
+            <select className="input" value="" aria-label="Add a session's analysis" data-testid="ax-add-session-select" onChange={(e) => { const sid = e.target.value; if (!sid || !def) return; void sessionBlocks(api.surveyId, sid).then((blocks) => { setDef({ ...(def as ReportDefinition), blocks: [...(def as ReportDefinition).blocks, ...blocks] }); setDirty(true); }).catch((err) => setError((err as Error).message)); }}>
+              <option value="">Choose a session…</option>
+              {sessions.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+            </select>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Its analysis is added as a section of text blocks you can edit.</div>
+          </div>}
           <div className="flabel" style={{ marginTop: 12 }} id="ax-order-label">Order (drag, or focus and press Alt + ↑ / ↓)</div>
           {/* #18: keyboard reordering beside drag and drop; the block order IS the order of the in-app view and of every export of this report */}
           <ol className="ax-order" aria-labelledby="ax-order-label">{items_.map((b, i) => <li key={b.id} draggable tabIndex={0} aria-label={`${i + 1} of ${items_.length}: ${b.type.replace("_", " ")} ${("title" in b && b.title) || ""}`.trim()}

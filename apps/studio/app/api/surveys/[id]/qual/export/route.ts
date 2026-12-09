@@ -13,6 +13,7 @@ import { loadDefinition } from "@/lib/analytics";
 import { qualGuardCapability } from "@/lib/qual/qualAccess";
 import { allSegments, readSettings, toWorkspace, type QualWorkspace } from "@/lib/qual/qualWorkspace";
 import { hasPii, json, loadRows, recordEvents, refuse, storeFailure } from "@/lib/qual/qualStore";
+import { analysisDocOf } from "@/lib/qual/sessionAnalysisRun";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -148,6 +149,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       coderName: (id) => (id === "ai" ? "AI (suggested)" : who.get(id) ?? (full.history.some((h) => h.actor === id) ? id : "a reviewer")),
       ...(pii ? {} : { redact: (t: string) => redactText(t, { names }).text }),
       syntheses, insights, comparison, doubleCoding, structure,
+      /* 2026-12-10: every analysed session, quotes redacted for a reader without the right to contact details */
+      sessionAnalyses: rows.transcripts.map((t) => analysisDocOf({ id: t.id, title: t.title, segments: (t.segments ?? []) as never, meta: (t.meta ?? null) as never }, { pii, names })).filter((x): x is NonNullable<typeof x> => !!x),
     });
     await recordEvents(db, gate, [{ actor: gate.user.userId, action: "report.exported", detail: `Downloaded the qualitative report${pii ? "" : " (redacted)"}`, ids: [] }]);
     return file(buf, `${code}_Qualitative_Report_${date}.docx`, `Qualitative report: ${full.state.codebook.codes.length} codes, ${full.state.excerpts.length} excerpts`);

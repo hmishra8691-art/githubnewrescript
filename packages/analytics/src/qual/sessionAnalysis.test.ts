@@ -148,3 +148,87 @@ test("the stand-in model's output passes the same check, and a changed transcrip
   assert.equal(f, analysisFingerprint(SRC.segments.map((s) => ({ ...s }))));
   assert.notEqual(f, analysisFingerprint(SRC.segments.map((s) => (s.id === "l5" ? { ...s, text: "Yes, gladly." } : s))));
 });
+
+/* ---- 2026-12-10: a researcher's edits, and the analysis as a document ---- */
+
+import { editSessionAnalysis, sessionAnalysisBlocks, sessionAnalysisMarkdown, sessionAnalysisSections, type SessionAnalysis } from "./sessionAnalysis.js";
+
+const kept = (): SessionAnalysis => readSessionAnalysis(reply({
+  summary: { mainPoints: [c("Colours liked; opening and price not.", 2, 5)], conflicts: [c("Paying more divided the group.", 5, 6)], unexpected: [] },
+  participants: [{ speaker: "P1", sentiment: "mixed", opinions: [c("Likes the colours.", 2)], experiences: [], concerns: [c("Price too high.", 5)], quotes: [{ turn: 5, quote: "not a penny more" }] }],
+  themes: [{ name: "Freshness", kind: "unmet_need", sentiment: "positive", agreement: "agree", points: [c("Freshness is worth paying for.", 6, 7)], quotes: [{ turn: 7, quote: "freshness is the main thing" }] }],
+  findings: [c("The pack is harder to open.", 2), c("Freshness is worth paying for.", 6, 7), c("Price is felt to be too high.", 5)],
+  conclusions: [c("Benefits matter more than looks.", 3, 6)],
+  recommendations: [{ text: "Fix the opening.", findings: [1] }, { text: "Lead with freshness; hold the price.", findings: [2, 3] }],
+}), input());
+const done = (r: ReturnType<typeof editSessionAnalysis>) => { assert.ok(r.ok, r.ok ? "" : r.error); return r as Extract<typeof r, { ok: true }>; };
+
+test("rewording a statement keeps its evidence and marks it edited; a quote cannot be reworded", () => {
+  const a = kept();
+  const r = done(editSessionAnalysis(a, { op: "text", path: "findings.0", text: "  Opening the new pack is  harder than before. " }));
+  assert.deepEqual([r.analysis.findings[0].text, r.analysis.findings[0].edited, r.analysis.findings[0].evidence.map((e) => e.n)], ["Opening the new pack is harder than before.", true, [2]]);
+  assert.equal(a.findings[0].edited, undefined, "the stored analysis is not changed in place");
+  assert.equal(done(editSessionAnalysis(a, { op: "text", path: "findings.0", text: a.findings[0].text })).analysis.findings[0].edited, undefined, "the same words are not an edit");
+  assert.equal(done(editSessionAnalysis(a, { op: "text", path: "participants.P1.concerns.0", text: "Finds it too dear." })).analysis.participants.find((p) => p.speaker === "P1")!.concerns[0].text, "Finds it too dear.");
+  assert.equal(done(editSessionAnalysis(a, { op: "text", path: "themes.0.name", text: "Keeping food fresh" })).analysis.themes[0].name, "Keeping food fresh");
+  assert.equal(done(editSessionAnalysis(a, { op: "text", path: "themes.0.points.0", text: "Longer freshness justifies a higher price." })).analysis.themes[0].points[0].edited, true);
+  const q = editSessionAnalysis(a, { op: "text", path: "participants.P1.quotes.0", text: "not a single penny more" });
+  assert.ok(!q.ok && /participant's own words/.test(q.error));
+  for (const path of ["findings.9", "nowhere.0", "participants.P9.opinions.0", "themes.4.points.0"]) assert.equal(editSessionAnalysis(a, { op: "text", path, text: "x" }).ok, false, path);
+  assert.equal(editSessionAnalysis(a, { op: "text", path: "findings.0", text: "   " }).ok, false);
+});
+
+test("removing a finding renumbers the rest; a recommendation that rested only on it goes too, and that is said", () => {
+  const a = kept();
+  const r = done(editSessionAnalysis(a, { op: "remove", path: "findings.0" }));
+  assert.deepEqual(r.analysis.findings.map((f) => f.text), ["Freshness is worth paying for.", "Price is felt to be too high."]);
+  assert.deepEqual(r.analysis.recommendations.map((x) => [x.text, x.findings]), [["Lead with freshness; hold the price.", [1, 2]]]);
+  assert.match(r.note!, /1 recommendation rested only on that finding/);
+  const r2 = done(editSessionAnalysis(a, { op: "remove", path: "findings.1" }));
+  assert.deepEqual(r2.analysis.recommendations.map((x) => [x.findings, x.evidence.map((e) => e.n)]), [[[1], [2]], [[2], [5]]], "the evidence follows the findings that are left");
+  assert.equal(r2.note, undefined);
+  assert.equal(done(editSessionAnalysis(a, { op: "remove", path: "themes.0" })).analysis.themes.length, 0);
+  assert.equal(done(editSessionAnalysis(a, { op: "remove", path: "participants.P1.quotes.0" })).analysis.participants.find((p) => p.speaker === "P1")!.quotes.length, 0);
+  assert.equal(done(editSessionAnalysis(a, { op: "remove", path: "summary.conflicts.0" })).analysis.summary.conflicts.length, 0);
+});
+
+test("a researcher's own statement is marked as theirs; turns it cites must be participants' turns of this transcript", () => {
+  const a = kept(), i = input();
+  const plain = done(editSessionAnalysis(a, { op: "add", path: "conclusions", text: "The client should hear the freshness point first." }, i));
+  assert.deepEqual([plain.analysis.conclusions[1].added, plain.analysis.conclusions[1].evidence.length], [true, 0]);
+  const cited = done(editSessionAnalysis(a, { op: "add", path: "findings", text: "Recycling matters to one buyer.", evidence: ["l3", "l1", "nope"] }, i));
+  assert.deepEqual([cited.analysis.findings[3].evidence.map((e) => e.n), cited.analysis.findings[3].speakers], [[3], ["P2"]], "the moderator's turn and a turn that does not exist are not its evidence");
+  const none = editSessionAnalysis(a, { op: "add", path: "findings", text: "x", evidence: ["l1"] }, i);
+  assert.ok(!none.ok && /participant's turn/.test(none.error));
+  const rec = done(editSessionAnalysis(a, { op: "add", path: "recommendations", text: "Run a second group with older buyers." }, i));
+  assert.deepEqual([rec.analysis.recommendations[2].added, rec.analysis.recommendations[2].findings], [true, []]);
+  /* removing every finding does not take a researcher's own recommendation with it */
+  let b = rec.analysis; for (let k = 0; k < 3; k++) b = done(editSessionAnalysis(b, { op: "remove", path: "findings.0" })).analysis;
+  assert.deepEqual(b.recommendations.map((x) => x.text), ["Run a second group with older buyers."]);
+  assert.equal(done(editSessionAnalysis(plain.analysis, { op: "text", path: "conclusions.1", text: "Lead with freshness." }, i)).analysis.conclusions[1].edited, undefined, "their own statement reworded is still just theirs");
+});
+
+test("the analysis as a document: every line with who and when, a researcher's hand marked; the same content as report blocks", () => {
+  const i = input();
+  let a = done(editSessionAnalysis(kept(), { op: "text", path: "findings.0", text: "Opening is harder." }, i)).analysis;
+  a = done(editSessionAnalysis(a, { op: "add", path: "conclusions", text: "Hear the freshness point first." }, i)).analysis;
+  const sections = sessionAnalysisSections(a, (q) => quoteText(q, SRC.segments));
+  assert.deepEqual(sections.map((s) => s.heading), ["Summary of the discussion", "Key findings", "Themes", "Participant by participant", "Conclusions", "Recommendations"]);
+  const md = sessionAnalysisMarkdown(sections);
+  assert.match(md, /## Key findings\n\n1\. Opening is harder\. \(P1 0:12\) \[reworded by the researcher\]\n2\. Freshness is worth paying for\. \(P3 0:44; P2 0:52\)/);
+  assert.match(md, /### Freshness\n\n_Unmet need · people agreed · 2 of 3: P2, P3_\n\n- Freshness is worth paying for\. \(P3 0:44; P2 0:52\)\n\n> “freshness is the main thing\.” — P2, 0:52/);
+  assert.match(md, /### P1\n\n_2 turns, [\d.]+% of what participants said_\n\n- Opinion: Likes the colours\. \(P1 0:12\)\n- Concern: Price too high\. \(P1 0:36\)\n\n> “not a penny more\.” — P1, 0:36/);
+  assert.match(md, /- Hear the freshness point first\. \[researcher's note\]/);
+  assert.match(md, /- Lead with freshness; hold the price\. \(from findings 2, 3\)/);
+  /* a participant the AI wrote nothing about is still listed, with what is counted */
+  assert.match(md, /### P3\n\n_1 turn, /);
+  const blocks = sessionAnalysisBlocks("Pack test group", a, (q) => quoteText(q, SRC.segments), { id: "t1", at: "2026-12-10T09:00:00Z", edited: true });
+  assert.deepEqual(blocks.map((b) => [b.type, b.title ?? ""]), [["section", "Qualitative: Pack test group"], ["text", ""], ["text", "Summary of the discussion"], ["text", "Key findings"], ["text", "Themes"], ["text", "Participant by participant"], ["text", "Conclusions"], ["text", "Recommendations"]]);
+  assert.match(blocks[1].markdown!, /3 participants, 5 participant turns\. Written by AI from the session's transcript on 2026-12-10, then edited by the researcher/);
+  assert.match(blocks[1].markdown!, /not measurements of a population/);
+  assert.ok(blocks[3].markdown!.startsWith("- 1. Opening is harder."), blocks[3].markdown);
+  /* the report's text block reads #, bold, italic and - lists only: a theme is a ### heading, its note italic, its quote a list line */
+  assert.match(blocks[4].markdown!, /### Freshness\n\n\*Unmet need · people agreed · 2 of 3: P2, P3\*\n\n- Freshness is worth paying for\. \(P3 0:44; P2 0:52\)\n\n- “freshness is the main thing\.” — P2, 0:52/);
+  assert.ok(blocks.every((b) => !/^>|_\w/m.test(b.markdown ?? "")), "nothing the report's renderer would print raw");
+  assert.equal(new Set(blocks.map((b) => b.id)).size, blocks.length);
+});

@@ -14,6 +14,7 @@ import { OBJECTIVE_WORDS, VERDICT_WORDS } from "../qual/insights.js";
 import type { AssignmentAgreement } from "../qual/doubleCoding.js";
 import type { SynthClaim } from "../qual/evidence.js";
 import { COVERAGE_NOTE } from "../qual/evidence.js";
+import type { AnalysisDocSection } from "../qual/sessionAnalysis.js";
 
 /**
  * THE QUALITATIVE EDITIONS OF THE WORD EXPORTER (2026-10-18) — two documents
@@ -125,6 +126,8 @@ export interface QualReportOptions {
   insights?: (StudyInsights & { state?: "current" | "stale" }) | null;
   /** two participant groups side by side, by code */
   comparison?: GroupComparison | null;
+  /** 2026-12-10: the analysis written for each session (Qualitative → Session analysis), as its sections of lines — one sub-section per session */
+  sessionAnalyses?: { title: string; at?: string; origin?: string; edited?: boolean; stale?: boolean; counts: { participants: number; participantTurns: number }; sections: AnalysisDocSection[] }[];
   /** a blind double-coding assignment's agreement (κ and α per code) */
   doubleCoding?: (AssignmentAgreement & { name?: string }) | null;  /** the project's section order (#18), `qual` family — shared with the qualitative deck */
   structure?: StructureRequest | null;
@@ -171,6 +174,18 @@ export function buildQualReportDocx(def: SurveyDefinition, o: QualReportOptions)
     if (ins.framing.kind !== "none") { out.push(label(ins.framing.kind === "journey" ? "The journey" : "Decision drivers")); for (const s of ins.framing.stages) { out.push(body(s.name)); for (const c of s.claims) out.push(claimLine(c)); } }
     if (ins.segments.length) { out.push(label("Segment differences")); for (const c of ins.segments) out.push(claimLine(c, `${c.groups.join(" vs ")}: `)); }
     if (ins.recommendations.length) { out.push(label("Recommendations (interpretation, not findings)")); for (const c of ins.recommendations) out.push(claimLine(c)); }
+  }
+
+  /* 2026-12-10: session by session — what each discussion said, before the study-wide method and themes */
+  if (o.sessionAnalyses?.length) {
+    out.push(H1("Session analyses"));
+    out.push(muted("Written by AI from each session's transcript, one session at a time. Every statement names the speaker and the time it rests on; a statement the transcript did not carry was not kept. A researcher's own or reworded statement is marked. These are what people in one discussion said, not counts across the study."));
+    const lines = (sec: AnalysisDocSection) => { if (sec.note) out.push(muted(sec.note)); for (const l of sec.lines) out.push(/^\d+\. /.test(l) ? numbered(red(l.replace(/^\d+\. /, ""))) : bullet(red(l))); for (const q of sec.quotes) out.push(bullet(q)); };
+    for (const sa of o.sessionAnalyses) {
+      out.push(h2(plain(sa.title, 120)));
+      out.push(muted(`${sa.counts.participants} participant${sa.counts.participants === 1 ? "" : "s"}, ${sa.counts.participantTurns} participant turns${sa.at ? ` · written ${sa.at.slice(0, 10)}` : ""}${sa.origin === "fake" ? " by the stand-in model (not real analysis)" : ""}${sa.edited ? " · edited by a researcher" : ""}${sa.stale ? " · the transcript has been corrected since: this is out of date" : ""}`));
+      for (const sec of sa.sections) { out.push(label(sec.heading)); lines(sec); for (const sub of sec.sub ?? []) { out.push(body(sub.heading)); lines(sub); } }
+    }
   }
 
   out.push(H1("Method and coding"));

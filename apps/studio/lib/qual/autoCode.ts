@@ -12,6 +12,7 @@ import { checkRow, saveCoding } from "./qualStore";
 import { claimJob, ensureJob, listJobs, modelRunner, modelRunnerFor, saveJob, type ModelRunner } from "./synthesisStore";
 import type { Meter, MeterContext } from "@rescript/billing";
 import { synthesisContext } from "./synthesisContext";
+import { requestSessionAnalysis } from "./sessionAnalysisRun";
 import { storeNext, writeThemes } from "./synthesisRun";
 
 /**
@@ -42,6 +43,8 @@ async function revisionOf(db: SupabaseClient, surveyId: string, transcriptId: st
 }
 
 export async function enqueueAutoCode(db: SupabaseClient, surveyId: string, transcriptId: string, actor: string | null, opts: { force?: boolean } = {}): Promise<QualJob | null> {
+  /* 2026-12-10: every path that makes a transcript comes through here, so this is where its session analysis is marked as wanted (no model call; `force` is a person re-running coding on old transcripts, which asks for no analysis) */
+  if (!opts.force) await requestSessionAnalysis(db, surveyId, transcriptId, actor).catch(() => false);
   const cod = checkRow(await db.from("qual_codings").select("settings").eq("survey_id", surveyId).maybeSingle(), "settings") as { settings?: unknown } | null;
   const settings = autoCodeSettingsOf(cod?.settings);
   /* `force`: a researcher queued this source by hand — with the study's settings even when automatic coding is off */

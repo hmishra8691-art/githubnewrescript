@@ -113,6 +113,51 @@ try {
   assert.match(md, /> “freshness is the main thing\.” — Ben, 0:52/);
   assert.ok(!/Brand love|Relaunch|never buy it again/.test(md), "nothing held back is in the document");
   ok("the downloaded document carries every statement with who said it and when, and nothing that was held back");
+  /* a researcher edits the analysis */
+  assert.equal(await page.locator('[data-testid="sa-edit"]').count(), 0, "nothing is editable until Edit is pressed");
+  await page.click('[data-testid="sa-edit-mode"]');
+  await page.waitForSelector('[data-testid="session-analysis"][data-editing="1"]');
+  const finding = (i) => page.locator('[data-testid="sa-finding"]').nth(i);
+  await finding(0).locator('[data-testid="sa-edit"]').click();
+  await page.fill('[data-testid="sa-edit-text"]', "Longer freshness, not the design, is what would justify a higher price.");
+  await page.click('[data-testid="sa-edit-save"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="sa-finding"] span')?.textContent === "Longer freshness, not the design, is what would justify a higher price.");
+  assert.equal(await finding(0).locator('[data-testid="sa-edited"]').count(), 1, "marked as reworded");
+  assert.deepEqual((await finding(0).locator('[data-testid="sa-evidence"]').allTextContents()).map((t) => t.trim()), ["Chloe · 0:44", "Ben · 0:52"], "its evidence is as it was");
+  ok("rewording a finding keeps its evidence and marks it “Reworded”");
+
+  await finding(1).locator('[data-testid="sa-remove"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="sa-finding"]').length === 1);
+  assert.deepEqual(await texts('[data-testid="sa-recommendation"]'), ["Test a freshness claim before any price change."]);
+  assert.match(await page.textContent('[data-testid="sa-note"]'), /1 recommendation rested only on that finding and was removed with it/);
+  ok("removing a finding removes the recommendation that rested only on it, and says so");
+
+  await page.locator('[data-testid="sa-conclusions"] [data-testid="sa-add"]').click();
+  await page.fill('[data-testid="sa-add-text"]', "Run a second group with older buyers before deciding.");
+  await page.click('[data-testid="sa-add-save"]');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="sa-conclusion"]').length === 2);
+  assert.equal(await page.locator('[data-testid="sa-conclusion"]').nth(1).locator('[data-testid="sa-added"]').count(), 1);
+  ok("a researcher's own conclusion is added and marked “Researcher's note”");
+
+  const benQuotes = page.locator('[data-testid="sa-participant"][data-speaker="Ben"] [data-testid="sa-quote"]');
+  assert.equal(await benQuotes.count(), 1);
+  assert.equal(await page.locator('[data-testid="sa-participant"][data-speaker="Ben"] [data-testid="sa-quote"] [data-testid="sa-edit"]').count(), 0, "a quote cannot be reworded");
+  await benQuotes.locator('[data-testid="sa-remove-quote"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="sa-participant"][data-speaker="Ben"] [data-testid="sa-quote"]').length === 0);
+  ok("a quote is the participant's own words: it can be removed, not changed");
+
+  await page.click('[data-testid="sa-edit-mode"]');
+  assert.match(await page.textContent('[data-testid="sa-meta"]'), /edited by a researcher on/);
+  const [dl2] = await Promise.all([page.waitForEvent("download"), page.click('[data-testid="sa-download"]')]);
+  const md2 = readFileSync(await dl2.path(), "utf8");
+  assert.match(md2, /1\. Longer freshness, not the design, is what would justify a higher price\. \(Chloe 0:44; Ben 0:52\) \[reworded by the researcher\]/);
+  assert.match(md2, /- Run a second group with older buyers before deciding\. \[researcher's note\]/);
+  assert.ok(!/opening mechanism is a problem|Fix the opening/.test(md2), "what was removed is not in the document");
+  assert.match(md2, /then edited by a researcher/);
+  ok("the document carries the edits, each marked as the researcher's");
+  assert.equal(await page.locator('[data-testid="sa-auto-toggle"]').isChecked(), true);
+  ok("the automatic setting is shown, on");
+
   assert.deepEqual(logs, [], "no page error");
   ok("no page error");
 } catch (e) { console.log(logs.slice(-10).join("\n")); throw e; } finally { await browser.close(); }

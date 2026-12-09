@@ -1504,6 +1504,27 @@ Not done:
 - Automatic only on Finalize with the panel open; not for closed text groups or unattended transcripts.
 - The analysis cannot be edited on the page, and is not in the report builder.
 
+### Session analysis: automatic for every transcript, editable, in reports (10 December, patch 0365)
+
+Detail: `docs/VOICE-LIVE-QUAL-2026-12-10.md` section 6.
+
+- Every new transcript is marked as wanting an analysis; the page writes it when someone opens the tab, and the
+  qualitative scheduler writes it when nobody does (and marks transcripts that arrived with nobody there). Three
+  attempts at most are ever paid for. A setting turns it off.
+- Edit on the page: reword (evidence kept, marked), remove (a recommendation resting only on a removed finding
+  goes with it), add the researcher's own (marked). A quote can be removed, not changed. Versioned.
+- In reports: the report builder lists analysed sessions and adds each as a section of text blocks; an existing
+  report can add one; the qualitative Word report has a "Session analyses" section.
+
+Not done:
+
+- AI-moderated interviews are not analysed automatically (hundreds per study, a metered call each); on request only.
+- The scheduler's marking and writing were not run (no database or AI key here); the mark's rules are unit-tested.
+- The report builder's session list and "Add a qualitative session" were not opened in a browser (no saved project).
+- Blocks in a report are a copy: later edits to the analysis do not reach a report that already has them.
+- A long session may not finish inside one scheduler run. Not in the PowerPoint deck or the highlight reel.
+- Evidence for an added statement cannot be picked on the page.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1611,3 +1632,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 10 December, 0362: engine 3,113 (`carryNotColumns.test.ts` 3), import 249 (`qsfPending.test.ts` 21), renderer 12, schema 20, Studio 1,396, runtime 183; browser scripts unchanged (9, 15, 10, 7, 11).
 - 10 December, 0363: engine 3,113, import 249, renderer 24 (`voiceDockCore.test.ts` 6, `liveStageCore.test.ts` 6), schema 20, Studio 1,396, runtime 183, analytics live + qual 108 (`liveCaptions.test.ts` 6); browser `voice-dock-browser-test.mjs` 7 (the real group page), `live-room-page-test.mjs` 10 (the real participant room, its API answered by the test). `live-session-test.mjs` not run (memory).
 - 10 December, 0364: engine 3,113, import 249, renderer 24, schema 20, Studio 1,396, runtime 183, analytics live + qual 119 (`sessionAnalysis.test.ts` 11); browser `session-analysis-browser-test.mjs` 9 (the Studio sandbox, a written model reply with seven statements the transcript does not carry); tenancy audit 0 problems, auth guard audit 374 handlers 0 problems, migration audit in sequence.
+- 10 December, 0365: engine 3,113, import 249, renderer 24, schema 20, Studio 1,399 (`sessionAnalysisMark.test.ts` 3), runtime 183, analytics live + qual + qualitative export 135 (`sessionAnalysis.test.ts` 15, `qualDocx.test.ts` 5); browser `session-analysis-browser-test.mjs` 15 (the Studio sandbox: writing, the checks, editing, the download); tenancy audit 0 problems, auth guard audit 374 handlers 0 problems.

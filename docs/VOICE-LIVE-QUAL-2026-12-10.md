@@ -184,17 +184,73 @@ Phone numbers written as five digits and six ("07700 900123", "+44 7700 900123")
 Migration 0124 as first delivered did not record itself in `schema_marks` and its table was not classified for
 tenancy; the tenancy audit caught both. Corrected in this patch — use the 0124 file from this patch.
 
-## 6. Not done
+## 6. Automatic for every transcript, editable, and in reports (third pass, patch 0365)
+
+### Written for every new transcript, also when nobody is there
+
+- Every path that makes a transcript marks it as wanting an analysis (`meta.sessionAnalysisWanted`): a finalized
+  live session, a closed text group, a transcribed recording, a long recording, an import.
+- The qualitative scheduler (`/api/cron/qual-jobs`) does two more things each run. It marks transcripts made in
+  the last two days that have neither an analysis nor the mark — this is what catches a transcript made by a
+  path with nobody there. Then it writes up to three marked analyses, under the same standing check a
+  background coding job has (an active author with rights on an unlocked project, the platform's AI key, room in
+  the wallet).
+- The page does the same when someone opens Session analysis on a marked transcript before the scheduler reached
+  it. A lease on the mark stops the page and the scheduler writing the same one.
+- The mark's attempt count is raised before the model is called. An attempt that is cut off still counts, so three
+  attempts is the most that is ever paid for; after that the tab says why and offers the button.
+- A setting on the tab, on by default: "Write the analysis of every new transcript automatically". Off, nothing is
+  marked.
+- Two days is deliberate: switching this on does not reach back through a project's old transcripts and bill for
+  them. Older transcripts are analysed on request.
+
+### Editable on the page
+
+"Edit" on the tab. Each change is saved at once, with the version it was made on (a change on an older version is
+refused and the page reloads, so two people cannot overwrite each other).
+
+- **Reword** a statement: the evidence stays as it was and the statement is marked "Reworded".
+- **Remove** a statement, a theme or a quote. Removing a finding renumbers the rest; a recommendation that rested
+  only on it goes too, and the page says so.
+- **Add your own** statement, finding, conclusion or recommendation: marked "Researcher's note". It is the
+  researcher's, so it needs no turn behind it; turns it does cite must be participants' turns of that transcript.
+- A quote is the participant's own words: it can be removed, never changed. A theme can be renamed.
+- "Write again" on an edited analysis asks first, because it replaces the edits.
+- The download, the Word report and report blocks all print the marks.
+
+### In reports
+
+- **The report builder** (Analytics → Reports → Build): the review step lists the project's analysed sessions,
+  ticked. Each is added after the survey's findings as its own section — an opening paragraph saying it is one
+  session's discussion and not a measurement of a population, then summary, key findings, themes, participant by
+  participant, conclusions, recommendations. A report can be built from sessions alone.
+- **An existing report**: "Add a qualitative session" in the report editor's side panel adds the same blocks. They
+  are ordinary text blocks: editable, movable, removable.
+- **The qualitative Word report**: a "Session analyses" section, one sub-section per analysed session.
+- One function writes the sections for all three and for the download, so they cannot say different things.
+  Quotes are redacted for a reader without the right to contact details.
+
+## 7. Not done
 
 - **The session analysis has not been run with a real AI model.** No provider is configured in this environment.
   Every check on the model's output is tested with written replies, including wrong ones, and the page was tested
   in a browser with such a reply; how good a real model's analysis is has not been seen.
+- **AI-moderated interviews are not analysed automatically.** A study can have hundreds, each its own transcript,
+  and each analysis is a metered call. Any of them can be analysed from the tab. Say if you want them included.
+- **The scheduler's part was not run**: marking and writing from `/api/cron/qual-jobs` needs a database and the
+  platform's AI key. The rules of the mark (once, a lease, three attempts) are unit-tested; the route was
+  type-checked and passes the auth audit, nothing more.
+- **The report builder's list of sessions and "Add a qualitative session" were not opened in a browser** (they
+  need a saved project; the sandbox has none). The blocks they insert are unit-tested.
+- A session's blocks in a report are a copy made when they are added: editing the analysis afterwards does not
+  change a report that already has them.
+- A long session's automatic analysis takes several model calls and may not finish inside one scheduler run; it
+  is then retried, up to three times, and after that is written from the page.
+- The analysis is not in the qualitative PowerPoint deck or the highlight reel.
+- An added statement's evidence cannot be picked on the page yet (the function accepts turn ids; the page adds
+  the statement without any).
 - **The saved-project path of the analysis was not run against a database** (reading and writing
   `qual_transcripts.meta`); it was run in the Studio's sandbox, which keeps it in the page.
-- The analysis is written automatically only when a live session is finalized with the Qualitative panel open. A
-  text group that closes, or a transcript that arrives while nobody is there, is analysed on request.
-- A researcher cannot edit the analysis on the page (the Synthesis tab's records can be edited; this cannot yet).
-- It is not included in the report builder or the highlight reel.
 - **Migration 0124 is not applied anywhere.** Applying it to staging needed an approval that was not given in
   time. Without it nothing breaks: no captions are kept, and the transcript comes from the recordings as before.
 - **The full live-session browser test was not completed in this environment**; see the test section of the
