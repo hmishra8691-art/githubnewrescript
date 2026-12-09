@@ -732,17 +732,37 @@ export interface ScriptCheck { errors: string[]; warnings: string[] }
  * no storage, no reaching for the page. The sandbox would stop most of it
  * anyway; refusing it here says why, before anyone previews it.
  */
-export function validateUxScript(code: string, def: SurveyDefinition): ScriptCheck {
+/**
+ * `compat: "qualtrics"` (2026-12-09) — the script is a Qualtrics question's own JavaScript, run inside the layer of
+ * `qualtricsCompat.ts`. Three rules written for native scripts would refuse code that is harmless there, so they
+ * are read differently, and only these three:
+ *
+ *   · `window` is the layer's own small object (the script's function receives it as a parameter), not the frame's;
+ *   · `Array.prototype.forEach.call(list, …)` and `Object.prototype.hasOwnProperty.call(o, k)` READ a built-in
+ *     method — any other use of `prototype` is still refused;
+ *   · writing a field of the page (`.checked =`, `.value =`, `.click()`) is not "changes nothing": the layer turns it
+ *     into the answer request the survey checks.
+ *
+ * Everything else — eval, the network, storage, the parent page, endless loops — is refused exactly as before.
+ */
+export function validateUxScript(code: string, def: SurveyDefinition, opts: { compat?: string } = {}): ScriptCheck {
   const errors: string[] = [], warnings: string[] = [];
+  const compat = opts.compat === "qualtrics";
   if (!code.trim()) return { errors: ["the script is empty"], warnings };
   if (code.length > 20000) errors.push("the script is longer than 20,000 characters");
-  const { bare, strings } = lexJs(code);
+  const lexed = lexJs(code);
+  const strings = lexed.strings;
+  /* compat: a built-in's method read off its prototype is not a use of `prototype` the rule is about */
+  const bare = compat ? lexed.bare.replace(/\b(Array|Object|String|Number|Function|NodeList|Element|HTMLElement)\s*\.\s*prototype\s*\.\s*([A-Za-z_$][\w$]*)\s*\.\s*(call|apply|bind)\b/g, "$1.__proto_read__.$2.$3")
+    /* …nor is asking for a field's own value setter, which the layer answers with one that makes the answer request */
+    .replace(/\bObject\s*\.\s*getOwnPropertyDescriptor\s*\(\s*([\w$.]+)\s*\.\s*prototype\b/g, "Object.getOwnPropertyDescriptor($1.__proto_read__") : lexed.bare;
   if (/`[^`]*\$\{/.test(code)) warnings.push("template literals with ${…} are allowed, but a target must be a plain string");
-  errors.push(...guardScriptLoops(code).errors);
-  for (const id of FORBIDDEN_IDENTIFIERS) if (new RegExp(`(^|[^\\w$])${id}(?![\\w$])`).test(bare)) errors.push(`${id} is not available to survey scripts — they run in a sandbox and can use the rs api and the survey's document`);
+  errors.push(...guardScriptLoops(code, { braceless: compat }).errors);
+  /* compat: these four are the layer's own stand-ins, handed to the script's function as parameters — the frame's are out of its reach */
+  for (const id of FORBIDDEN_IDENTIFIERS) if (!(compat && (id === "window" || id === "sessionStorage" || id === "localStorage" || id === "location"))) if (new RegExp(`(^|[^\\w$])${id}(?![\\w$])`).test(bare)) errors.push(`${id} is not available to survey scripts — they run in a sandbox and can use the rs api and the survey's document`);
   for (const id of FORBIDDEN_WHEN_BARE) if (new RegExp(`(^|[^\\w$.])${id}(?![\\w$])`).test(bare)) errors.push(`${id} is not available to survey scripts — they run in a sandbox and can use the rs api and the survey's document`);
   /* prompt-injection audit (2026-10-18): what the identifier list cannot see — new Image().src, document["cookie"], an address built from answers */
-  if (!errors.some((e) => e.includes("is not available to survey scripts"))) errors.push(...exfiltrationProblems(code));
+  if (!errors.some((e) => e.includes("is not available to survey scripts"))) errors.push(...exfiltrationProblems(code, { storageIsLayer: compat }));
   warnings.push(...selectorGuesses(code));
   const usedApi = [...bare.matchAll(/\brs\s*\.\s*([A-Za-z_$][\w$]*)/g)].map((m) => ({ name: m[1], at: m.index! + m[0].length }));
   // the commonest wrong turn: a script filling in an answer. Scripts change the look; a starting answer is a question setting
@@ -752,8 +772,8 @@ export function validateUxScript(code: string, def: SurveyDefinition): ScriptChe
    * event) stays refused: it would change nothing, and it would look as if it did.
    */
   const FILLS = new Set(["setValue", "setDefault", "fill", "prefill", "answer"]);
-  if (usedApi.some((u) => FILLS.has(u.name)) || /\.\s*(value|checked|selectedIndex|selected)\s*=(?!=)|\bdispatchEvent\b/.test(bare)) warnings.push("to write an answer from a script use rs.setAnswer(code, value) — the survey checks it like the respondent's own input; prefer a default value, a punch rule or a calculation when they can say it");
-  if (usedApi.some((u) => FILLS.has(u.name)) || /\.\s*(value|checked|selectedIndex|selected)\s*=(?!=)|\bdispatchEvent\b/.test(bare)) errors.unshift("scripts cannot fill in or change answers — to start a question with an answer, set its default value (the set_default_value action, or Properties → Default value)");
+  if (!compat) if (usedApi.some((u) => FILLS.has(u.name)) || /\.\s*(value|checked|selectedIndex|selected)\s*=(?!=)|\bdispatchEvent\b/.test(bare)) warnings.push("to write an answer from a script use rs.setAnswer(code, value) — the survey checks it like the respondent's own input; prefer a default value, a punch rule or a calculation when they can say it");
+  if (!compat) if (usedApi.some((u) => FILLS.has(u.name)) || /\.\s*(value|checked|selectedIndex|selected)\s*=(?!=)|\bdispatchEvent\b/.test(bare)) errors.unshift("scripts cannot fill in or change answers — to start a question with an answer, set its default value (the set_default_value action, or Properties → Default value)");
   for (const u of usedApi) if (!(UX_SCRIPT_API as readonly string[]).includes(u.name) && !FILLS.has(u.name)) errors.push(`rs.${u.name} is not part of the survey api (${UX_SCRIPT_API.join(", ")})`);
   /* a script kept from Qualtrics reaches the survey through the Qualtrics object its layer gives it (qualtricsCompat.ts) */
   if (!usedApi.length && !/(^|[^\w$.])(document|Qualtrics)(?![\w$])/.test(bare)) warnings.push("the script uses neither the rs api nor the document, so it cannot change anything");
@@ -857,7 +877,7 @@ export function validateUxItem(def: SurveyDefinition, kind: "style" | "animation
     const b = item as UxBehavior;
     if (b.script) {
       if (b.on || b.effects.length) errors.push(`“${b.label}” has both a script and effects — use one`);
-      const c = validateUxScript(b.script, def);
+      const c = validateUxScript(b.script, def, { compat: (b as { compat?: { kind?: string } }).compat?.kind });
       errors.push(...c.errors.map((e) => `“${b.label}”: ${e}`));
       const authoring = scriptAuthoringProblems(b.script, def);
       // an authoring problem already said as a selector guess is said once, in its stronger form

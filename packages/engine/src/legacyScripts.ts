@@ -73,7 +73,7 @@ export function migrateLegacyCustomCode(input: SurveyDefinition): LegacyScriptMi
   const have = new Set(ux.behaviors.map((b) => b.id));
   const now = new Date().toISOString();
   const add = (b: UxBehavior, where: string) => {
-    const check = validateUxScript(b.script!, def);
+    const check = validateUxScript(b.script!, def, { compat: (b as { compat?: { kind?: string } }).compat?.kind });
     if (check.errors.length) blocked.push({ where, errors: check.errors });
     if (!have.has(b.id)) { ux.behaviors.push(b); have.add(b.id); }
   };

@@ -46,9 +46,9 @@ import { lexJs, tokenize, composeQualtricsScript, type Tok, type QualtricsCompat
 
 const SCRIPT_MAX = 20000;
 /** the members of `Qualtrics.SurveyEngine` the layer provides */
-const ENGINE = new Set(["addOnload", "addOnReady", "addOnUnload", "addOnPageSubmit", "setEmbeddedData", "getEmbeddedData", "setJSEmbeddedData", "getJSEmbeddedData"]);
+const ENGINE = new Set(["addOnload", "addOnReady", "addOnUnload", "addOnPageSubmit", "setEmbeddedData", "getEmbeddedData", "setJSEmbeddedData", "getJSEmbeddedData", "QuestionInfo", "getInstance", "registry"]);
 /** the members of the question object (`this` in a hook) the layer provides, by the part of the layer that has them */
-const Q_CORE = ["questionId", "hideNextButton", "showNextButton", "disableNextButton", "enableNextButton"];
+const Q_CORE = ["questionId", "hideNextButton", "showNextButton", "disableNextButton", "enableNextButton", "addOnload", "addOnReady", "addOnUnload", "addOnPageSubmit"];
 const Q_PAGE = ["getQuestionContainer", "getQuestionTextContainer", "getChoiceContainer", "questionContainer"];
 const Q_ANSWER = ["getChoices", "getSelectedChoices", "getChoiceValue", "getTextValue", "getChoiceRecodeValue", "getChoiceDisplayed", "setChoiceValue", "setChoiceValueByRecodeValue", "clickNextButton"];
 /** Qualtrics question-object members the layer does NOT have; any one of them, anywhere, and the script is left alone */
@@ -56,11 +56,18 @@ const QUESTION_ONLY = ["questionclick", "getQuestionInfo", "getQuestionDisplayed
   "getAnswers", "getSelectedAnswers", "getSelectedAnswerValue", "getUnselectedChoices", "getChoicesFromRecodeValue", "getChoicesFromVariableName", "getInput",
   "clickPreviousButton", "hidePreviousButton", "showPreviousButton", "disablePreviousButton", "enablePreviousButton", "hideChoices", "getQuestionHeight", "getAnswerPosition", "displayErrorMsg", "displayErrorMessage"];
 /** names that mean a browser facility a survey script does not have */
-const BROWSER = ["alert", "confirm", "prompt", "MutationObserver", "IntersectionObserver", "ResizeObserver", "requestAnimationFrame", "getComputedStyle", "Event", "CustomEvent", "YT", "Vimeo", "Image", "Audio", "FileReader", "Notification"];
+/* 2026-12-09: Event, CustomEvent, MutationObserver, requestAnimationFrame and getComputedStyle work on the page the script sees (the frame's mirror) and are no longer here */
+const BROWSER = ["alert", "confirm", "prompt", "IntersectionObserver", "ResizeObserver", "YT", "Vimeo", "Image", "Audio", "FileReader", "Notification"];
 const JQUERY = ["jQuery", "$", "$j"];
+/** members of a page element, which is what `this` is inside an event handler */
+const ELEMENT_MEMBERS = new Set(["value", "checked", "id", "name", "type", "style", "classList", "className", "dataset", "disabled", "hidden", "selected", "selectedIndex", "options", "files", "textContent", "innerText", "innerHTML", "parentNode", "parentElement",
+  "children", "childNodes", "firstChild", "firstElementChild", "lastElementChild", "nextElementSibling", "previousElementSibling", "tagName", "nodeName", "getAttribute", "setAttribute", "removeAttribute", "hasAttribute", "querySelector", "querySelectorAll",
+  "closest", "matches", "contains", "appendChild", "removeChild", "insertBefore", "addEventListener", "removeEventListener", "focus", "blur", "click", "length", "maxLength", "placeholder", "offsetWidth", "offsetHeight", "scrollTop", "getBoundingClientRect"]);
 /** the elements a script may add to the page (renderer uxDom.ts CREATE_TAGS); a <style> it writes becomes a style of the survey, scoped to the question */
 const MAKEABLE = new Set(["div", "span", "p", "b", "i", "u", "em", "strong", "small", "sub", "sup", "br", "hr", "ul", "ol", "li", "a", "button", "label", "h1", "h2", "h3", "h4", "h5", "h6", "code", "pre", "blockquote", "section", "header", "footer", "nav", "aside", "mark", "kbd", "abbr",
-  "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col", "style"]);
+  "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col", "style",
+  /* 2026-12-09: a small drawing (renderer uxDom.ts SVG_TAGS) */
+  "svg", "g", "path", "circle", "rect", "line", "polyline", "polygon", "ellipse", "title"]);
 /** the kinds of question whose answer the layer can read and set through the choices calls */
 export type LayerKind = QualtricsCompatConfig["kind"];
 
@@ -83,6 +90,10 @@ export interface QualtricsRuntimeResult {
   styles?: string[];
   /** ok: it also writes fields whose NAME is worked out as it runs — those cannot be declared ahead, and one the survey does not declare is not stored */
   computedFields?: boolean;
+  /** not ok, and nothing lost: the text has no Qualtrics call in it at all (a stray word, a leftover) — there is nothing a page would run */
+  nothing?: boolean;
+  /** ok: it can take Next away and nothing in it gives Next back (a guard, as in Qualtrics) — said in the report */
+  strands?: boolean;
   /** not ok: why it is left switched off, each a clause that follows "it" */
   reasons?: string[];
 }
@@ -107,13 +118,27 @@ function holdPipes(raw: string): { code: string; pipes: Pipe[] } {
   const pipes: Pipe[] = [];
   return { code: raw.replace(PIPE, (_w, scheme: string, rest: string) => { pipes.push({ scheme, rest }); return `__RSPIPE${pipes.length - 1}__`; }), pipes };
 }
+/** a piped answer the layer can fill in as the script runs: the text typed, the labels or codes chosen, how many, one row's value */
+function answerPipe(rest: string): { kind: "text" | "labels" | "codes" | "count" | "row"; arg?: string } | null {
+  const m = /^QID\d+\/(.+)$/.exec(rest);
+  if (!m) return null;
+  const tail = m[1];
+  if (tail === "ChoiceTextEntryValue") return { kind: "text" };
+  if (/^(ChoiceGroup\/)?SelectedChoices(TextEntry)?$/.test(tail)) return { kind: "labels" };
+  if (/^(ChoiceGroup\/)?SelectedChoicesRecode$/.test(tail)) return { kind: "codes" };
+  if (tail === "ChoiceGroup/SelectedChoicesCount") return { kind: "count" };
+  const row = /^(?:SelectedAnswerRecode|ChoiceNumericEntryValue|ChoiceTextEntryValue)\/(x?\w+)$/.exec(tail);
+  if (row) return { kind: "row", arg: row[1] };
+  return null;
+}
 function fillPipes(code: string, pipes: Pipe[]): string {
   const { strings } = lexJs(code);
   return code.replace(HOLD, (_w, n: string, at: number) => {
     const p = pipes[Number(n)];
     const answer = p.scheme.toLowerCase() === "q";
     const name = JSON.stringify(answer ? /^(QID\d+)\//.exec(p.rest)![1] : /^Field\/(.+)$/.exec(p.rest)![1]);
-    const call = answer ? `Qualtrics.__a(${name})` : `Qualtrics.__e(${name})`;
+    const ap = answer ? answerPipe(p.rest) : null;
+    const call = answer ? (ap && ap.kind !== "text" ? `Qualtrics.__p(${JSON.stringify(ap.kind)}, ${name}${ap.arg !== undefined ? `, ${JSON.stringify(ap.arg)}` : ""})` : `Qualtrics.__a(${name})`) : `Qualtrics.__e(${name})`;
     const inside = strings.find((st) => at > st.start && at < st.end);
     if (!inside) return answer ? call : `Qualtrics.__n(${name})`;
     const q = code[inside.start];
@@ -123,12 +148,24 @@ function fillPipes(code: string, pipes: Pipe[]): string {
 
 /** `self` is a global the script check refuses; a script that declares its own (`var self = this`) gets it under another name */
 function renameSelf(code: string): string {
-  const t = tokenize(code);
-  const declared = t.some((x, i) => x.v === "self" && t[i - 1]?.v !== "." && t[i + 1]?.v === "=" && t[i + 2]?.v !== "=");
-  if (!declared) return code;
   let out = code;
-  for (const x of [...t].reverse()) { const i = t.indexOf(x); if (x.k === "id" && x.v === "self" && t[i - 1]?.v !== "." && !(t[i + 1]?.v === ":" && ["{", ","].includes(t[i - 1]?.v ?? ""))) out = `${out.slice(0, x.pos)}_self${out.slice(x.pos + 4)}`; }
+  /* 2026-12-09: `parent`, `top` and `frames` are globals the check refuses too, and just as ordinary as names of a script's own variables (`var parent = el.parentNode`) or parameters */
+  for (const name of ["self", "parent", "top", "frames"]) {
+    const t = tokenize(out);
+    const declared = t.some((x, i) => x.v === name && t[i - 1]?.v !== "." && ((t[i + 1]?.v === "=" && t[i + 2]?.v !== "=") || ["var", "let", "const"].includes(t[i - 1]?.v ?? "") || (["(", ","].includes(t[i - 1]?.v ?? "") && [")", ","].includes(t[i + 1]?.v ?? "") && isParam(t, i))));
+    if (!declared) continue;
+    for (const x of [...t].reverse()) { const i = t.indexOf(x); if (x.k === "id" && x.v === name && t[i - 1]?.v !== "." && !(t[i + 1]?.v === ":" && ["{", ","].includes(t[i - 1]?.v ?? ""))) out = `${out.slice(0, x.pos)}_${name}${out.slice(x.pos + name.length)}`; }
+  }
   return out;
+}
+/** is token i inside the parameter list of a function (`function (a, parent) {` or `(a, parent) =>`)? */
+function isParam(t: Tok[], i: number): boolean {
+  let open = i; let depth = 0;
+  for (; open >= 0; open--) { if (t[open].v === ")") depth++; else if (t[open].v === "(") { if (depth === 0) break; depth--; } }
+  let close = i; depth = 0;
+  for (; close < t.length; close++) { if (t[close].v === "(") depth++; else if (t[close].v === ")") { if (depth === 0) break; depth--; } }
+  if (open < 0 || close >= t.length) return false;
+  return t[open - 1]?.v === "function" || t[open - 2]?.v === "function" || t[close + 1]?.v === "=>" || t[close + 1]?.v === "=";
 }
 
 /** the names bound to `Qualtrics.SurveyEngine` (`var E = Qualtrics.SurveyEngine`), besides the full spelling */
@@ -159,25 +196,33 @@ export function wrapQualtricsScript(raw: string, config: string | (Partial<Layer
   const ids = new Set(t.filter((x) => x.k === "id").map((x) => x.v));
   const strs = t.filter((x) => x.k === "str" || x.k === "tpl").map((x) => x.v);
   const member = (names: string[]) => t.some((x, i) => names.includes(x.v) && t[i - 1]?.v === ".");
-  if (!t.some((x) => x.v === "Qualtrics")) return { ok: false, reasons: ["does not use the Qualtrics api, so there is nothing for the survey to run"] };
+  if (!t.some((x) => x.v === "Qualtrics")) return { ok: false, nothing: true, reasons: ["does not use the Qualtrics api, so there is nothing for the survey to run"] };
 
   const browser = BROWSER.filter((n) => ids.has(n));
   if (browser.length) reasons.push(`uses a browser facility a survey script does not have (${browser.slice(0, 4).join(", ")})`);
   const only = QUESTION_ONLY.filter((n) => ids.has(n));
   if (only.length) reasons.push(`uses a part of the Qualtrics question the survey does not have (${only.slice(0, 4).join(", ")})`);
   /* a media element: the script's copy of the page has the element but none of its state and none of its events */
-  if (["currentTime", "duration", "playbackRate", "paused"].some((n) => ids.has(n)) || member(["play", "pause", "load"]) || strs.some((s) => /^(ended|timeupdate|seeking|seeked|loadedmetadata|canplay|playing)$/.test(s.trim())) || strs.some((s) => /^(video|audio)\b/i.test(s.trim())))
+  /* 2026-12-09: a LOOKUP of a media element (a selector, a tag name), not a word — "Audio" in a list of product attributes is not one */
+  if (["currentTime", "playbackRate", "paused"].some((n) => ids.has(n)) || member(["play", "pause"]) || strs.some((s) => /^(ended|timeupdate|seeking|seeked|loadedmetadata|canplay|playing)$/.test(s.trim())) || strs.some((s) => /^(video|audio)(?:$|[\s.#\[>:,])/.test(s.trim()) && !/^(video|audio)\s+[a-z]+\s+[a-z]/i.test(s.trim())))
     reasons.push("works on a video or audio element, which a survey script cannot observe (a script that only waits for the video to end becomes the question's own “watch to the end” setting)");
-  if (member(["preventDefault"]) || strs.some((s) => /\b(paste|copy|cut|contextmenu)\b/.test(s) && s.length < 40)) reasons.push("cancels an event (blocking paste, copy or a key press), which a survey script cannot do — the event has already happened when the script hears of it");
-  /* an answer changed through the page: here that changes nothing, and would look as if it did */
-  if (/\.\s*(value|checked|selectedIndex|selected)\s*=(?!=)/.test(code) || member(["dispatchEvent", "trigger"]) || t.some((x, i) => x.v === "click" && t[i - 1]?.v === "." && t[i + 1]?.v === "(" && t[i + 2]?.v === ")") || t.some((x, i) => x.v === "val" && t[i - 1]?.v === "." && t[i + 1]?.v === "(" && t[i + 2]?.v !== ")"))
-    reasons.push("changes a field on the page directly (a value, a tick, a click); here an answer is set through setChoiceValue, and a script cannot fill in a field any other way");
-  /* Qualtrics' own markup: its field names carry its ids (QR~QID1~2), and which choice is ticked is read from them. This page is not built that way. */
-  if (strs.some((x) => /QR\\*~|choice-display|~TEXT\b|radiogroup-|\.ChoiceStructure|\.(Multiple|Single)Answer\b|\.ChoiceRow|\.Skin\b|\.JFE|#Questions\b|\.q-(radio|checkbox)|label\[for/.test(x)) || ids.has("QR"))
-    reasons.push("reads Qualtrics' own page markup (field names such as QR~QID1~2, its choice lists), which this survey's page does not have");
-  else if (strs.some((x) => /:checked|:selected/.test(x))) reasons.push("reads which choices are ticked from the page's fields; here that is getSelectedChoices, and the fields' values are not Qualtrics' choice ids");
-  if (member(["maxLength"]) || strs.some((s) => /^maxlength$/i.test(s.trim()))) reasons.push("limits what can be typed by changing the field itself (maxLength), which a survey script may not do — use the question's own length limit");
-
+  /*
+   * 2026-12-09: stopping paste, copy, cut, drop or the context menu is asked of the page (the frame asks the handler
+   * what it would do and the host stops the event there). Cancelling a KEY or a CLICK still cannot be done: by the
+   * time a script hears of one it has happened.
+   */
+  const blocks = strs.some((s) => /\b(paste|copy|cut|drop|contextmenu|selectstart|dragstart)\b/.test(s) && s.length < 60);
+  const keyed = strs.some((s) => /\b(keydown|keypress|keyup|click|mousedown|submit|beforeinput|wheel)\b/.test(s) && s.length < 60) || member(["keydown", "keypress", "keyup"]);
+  if (member(["preventDefault"]) && (!blocks || keyed)) reasons.push("cancels a key press or a click (preventDefault), which a survey script cannot do — the event has already happened when the script hears of it");
+  /*
+   * 2026-12-09: a field changed through the page (`checked = true`, `.click()`, `value = …`), Qualtrics' own field
+   * names (QR~QID1~2, .ChoiceStructure, :checked) and a typing limit (maxLength) used to stop a script here. The
+   * page the script sees now carries Qualtrics' names, and what the script does to a field becomes the answer
+   * request the survey checks (engine qualtricsCompat.ts, "THE SKIN"); a typing limit is an attribute the page takes.
+   * What still has no counterpart: the parts of Qualtrics' page that are not a question (its skin, its language menu).
+   */
+  if (strs.some((x) => /\.Skin\b|\.JFE|#Questions\b|#SkinContent|#Header\b|#Footer\b|\.LanguageSelector|#ProgressBar|\.ProgressBar/.test(x)))
+    reasons.push("works on Qualtrics' own page frame (its skin, header or progress bar), which this survey's page does not have");
   /* the elements it builds: written as HTML in a text, or made one by one */
   const texts: string[] = [];
   for (let i = 0; i < t.length; i++) { if (t[i].k !== "str" && t[i].k !== "tpl") continue; let run = t[i].v, j = i; while (t[j + 1]?.v === "+" && (t[j + 2]?.k === "str" || t[j + 2]?.k === "tpl")) { run += t[j + 2].v; j += 2; } texts.push(run); i = j; }
@@ -188,7 +233,7 @@ export function wrapQualtricsScript(raw: string, config: string | (Partial<Layer
   if (cannot.length) reasons.push(`adds an element to the page that a survey script may not create (${cannot.slice(0, 4).map((x) => `<${x}>`).join(", ")})`);
   /* a <style> written out in full is CSS the survey can carry itself; one assembled from values is not */
   const styles = texts.flatMap((x) => [...x.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1].trim())).filter(Boolean);
-  if (made.has("style") && !styles.length) reasons.push("adds a <style> whose CSS is worked out as it runs, which the survey cannot carry as a style of its own");
+  /* 2026-12-09: a <style> assembled from values as the script runs is handed to the survey's CSS gate when it is added (UxLayer "css") — no longer a reason to leave the script off */
 
   /* every member taken from Qualtrics.SurveyEngine, under its own name or an alias, is one the layer has */
   const aliases = engineAliases(t);
@@ -214,6 +259,8 @@ export function wrapQualtricsScript(raw: string, config: string | (Partial<Layer
       else computedWrite = true;
     }
   }
+  /* what the script keeps in sessionStorage / localStorage is kept in one field of the survey (engine qualtricsCompat.ts) */
+  if (ids.has("sessionStorage") || ids.has("localStorage")) { fields.add("__js_storage"); uses.add("values kept between pages"); }
   if (unknown.size) reasons.push(`calls a part of the Qualtrics api the survey does not have (${[...unknown].slice(0, 4).join(", ")})`);
   for (const f of fields) if (!/^[\w.-]{1,80}$/.test(f)) reasons.push(`writes an embedded field with a name the survey cannot store (“${f.slice(0, 30)}”)`);
 
@@ -226,6 +273,8 @@ export function wrapQualtricsScript(raw: string, config: string | (Partial<Layer
     const m = t[i + 2].v;
     if (Q_PAGE.includes(m)) { needs.page = true; uses.add("the question's place on the page"); }
     else if (Q_ANSWER.includes(m)) { needs.answers = true; uses.add(m === "clickNextButton" ? "pressing Next" : /^set/.test(m) ? "setting the question's answer" : "reading the question's answer"); }
+    /* inside an event handler `this` is the ELEMENT (jQuery(box).on("input", function () { this.value … })): an element's own members are not the question's */
+    else if (ELEMENT_MEMBERS.has(m)) { needs.page = true; }
     else if (!Q_CORE.includes(m)) { if (!QUESTION_ONLY.includes(m)) reasons.push(`uses this.${m}, which the survey's question object does not have`); }
     else if (m !== "questionId") uses.add("the Next button");
   }
@@ -236,15 +285,16 @@ export function wrapQualtricsScript(raw: string, config: string | (Partial<Layer
   if (needs.jquery) uses.add("jQuery");
   /* setting and reading an answer is done for the kinds whose answer is one choice, several, or a text */
   const answerCalls = Q_ANSWER.filter((n) => n !== "clickNextButton" && ids.has(n));
-  if (answerCalls.length && cfg0.kind === "other") reasons.push(`reads or sets its answer (${answerCalls.slice(0, 3).join(", ")}) on a kind of question the layer does not do that for (it does single choice, multiple choice and text)`);
+  if (answerCalls.length && !["single", "multi", "text"].includes(cfg0.kind)) reasons.push(`reads or sets its answer (${answerCalls.slice(0, 3).join(", ")}) on a kind of question the layer does not do that for (it does single choice, multiple choice and text)`);
   if (ids.has("setInterval")) reasons.push("uses setInterval, which survey scripts do not have");
   /* Next taken away and never given back: in Qualtrics that is the end of the respondent's way forward. It may be meant; it is not switched on unread. */
   const takes = member(["hideNextButton", "disableNextButton"]), gives = member(["showNextButton", "enableNextButton", "clickNextButton"]);
-  if (takes && !gives) reasons.push("hides Next and nothing in it brings Next back, so a respondent it applies to could not continue; a person should confirm that is meant");
+  /* 2026-12-09: no longer a refusal — it is what the script does in Qualtrics too (usually a guard for broken data). The import says so on the question. */
+  const strands = takes && !gives;
 
   /* piped text: embedded data anywhere; the text typed into another question */
   const names = new Set<string>(code.match(/QID\d+/g) ?? []);
-  const fillable = (p: Pipe) => (p.scheme.toLowerCase() === "e" && /^Field\/[\w.\- ]+$/.test(p.rest)) || (p.scheme.toLowerCase() === "q" && /^QID\d+\/ChoiceTextEntryValue$/.test(p.rest));
+  const fillable = (p: Pipe) => (p.scheme.toLowerCase() === "e" && /^Field\/[\w.\- ]+$/.test(p.rest)) || (p.scheme.toLowerCase() === "q" && answerPipe(p.rest) !== null);
   for (const p of held.pipes) { const q = /^(QID\d+)\//.exec(p.rest); if (p.scheme.toLowerCase() === "q" && q) { names.add(q[1]); if (fillable(p)) needs.pipedAnswers = true; } }
   const foreign = [...new Set(held.pipes.filter((p) => !fillable(p)).map((p) => `\${${p.scheme}://${p.scheme.toLowerCase() === "q" ? p.rest.replace(/^QID\d+\//, "…/") : "…"}}`))];
   if (foreign.length) reasons.push(`has piped text the script layer does not fill in (${foreign.slice(0, 3).join(", ")})`);
@@ -256,7 +306,7 @@ export function wrapQualtricsScript(raw: string, config: string | (Partial<Layer
   /* the author's code is what a behaviour stores, and a survey script is at most 20,000 characters (schema) */
   if (filled.length > SCRIPT_MAX) return { ok: false, reasons: [`is ${raw.length.toLocaleString("en")} characters long, more than the ${SCRIPT_MAX.toLocaleString("en")} a survey script may have`] };
   void needs;
-  return { ok: true, body: filled, script: composeQualtricsScript(cfg0, filled), names: [...names], fields: [...fields], uses: [...uses], ...(styles.length ? { styles } : {}), ...(computedWrite ? { computedFields: true } : {}) };
+  return { ok: true, body: filled, script: composeQualtricsScript(cfg0, filled), names: [...names], fields: [...fields], uses: [...uses], ...(styles.length ? { styles } : {}), ...(computedWrite ? { computedFields: true } : {}), ...(strands ? { strands: true } : {}) };
 }
 
 /**

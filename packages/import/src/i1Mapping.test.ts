@@ -20,8 +20,9 @@ test("classifyMapping: native, converted, unknown, guided types and custom JS ea
   assert.equal(classifyMapping(cq({ confidence: "review", notes: ["selector X imported as a single choice"] })).decision, "components");
   assert.match(classifyMapping(cq({ confidence: "review", notes: ["why"] })).note, /why/);
   assert.equal(classifyMapping(cq({ kind: "unknown", sourceType: "Weird/X" })).decision, "unsupported");
-  const cap = classifyMapping(cq({ kind: "unknown", sourceType: "Captcha/V2" }));
-  assert.equal(cap.decision, "unsupported"); assert.match(cap.note, /no CAPTCHA/);
+  /* 2026-12-09: a captcha is the link's bot challenge here, not an unsupported question */
+  const cap = classifyMapping(cq({ kind: "hidden", sourceType: "Captcha/V2" }));
+  assert.equal(cap.decision, "components"); assert.match(cap.note, /bot challenge/);
   assert.equal(classifyMapping(cq({ kind: "unknown", sourceType: "DD/DL" })).decision, "needs_runtime");
   /* a guided type that WAS converted keeps its guided class; one that came out unknown is unsupported, never "components" */
   assert.equal(classifyMapping(cq({ kind: "bucket", sourceType: "PGR/DragAndDrop", confidence: "review" })).decision, "components");
@@ -29,7 +30,7 @@ test("classifyMapping: native, converted, unknown, guided types and custom JS ea
   assert.equal(classifyMapping(cq({ kind: "maxdiff", sourceType: "Matrix/MaxDiff", confidence: "review" })).decision, "components");
   const js = classifyMapping(cq({ custom: [{ language: "javascript", code: "x()", location: "QID1", role: "question JavaScript" } as never] }));
   assert.equal(js.decision, "needs_js");
-  assert.deepEqual(mappingSummary([cap, js, classifyMapping(cq({}))]), { exact: 1, components: 0, needs_runtime: 0, needs_js: 1, unsupported: 1 });
+  assert.deepEqual(mappingSummary([cap, js, classifyMapping(cq({}))]), { exact: 1, components: 1, needs_runtime: 0, needs_js: 1, unsupported: 0 });
 });
 
 test("report.mapping: one decision per source question, the fixture's Captcha named with its reason", async () => {
@@ -37,9 +38,10 @@ test("report.mapping: one decision per source question, the fixture's Captcha na
   const r = a.report!;
   assert.equal(r.mapping.decisions.length, a.canonical!.questions.length);
   const cap = r.mapping.decisions.find((d) => d.sourceId === "QID11")!;
-  assert.equal(cap.decision, "unsupported");
-  const issue = a.result!.issues.find((i) => i.refs?.includes("QID11") && i.type === "unsupported");
-  assert.ok(issue && /no CAPTCHA question/.test(issue.message), "the issue says why, not only that");
+  assert.equal(cap.decision, "components");
+  const issue = a.result!.issues.find((i) => i.refs?.includes("QID11") && i.type === "converted");
+  assert.ok(issue && /bot challenge is switched on/.test(issue.message), "the issue says what it became, not only that it changed");
+  assert.equal(a.result!.def!.deployment.access.botChallenge, true);
   const total = Object.values(r.mapping.summary).reduce((x, y) => x + y, 0);
   assert.equal(total, r.mapping.decisions.length);
   assert.ok(r.summary.some((s) => /Question types: \d+ native/.test(s)), "the summary states the classes");

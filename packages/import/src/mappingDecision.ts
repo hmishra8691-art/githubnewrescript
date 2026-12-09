@@ -34,7 +34,8 @@ export interface MappingDecision {
  * "Type/Selector"; the more specific key wins.
  */
 export const QSF_TYPE_GUIDANCE: Record<string, { decision: MappingClass; note: string }> = {
-  Captcha: { decision: "unsupported", note: "Rescript has no CAPTCHA question. Bot screening is done by the quality rules (behaviour, timing, webdriver flag); a placeholder keeps the position." },
+  /* 2026-12-09: a captcha is not data; it is the link's own bot challenge here (qsf.ts), with a hidden variable keeping its place */
+  Captcha: { decision: "components", note: "A captcha asks nothing that is data. The survey link's own bot challenge is switched on instead (before the first page); a hidden variable keeps the position in the data map." },
   DD: { decision: "needs_runtime", note: "A Qualtrics drill-down (multi-level linked lists). Rescript's dependent-list variant (single.cascade) has two levels; rebuild it there, or as one dropdown per level with option logic." },
   HL: { decision: "unsupported", note: "A Qualtrics text highlighter (respondents mark words in a passage). Rescript has no text-highlighting question; a placeholder keeps the position." },
   GAP: { decision: "components", note: "A Qualtrics gap analysis: two rating columns per row. Rebuilt as a mixed grid would keep both columns; check the column scales." },

@@ -97,6 +97,8 @@ export interface CanonicalSurveyOptions {
   progressBar?: "none" | "text" | "verbose";
   nextLabel?: string;
   backLabel?: string;
+  /** a page of single-answer questions moves on by itself once they are answered */
+  autoAdvance?: boolean;
   /** false: one response per respondent (Qualtrics "prevent multiple submissions") */
   allowRetake?: boolean;
   /** the link challenges a visitor that looks automated */

@@ -2,7 +2,7 @@
 import * as React from "react";
 import type { SurveyDefinition, UxBehavior, UxEffect, UxTarget } from "@rescript/schema";
 import {
-  UX_PRESET_FRAMES, checkDeclarations, compileUxCss, evaluateUxTriggers, resolveUxTarget, uxAnimationNeedsRuntime,
+  UX_PRESET_FRAMES, checkDeclarations, compileUxCss, scopeCss, evaluateUxTriggers, resolveUxTarget, uxAnimationNeedsRuntime,
   uxPlayToken, uxSelector, uxToken, uxAnswered, uxSelectedCodes, defaultUxLookups, validateUxScript, UX_SCRIPT_EVENT_ALIASES,
   uxGuardHolds, createResponseState, guardScriptLoops, popupUiFor, type ResponseState, type ScriptWrite,
   codeGate, gateReason, isComponentBehavior, runnableUxScript,
@@ -252,7 +252,7 @@ const HEARTBEAT_MISSES = 3;
  */
 const closing = new Set<() => void>();
 
-interface ScriptHost { frame: HTMLIFrameElement; behavior: UxBehavior; listens: { ev: string; target: string }[]; undo: Undo[]; dom: DomBridge; started: boolean; dispose(): void; close(): void; /** S1a: lifecycle requests waiting for the frame's answer */ waiting: Map<number, (errors: UxFrameAnswer["errors"]) => void> }
+interface ScriptHost { frame: HTMLIFrameElement; behavior: UxBehavior; listens: { ev: string; target: string }[]; undo: Undo[]; dom: DomBridge; started: boolean; css: HTMLStyleElement[]; dispose(): void; close(): void; /** S1a: lifecycle requests waiting for the frame's answer */ waiting: Map<number, (errors: UxFrameAnswer["errors"]) => void> }
 let lifecycleN = 0;
 
 function plainText(s: string) { return s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(); }
@@ -477,7 +477,7 @@ export function UxLayer(p: UxLayerProps) {
         const g = codeGate(component.customJs ?? "", "component");
         if (!g.ok) { report(`not run: ${gateReason(g)}`, "warn", "component_not_run"); continue; }
       } else {
-        const check = validateUxScript(b.script!, def);
+        const check = validateUxScript(b.script!, def, { compat: b.compat?.kind });
         if (check.errors.length) { report(`not run: ${check.errors.join("; ")}`, "warn", "gate_refused"); continue; }
         for (const w of check.warnings) report(`note: ${w}`, "warn");
       }
@@ -493,7 +493,7 @@ export function UxLayer(p: UxLayerProps) {
       const post = (m: Record<string, unknown>) => frame.contentWindow?.postMessage({ __rsux: 1, ...m }, "*");
       const dom = new DomBridge({ root: mirrorRoot, id: b.id, owner: b.target, log: (t) => report(t, "warn"), post, contain: !!p.contained, ...(traceRef.current ? { onOp: (op: string, el: Element | null, refused?: string) => trace(refused ? { kind: "refused", text: refused } : { kind: "dom", op, el }) } : {}) });
       let beat: ReturnType<typeof setInterval> | null = null;
-      const host: ScriptHost = { frame, behavior: b, listens: [], undo: [], dom, started: false, waiting: new Map(), dispose: () => { if (beat) { clearInterval(beat); beat = null; } dom.dispose(); window.removeEventListener("message", onMessage); root.removeEventListener("click", onDom); root.removeEventListener("mouseover", onDom); frame.remove(); }, close: () => { if (!host.started) { host.dispose(); for (const u of host.undo) u.run(); return; } dom.freeze(); root.removeEventListener("click", onDom); root.removeEventListener("mouseover", onDom); const finish = () => { if (!closing.delete(finish)) return; host.dispose(); for (const u of host.undo) u.run(); }; closing.add(finish); setTimeout(finish, SCRIPT_GRACE_MS); } };
+      const host: ScriptHost = { frame, behavior: b, listens: [], undo: [], dom, started: false, css: [], waiting: new Map(), dispose: () => { if (beat) { clearInterval(beat); beat = null; } dom.dispose(); window.removeEventListener("message", onMessage); root.removeEventListener("click", onDom); root.removeEventListener("mouseover", onDom); frame.remove(); }, close: () => { if (!host.started) { host.dispose(); for (const u of host.undo) u.run(); return; } dom.freeze(); root.removeEventListener("click", onDom); root.removeEventListener("mouseover", onDom); const finish = () => { if (!closing.delete(finish)) return; host.dispose(); for (const u of host.undo) u.run(); }; closing.add(finish); setTimeout(finish, SCRIPT_GRACE_MS); } };
       let windowStart = Date.now(), count = 0;
       let awaiting = 0, missed = 0, beatN = 0;
       const resolve = (spec: unknown): UxTarget | null => {
@@ -549,7 +549,7 @@ export function UxLayer(p: UxLayerProps) {
             const tree = dom.tree();
             dom.primed(tree);
             // loops are bounded, not banned: every loop body counts its iterations (see guardScriptLoops)
-            post({ type: "init", code: guardScriptLoops(runnableUxScript(b)).code, tree, answers: answersByCode(), ...readsRef.current(), meta: { questions, block: p.blockId ? { id: p.blockId } : null, page: p.pageId ? { id: p.pageId, index: p.pageIndex ?? null } : null } });
+            post({ type: "init", code: guardScriptLoops(runnableUxScript(b), { braceless: !!b.compat }).code, tree, answers: answersByCode(), ...readsRef.current(), meta: { questions, block: p.blockId ? { id: p.blockId } : null, page: p.pageId ? { id: p.pageId, index: p.pageIndex ?? null } : null } });
             dom.watch((t) => post({ type: "sync", tree: t }));
             frame.contentWindow?.postMessage({ __rsux: 1, type: "event", ev: "page", target: "self", self: true, payload: {} }, "*");
             break;
@@ -677,6 +677,24 @@ export function UxLayer(p: UxLayerProps) {
           case "log": report(`${a.map(str).join(" ")}`); trace({ kind: "log", text: a.map(str).join(" ") }); break;
           case "ops": dom.apply(a[0]); break;
           case "want": dom.want(str(a[0])); break;
+          case "block": if (typeof a[1] === "number") dom.block(str(a[0]), a[1]); break;
+          case "css": {
+            /*
+             * 2026-12-09: CSS a kept script works out as it runs (a <style> built from values). It goes through the
+             * survey's own CSS gate, scoped to what the script is attached to — the same gate and scope a style
+             * written in the Studio gets — and is taken away with the script when the page is left. At most 8 a page.
+             */
+            if (host.css.length >= 8) { report("a script added more than 8 style sheets on one page; the rest were ignored", "warn"); break; }
+            const g = scopeCss(def, b.target, str(a[0]).slice(0, 20000), `${b.id}_rt${host.css.length + 1}`);
+            if (g.errors.length || !g.css) { report(`a style the script added was not applied: ${g.errors[0] ?? "it has no rule the survey can use"}`, "warn"); break; }
+            const el = document.createElement("style");
+            el.setAttribute("data-rs-ux-rt", b.id);
+            el.textContent = g.css;
+            document.head.appendChild(el);
+            host.css.push(el);
+            host.undo.push({ run: () => el.remove() });
+            break;
+          }
           case "resync": dom.resync((t) => post({ type: "sync", tree: t }), true); break;
           case "error": report(str(a[0]), "error", "ux_error"); trace({ kind: "error", text: str(a[0]), ...(typeof a[1] === "number" ? { line: a[1] } : {}) }); break;
           default: break;

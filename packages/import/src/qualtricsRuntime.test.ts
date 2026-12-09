@@ -44,6 +44,8 @@ function run(script: string, embedded: Record<string, unknown> = {}, refuse: str
   out.submit = async () => { Date.now = () => out.clock.now; try { return await Promise.all((handlers.submit ?? []).map((h) => h({ event: "submit" }))); } finally { Date.now = realNow; } };
   return out;
 }
+/** a survey with nothing in it: enough for the script check, which only looks names up when a script uses the rs api */
+const DEF = { meta: { id: "s", code: "S", title: "t", version: "1.0" }, questions: [], flow: [] } as unknown as SurveyDefinition;
 const ok = (code: string, qid = "QID7") => { const r = wrapQualtricsScript(code, qid); assert.equal(r.ok, true, `wrapped: ${(r.reasons ?? []).join("; ")}`); return r; };
 const no = (code: string) => { const r = wrapQualtricsScript(code, "QID7"); assert.equal(r.ok, false); return r.reasons!.join(" | "); };
 
@@ -113,22 +115,44 @@ test("Next: hide and show reach the survey's own button; a handler that throws p
 
 test("what a survey script cannot do is not attached — with the reason", () => {
   assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ this.hideNextButton(); jQuery("video").on("ended",() => { this.showNextButton() }); });`), /works on a video or audio element/);
-  assert.match(no(`Qualtrics.SurveyEngine.addOnload(function(){ this.getQuestionContainer().addEventListener('paste', e => e.preventDefault()); });`), /cancels an event/);
+  /* a key press or a click cannot be cancelled: by the time a script hears of one it has happened */
+  assert.match(no(`Qualtrics.SurveyEngine.addOnload(function(){ this.getQuestionContainer().addEventListener('keydown', function (e) { if (e.key === "Enter") { e.preventDefault(); } }); });`), /cancels a key press or a click/);
   assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ var that = this; that.setChoiceValue(1, true); that.clickNextButton(); });`), /reads or sets its answer \(setChoiceValue\) on a kind of question the layer does not do that for/);
   assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ Qualtrics.SurveyEngine.navClick(event, 'NextButton'); });`), /part of the Qualtrics api the survey does not have \(SurveyEngine\.navClick\)/);
-  assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ Qualtrics.SurveyEngine.setEmbeddedData("A", "\${q://QID3/ChoiceGroup/SelectedChoices}"); });`), /piped text the script layer does not fill in \(\$\{q:\/\/…\/ChoiceGroup\/SelectedChoices\}\)/);
-  assert.match(no(`Qualtrics.SurveyEngine.addOnload(function(){ if ("\${e://Field/Country}" == "India") { this.hideNextButton(); } });`), /hides Next and nothing in it brings Next back/);
-  /* Qualtrics' own markup, and answers read or written through the page's fields */
-  assert.match(no(`Qualtrics.SurveyEngine.addOnPageSubmit(function(){ var c = this.getQuestionContainer(); var x = c.querySelector('input[type="radio"][name="QR~' + c.id + '~1"]:checked'); Qualtrics.SurveyEngine.setEmbeddedData("A", x ? x.value : ""); });`), /reads Qualtrics' own page markup/);
-  assert.match(no(`Qualtrics.SurveyEngine.addOnPageSubmit(function(){ var n = this.getQuestionContainer().querySelectorAll("input[type=checkbox]:checked").length; Qualtrics.SurveyEngine.setEmbeddedData("N", n); });`), /reads which choices are ticked from the page's fields/);
-  assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ this.getQuestionContainer().querySelector("input").value = "x"; });`), /changes a field on the page directly/);
-  assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ jQuery("#" + this.questionId + " input").val("7"); });`), /changes a field on the page directly/);
-  assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ this.getQuestionContainer().querySelector("input").maxLength = 4; });`), /maxLength/);
+  assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ Qualtrics.SurveyEngine.setEmbeddedData("A", "\${lm://Field/2}"); });`), /piped text the script layer does not fill in \(\$\{lm:\/\/…\}\)/);
+  assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ jQuery(".Skin .SkinInner").css("max-width", "900px"); });`), /Qualtrics' own page frame/);
   /* what a script may add to the page */
   assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ jQuery(this.getQuestionContainer()).append('<img class="x">'); });`), /may not create \(<img>\)/);
   assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ var c = document.createElement("canvas"); this.getQuestionContainer().appendChild(c); });`), /may not create \(<canvas>\)/);
-  assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ var css = ".a{color:" + Qualtrics.SurveyEngine.getEmbeddedData("C") + "}"; jQuery("head").append("<style>" + css + "</style>"); });`), /<style> whose CSS is worked out as it runs/);
-  assert.match(no(`console.log("no hooks");`), /does not use the Qualtrics api/);
+  assert.equal(wrapQualtricsScript(`console.log("no hooks");`, "QID7").nothing, true, "text with no Qualtrics call in it is nothing to run");
+  /*
+   * 2026-12-09 — WHAT USED TO BE ON THIS LIST AND NOW RUNS. The page the script sees carries Qualtrics' own names and
+   * what the script does to a field becomes the answer request (engine qualtricsCompat.ts "THE SKIN"); the frame asks
+   * the page to stop a paste; a typing limit is an attribute the page takes; a style worked out as the script runs
+   * goes through the survey's CSS gate. Behaviour is proved in a browser: scripts/qsf-script-skin-test.mjs.
+   */
+  for (const code of [
+    `Qualtrics.SurveyEngine.addOnload(function(){ this.getQuestionContainer().addEventListener('paste', e => e.preventDefault()); });`,
+    `Qualtrics.SurveyEngine.addOnPageSubmit(function(){ var c = this.getQuestionContainer(); var x = c.querySelector('input[type="radio"][name="QR~' + c.id + '~1"]:checked'); Qualtrics.SurveyEngine.setEmbeddedData("A", x ? x.value : ""); });`,
+    `Qualtrics.SurveyEngine.addOnPageSubmit(function(){ var n = this.getQuestionContainer().querySelectorAll("input[type=checkbox]:checked").length; Qualtrics.SurveyEngine.setEmbeddedData("N", n); });`,
+    `Qualtrics.SurveyEngine.addOnReady(function(){ this.getQuestionContainer().querySelector("input").value = "x"; });`,
+    `Qualtrics.SurveyEngine.addOnReady(function(){ jQuery("#" + this.questionId + " input").val("7"); });`,
+    `Qualtrics.SurveyEngine.addOnReady(function(){ this.getQuestionContainer().querySelector("input").maxLength = 4; });`,
+    `Qualtrics.SurveyEngine.addOnReady(function(){ var css = ".a{color:" + Qualtrics.SurveyEngine.getEmbeddedData("C") + "}"; jQuery("head").append("<style>" + css + "</style>"); });`,
+    `Qualtrics.SurveyEngine.addOnReady(function(){ Qualtrics.SurveyEngine.setEmbeddedData("A", "\${q://QID3/ChoiceGroup/SelectedChoices}"); });`,
+    `Qualtrics.SurveyEngine.addOnReady(function(){ var parent = this.getQuestionContainer(); for (var i = 0; i < 2; i++) sessionStorage.setItem("k" + i, Object.prototype.hasOwnProperty.call({}, "a") ? "1" : window.location.href); });`,
+    `Qualtrics.SurveyEngine.addOnReady(function(){ jQuery(this.getQuestionContainer()).append('<svg viewBox="0 0 4 4"><path d="M0 0L4 4"></path></svg>'); });`,
+  ]) {
+    const r = ok(code);
+    const check = validateUxScript(r.body!, DEF, { compat: "qualtrics" });
+    assert.deepEqual(check.errors, [], `the survey-script check accepts it as kept Qualtrics code: ${code.slice(0, 80)}`);
+    assert.doesNotThrow(() => new Function("rs", guardScriptLoops(r.script!, { braceless: true }).code), "and what the frame would run parses");
+  }
+  /* it can take Next away with nothing to bring it back: it runs (as in Qualtrics) and the import says so */
+  const guard = ok(`Qualtrics.SurveyEngine.addOnload(function(){ if ("\${e://Field/Country}" == "India") { this.hideNextButton(); } });`);
+  assert.equal(guard.strands, true);
+  /* the same code as a NATIVE script is still refused: the three readings are for kept Qualtrics code only */
+  assert.ok(validateUxScript(`var parent = document.body; parent.querySelector("input").value = "x";`, DEF).errors.length > 0);
   /* too long for a survey script: left alone rather than failing the import */
   assert.match(no(`Qualtrics.SurveyEngine.addOnReady(function(){ var big = "${"x".repeat(21000)}"; Qualtrics.SurveyEngine.setEmbeddedData("A", big.length); });`), /characters long/);
   /* a commented-out call is not a use */
@@ -148,7 +172,7 @@ test("the page and jQuery are the layer's: a script that uses them is attached, 
   /* what the behaviour stores is the author's code; the layer is added when the frame starts it */
   assert.ok(!/var Qualtrics =/.test(r.body!));
   assert.match(r.script!, /var Qualtrics = \(function/);
-  assert.match(r.script!, /\(function \(document, jQuery, \$, \$j\) \{/);
+  assert.match(r.script!, /\(function \(document, jQuery, \$, \$j, window, sessionStorage, localStorage, location\) \{/);
 });
 
 test("the question's answer: choices read and set by their Qualtrics ids, then Next — the 'tick what is shown and move on' script", async () => {
@@ -234,9 +258,9 @@ function file(): Record<string, unknown> {
   const timed = q("QID1", { QuestionText: "How satisfied are you?", DataExportTag: "SAT", QuestionType: "MC", Selector: "SAVR", SubSelector: "TX", Choices: { 1: { Display: "Yes" }, 2: { Display: "No" } }, ChoiceOrder: [1, 2],
     QuestionJS: `Qualtrics.SurveyEngine.addOnReady(function(){var start=Date.now();Qualtrics.SurveyEngine.addOnPageSubmit(function(){Qualtrics.SurveyEngine.setEmbeddedData("TIME_SAT",Math.round((Date.now()-start)/1000));Qualtrics.SurveyEngine.setEmbeddedData("TIME_EXTRA",1);});});` });
   const dom = q("QID2", { QuestionText: "Tell us more", DataExportTag: "WHY", QuestionType: "TE", Selector: "ML",
-    QuestionJS: `Qualtrics.SurveyEngine.addOnload(function(){ this.getQuestionContainer().addEventListener('paste', e => e.preventDefault()); });` });
+    QuestionJS: `Qualtrics.SurveyEngine.addOnload(function(){ this.getQuestionContainer().addEventListener('keydown', function (e) { if (e.key === "Enter") { e.preventDefault(); } }); });` });
   const proto = q("QID3", { QuestionText: "Anything else?", DataExportTag: "ELSE", QuestionType: "TE", Selector: "SL",
-    QuestionJS: `Qualtrics.SurveyEngine.addOnReady(function(){ var xs = Array.prototype.slice.call(arguments); Qualtrics.SurveyEngine.setEmbeddedData("TIME_SAT", xs.length); });` });
+    QuestionJS: `Qualtrics.SurveyEngine.addOnReady(function(){ var ua = navigator.userAgent; Qualtrics.SurveyEngine.setEmbeddedData("TIME_SAT", ua.length); });` });
   return {
     SurveyEntry: { SurveyID: "SV_t", SurveyName: "Scripts", SurveyLanguage: "EN" },
     SurveyElements: [
@@ -285,12 +309,12 @@ test("through the import: a page script stays switched off with the reason, and 
   const a = await analyzeImport(new TextEncoder().encode(JSON.stringify(file())), "scripts.qsf", { surveyId: "s1" });
   const def = a.result!.def as SurveyDefinition;
   const why = def.questions.find((x) => x.variableName === "WHY")!, els = def.questions.find((x) => x.variableName === "ELSE")!;
-  assert.equal((def.ux?.behaviors ?? []).filter((b) => b.target.questionId === why.id).length, 0, "nothing is attached for a script that cancels an event");
-  assert.match(a.report!.scripts.find((s) => s.location === "QID2")!.summary, /Not run as it is, because it cancels an event/);
+  assert.equal((def.ux?.behaviors ?? []).filter((b) => b.target.questionId === why.id).length, 0, "nothing is attached for a script that cancels a key press");
+  assert.match(a.report!.scripts.find((s) => s.location === "QID2")!.summary, /Not run as it is, because it cancels a key press or a click/);
   assert.equal(a.result!.issues.find((i) => i.location === "QID2 · JavaScript")?.severity, "high");
   const refused = (def.ux?.behaviors ?? []).find((b) => b.target.questionId === els.id)!;
   assert.equal(refused.enabled, false);
-  assert.match(refused.notes ?? "", /Switched off: the survey-script check refuses it — prototype is not available/);
+  assert.match(refused.notes ?? "", /Switched off: the survey-script check refuses it — navigator is not available/);
   assert.equal(a.result!.issues.find((i) => i.location === "QID3 · JavaScript")?.severity, "high");
   assert.equal(a.result!.inventory.find((i) => i.feature === "custom_js" && i.sourceId === "QID3")?.status, "partial");
 });

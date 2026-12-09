@@ -1787,6 +1787,33 @@ function isEmptyOptionLogicEffect(l: unknown): boolean {
  * being resolved, which is the same guard `codesFrom` uses.
  */
 const visibilityResolving = new Set<string>();
+
+/* question id → the page that holds it, per definition (a page inside a loop is one page) */
+const pageOfCache = new WeakMap<object, Map<string, string>>();
+function pageOf(def: SurveyDefinition, questionId: string): string | undefined {
+  let m = pageOfCache.get(def.flow as object);
+  if (!m) {
+    m = new Map();
+    const walk = (nodes: unknown) => { for (const n of (nodes as { type?: string; id?: string; questionIds?: string[]; children?: unknown; branches?: { children?: unknown }[]; otherwise?: unknown }[] | undefined) ?? []) { if (n?.type === "page" && n.id) for (const qid of n.questionIds ?? []) m!.set(qid, n.id); walk(n?.children); for (const b of n?.branches ?? []) walk(b.children); walk(n?.otherwise); } };
+    walk(def.flow);
+    pageOfCache.set(def.flow as object, m);
+  }
+  return m.get(questionId);
+}
+/**
+ * Has the respondent been shown this question? true / false from the flow walk's record (flow.ts `__shownQ`) and
+ * the pages-seen trail; null when the state carries no record at all (a state built outside an interview — a unit
+ * test, a calculation over stored answers), in which case the caller keeps the old reading: display logic alone.
+ */
+function reachedQuestion(def: SurveyDefinition, state: { meta?: Record<string, unknown> }, questionId: string): boolean | null {
+  const meta = (state.meta ?? {}) as Record<string, unknown>;
+  const shown = meta.__shownQ, seen = meta.__seen, trail = meta.__visited;
+  if (!Array.isArray(shown) && !Array.isArray(seen) && !Array.isArray(trail)) return null;
+  if (Array.isArray(shown) && (shown as string[]).includes(questionId)) return true;
+  const page = pageOf(def, questionId);
+  if (page && ((Array.isArray(seen) && (seen as string[]).includes(page)) || (Array.isArray(trail) && (trail as string[]).includes(page)))) return true;
+  return false;
+}
 registerDisplayedCodesResolver((ref, ctx) => {
   const q = getQuestionByCodeOrVar(ctx.def, ref) ?? getQuestion(ctx.def, ref);
   if (!q) return null;
@@ -1795,6 +1822,8 @@ registerDisplayedCodesResolver((ref, ctx) => {
   try {
     if (q.displayLogic && !evaluateCondition(q.displayLogic, ctx)) return null;
     if (!visibleByRules(ctx.def, "question", q.id, ctx)) return null;
+    /* …and the respondent has to have been where it is: a question in a part of the flow never entered was not displayed */
+    if (reachedQuestion(ctx.def, ctx.state, q.id) === false) return null;
     return codesFrom(q.id, "displayed", ctx);
   } finally {
     visibilityResolving.delete(q.id);

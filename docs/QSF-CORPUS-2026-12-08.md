@@ -710,3 +710,116 @@ And in general:
 - A quota-cell rule was tested through the expression text the editor reads and writes; the
   visual rule builder in the Studio was not opened to check it shows the cell.
 
+## 9. Scripts on Qualtrics' own names, "was displayed", auto-advance, grid columns (fifth pass, 9 December)
+
+### A correction first
+
+Section 8 says auto-advance is not carried because "nothing in the runtime reads that setting". That was wrong.
+The survey has auto-next (engine `autoNext.ts`, the setting `branding.layout.autoAdvance`): a page whose questions
+each take one answer moves on once they are answered. The option was simply not mapped. It is now.
+
+### JavaScript: the page a script sees carries Qualtrics' names
+
+Section 7 left 322 scripts off and 30 refused by the script check. Almost all of them find their fields by
+Qualtrics' own names, which are built in the code (`'input[name="QR~' + container.id + '~' + row + '"]:checked'`),
+read a ticked field's `value` as the choice id, or change a field directly. Translating selectors could never
+cover that. So the page the SCRIPT sees — the frame's private mirror, never the respondent's page — is now given
+those names ("the skin", engine `qualtricsCompat.ts`):
+
+- each question's box is `#QIDn .QuestionOuter`, its text `.QuestionText`, its body `.QuestionBody`, its fields
+  `.InputText`, its choices `.Selection .LabelWrapper`; Next is `#NextButton`;
+- a choice's field is `#QR~QIDn~c`, named `QR~QIDn` (or `QR~QIDn~c` for a tick box), with the Qualtrics choice id
+  as its value; its text box is `#QR~QIDn~c~TEXT`;
+- a grid drawn without input elements gets one per cell in the mirror (`QR~QIDn~row~answer`), ticked as the cell is.
+
+What a script then does to a field — `checked = true`, `.click()`, `value = "…"`, jQuery `.val()`, `.prop()`,
+`.trigger("click")` — is heard by the layer and becomes the answer request the survey checks, the same request
+`setChoiceValue` makes. The frame gained four small things for this, none of which changes a native script:
+quiet changes to the mirror, a callback after each sync, a hook on field writes, and a request to block an event.
+
+Also new:
+
+- **Paste, copy, cut, drop, context menu.** A script cannot cancel an event. A handler registered for one of these
+  is asked once, with a stand-in event, what it would do; if it calls `preventDefault`, the page stops that event
+  on that element. A key press or a click still cannot be cancelled.
+- **Typing limits.** `maxlength`, `placeholder`, `inputmode` and the like are attributes the page takes.
+- **Styles worked out as the script runs** go through the survey's CSS gate, scoped to the script's question.
+- **Small drawings.** `svg`, `path`, `circle` and six other shapes can be created; nothing that loads or runs.
+- **`window`, `location`, `sessionStorage`, `localStorage`** are the layer's own stand-ins. Storage is kept in one
+  embedded field (`__js_storage`), so it travels with the response. The address is empty.
+- **The script check** reads three rules differently for kept Qualtrics code only: `window` (the stand-in),
+  a built-in's method read off its prototype (`Object.prototype.hasOwnProperty.call`), and field writes. A loop
+  without braces is counted in its condition. A script's own variable called `parent`, `top` or `frames` is renamed.
+- **Piped answers in code**: the labels or codes chosen, how many, one row's value.
+- A script that can take Next away with nothing to bring it back **runs**, as it does in Qualtrics, and the import
+  says so on the question.
+- "Audio" in a list of product attributes is no longer read as a media element (54 scripts were held back by that).
+
+| Question scripts in live questions | 1,057 |
+| --- | ---: |
+| Run here as written, switched on | 891 (in 39 files) |
+| Video holds, a setting on the question | 90 |
+| Reproduced by other native features | 38 |
+| Refused by the script check | 0 |
+| Still switched off | 38 |
+
+Why the 38 do not run: loop-and-merge pipes in the code (8) and three other pipes; an `<img>` or `<input>` the
+script creates (11); longer than 20,000 characters (5); cancels a key press (3); a Qualtrics call the layer lacks
+(2); Qualtrics' own page frame (1); the rest media.
+
+### "Was displayed" knows where the respondent has been
+
+The operator read only the question's own display logic, so a question in a branch never entered counted as
+displayed. The flow walk now records the questions it puts on a page the respondent lands on (and, when the page
+is left, those an answer brought into view); the operator reads that record, and the saved pages-seen trail stands
+in for it after a resume. A state with no record at all (a unit test, a calculation over stored answers) keeps the
+old reading. The publish check also refused the operator on a numeric or text question; it is a question about any
+question, and is now accepted for all.
+
+### Question types
+
+- A **text matrix or constant-sum matrix with several columns** was imported as one field a row; the other columns
+  were lost. It is now a mixed grid with every column (38 questions in the files).
+- A **side-by-side column in a condition** ("row R of column C was answered A") is a cell of the mixed grid (30).
+- A **captcha question** is the survey link's own bot challenge, with a hidden variable in its place (5 files).
+
+### Measured on the 134 files
+
+| | Before this pass | Now |
+| --- | ---: | ---: |
+| High findings, all files | 1,380 | 1,029 |
+| Files with no high finding | 62 | 67 |
+| Files with five or fewer | 98 | 109 |
+| Files passing the publish check | 105 | 106 |
+| Scripts reproduced | 705 | 1,019 |
+
+### Tested
+
+- `scripts/qsf-script-skin-test.mjs`, 15 checks **in the real runtime preview**: a field ticked by a script is
+  ticked on the respondent's page; a tick limit counted from `input:checked` shows its message and takes Next away,
+  then gives it back; `maxLength` is on the real field; a digits-only rewrite holds ("12a3" becomes "123"); a paste
+  is stopped; a ticked field's value is the Qualtrics choice id, not this survey's code; a grid is read by
+  `QR~QID5~row`; a value kept in `sessionStorage` is there on the next page; an svg and a computed style appear.
+- `packages/engine/src/displayedReached.test.ts`, 3 tests: a branch never entered, one entered, a resume.
+- `qsfPending.test.ts`, now 16 tests (side-by-side cell, three-column text matrix, auto-advance).
+- `qualtricsRuntime.test.ts`: ten shapes that used to be refused are wrapped and pass the script check as kept
+  Qualtrics code; the same code as a native script is still refused.
+- The three earlier browser tests still pass (10, 7 and 11 checks).
+- Full suites: engine 3,104, import 244, renderer 12, schema 20, Studio 1,393, runtime 183.
+- Twelve existing tests asserted the old refusals or the old captcha placeholder and were changed, each with a note.
+
+### Not done
+
+- **No script from a real export was run in a browser.** 891 are attached and pass the check. The browser test
+  uses scripts written in the corpus's shapes. A real script can still find nothing: the skin covers a question's
+  box, text, choices, text fields, a dropdown, a form and a single or multiple grid, not every Qualtrics element.
+- **A script that writes the text beside an "other" choice** is not applied (logged).
+- **`location`** is empty, so a script that reads a URL parameter gets nothing.
+- **`getComputedStyle` and sizes** are the mirror's, not the respondent's page's.
+- **Drill down, hot spot, heat map, highlight**: unchanged. Pick-group-rank still loses the order inside a group.
+- **Conditions on a timing question's seconds** (44) are not converted.
+- **The bot challenge** a captcha becomes runs only when the runtime has its challenge keys; it is not reCAPTCHA.
+- **A constant-sum matrix's column totals** are not enforced.
+- Auto-advance and "was displayed" were tested in the engine and through the import; neither has a browser check
+  of its own in this pass.
+

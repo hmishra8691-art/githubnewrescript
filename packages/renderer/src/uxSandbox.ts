@@ -220,6 +220,13 @@ __MICRO__
       });
     }
   };
+  /* for a script layer only (see "FOR A SCRIPT LAYER" below); not part of the survey api an author's code may name */
+  rs.__mirror = Object.freeze({
+    quiet: function (fn) { quiet(fn); }, onSync: function (fn) { syncHooks.push(fn); }, onProp: function (fn) { propHook = fn; },
+    hostSet: function (fn) { hostSet(fn); }, block: function (node, type) { blockOn(node, type); },
+    /* CSS a kept script works out as it runs: asked of the host, which scopes it to the script's own question with the survey's CSS gate */
+    css: function (text) { send("css", [String(text == null ? "" : text).slice(0, 20000)]); }
+  });
   ["addClass","removeClass","toggleClass","animate","setStyle","clearStyle","show","hide","showMessage","hideMessage","scrollTo","focus","lock","unlock"].forEach(function (n) { rs[n] = function () { send(n, Array.prototype.slice.call(arguments, 0, 3)); }; });
 
   /* --------------------------------------------------------------- timers */
@@ -244,6 +251,56 @@ __MICRO__
   var wanted = {};           // event types a script listens for
   var observer = null;
   var FORWARD = {}; CFG.forwarded.forEach(function (t) { FORWARD[t] = 1; });
+
+  /*
+   * FOR A SCRIPT LAYER (2026-12-09) — a script kept from another platform runs inside a layer (engine
+   * qualtricsCompat.ts) that makes the mirror look like the page that script was written for and turns what the
+   * script does to a field into the request the survey checks. The layer is engine source, not author code; what
+   * it needs from the frame is small and changes nothing for a native script:
+   *
+   *   quiet(fn)    change the mirror WITHOUT telling the host — names and attributes the other platform's page had.
+   *                The mirror is the script's private copy; nothing here reaches the respondent's page.
+   *   onSync(fn)   run after the mirror is brought up to date from the host (quietly), to name new elements.
+   *   onProp(fn)   be told when the SCRIPT (not the host) sets value / checked on a field, or clicks an element.
+   *                fn(node, "value" | "checked" | "click", v); returning true from a click means "handled".
+   *   block(node, type)   ask the host to stop paste / copy / cut / drop / the context menu on that element.
+   */
+  var hostWrite = 0, propHook = null, syncHooks = [];
+  var BLOCKABLE = { paste: 1, copy: 1, cut: 1, drop: 1, contextmenu: 1, selectstart: 1, dragstart: 1 };
+  function quiet(fn) {
+    if (observer && !syncing) { var pend = observer.takeRecords(); if (pend.length) onMutations(pend); }
+    var was = syncing; syncing = true;
+    try { fn(); }
+    finally {
+      var recs = observer ? observer.takeRecords() : [];
+      recs.forEach(function (r) {
+        var n = r.target; if (r.type !== "attributes" || n.__i == null) return;
+        var k = kn(n), o = own(n), name = r.attributeName;
+        if (name === "class") { var cur = tokens(n); cur.forEach(function (t) { if (k.host.indexOf(t) < 0) o.add[t] = 1; }); k.cur = cur; }
+        else if (name === "style") { k.sty = styleMap(n); }
+        else { var v = n.getAttribute(name); if (v === null) delete k.attrs[name]; else k.attrs[name] = v; o.attrs[name] = 1; }
+      });
+      syncing = was;
+    }
+  }
+  function afterSync() { if (!syncHooks.length) return; quiet(function () { syncHooks.forEach(function (f) { try { f(); } catch (e) { fail(e); } }); }); }
+  function hookProp(proto, name) {
+    var d = Object.getOwnPropertyDescriptor(proto, name);
+    if (!d || !d.set) return;
+    Object.defineProperty(proto, name, { configurable: true, enumerable: d.enumerable, get: d.get, set: function (v) {
+      d.set.call(this, v);
+      if (!hostWrite && !syncing && propHook && (this.__i != null || this.__q)) { try { propHook(this, name, v); } catch (e) { fail(e); } }
+    } });
+  }
+  hookProp(HTMLInputElement.prototype, "checked"); hookProp(HTMLInputElement.prototype, "value");
+  hookProp(HTMLTextAreaElement.prototype, "value"); hookProp(HTMLSelectElement.prototype, "value");
+  var nativeClick = HTMLElement.prototype.click;
+  HTMLElement.prototype.click = function () {
+    if (propHook && (this.__i != null || this.__q)) { var handled = false; try { handled = propHook(this, "click") === true; } catch (e) { fail(e); } if (handled) return; }
+    return nativeClick.call(this);
+  };
+  function hostSet(fn) { hostWrite++; try { fn(); } finally { hostWrite--; } }
+  function blockOn(node, type) { if (!BLOCKABLE[type]) return; var n = node === document || node === window || !node || node.__i == null ? document.body : node; if (n.__i != null) send("block", [type, n.__i]); }
 
   function own(n) { var o = owned.get(n); if (!o) { o = { attrs: {}, add: {}, rem: {}, style: {} }; owned.set(n, o); } return o; }
   function kn(n) { var k = known.get(n); if (!k) { k = { attrs: {}, host: [], cur: [], sty: {} }; known.set(n, k); } return k; }
@@ -284,8 +341,11 @@ __MICRO__
   }
   function applyProps(n, spec) {
     var tag = n.nodeName;
-    if (tag === "INPUT" || tag === "TEXTAREA") { if (spec.v != null && n.value !== spec.v) n.value = spec.v; if (spec.c != null) n.checked = !!spec.c; }
-    else if (tag === "SELECT" && spec.v != null) n.value = spec.v;
+    hostSet(function () {
+      /* a field the layer renamed (its value is the other platform's choice id) keeps that value; only its state follows the host */
+      if (tag === "INPUT" || tag === "TEXTAREA") { if (spec.v != null && n.value !== spec.v && !n.__keepValue) n.value = spec.v; if (spec.c != null) n.checked = !!spec.c; }
+      else if (tag === "SELECT" && spec.v != null && !n.__keepValue) n.value = spec.v;
+    });
   }
   function reconcileKids(parent, kids) {
     var desired = [];
@@ -317,6 +377,7 @@ __MICRO__
       if (observer) observer.takeRecords();
       syncing = false;
     }
+    afterSync();
   }
 
   /* ------------------------------------- mirror changes -> operations for the host */
@@ -384,7 +445,7 @@ __MICRO__
       if (cr) { replaced.add(cr); return; }
       for (var c = p.firstChild; c; c = c.nextSibling) {
         // the frame's own bootstrap <script> lives in <body>: never something a survey script added
-        if (c.__i == null && c.__c == null && c.nodeName !== "SCRIPT") {
+        if (c.__i == null && c.__c == null && !c.__q && c.nodeName !== "SCRIPT") {
           var before = null; for (var s = c.nextSibling; s; s = s.nextSibling) if (s.__i != null) { before = s.__i; break; }
           var tree = ser(c, true);
           if (tree && p.__i != null) ops.push({ o: "create", c: c.__c, p: p.__i, b: before, tree: tree });
@@ -409,6 +470,20 @@ __MICRO__
       return;
     }
     if (FORWARD[type] && !wanted[type]) { wanted[type] = 1; send("want", [type]); }
+    /*
+     * 2026-12-09: "no pasting into this field". A script cannot cancel an event — it hears of it after it happened —
+     * but a handler whose whole point is to cancel paste / copy / cut / drop / the context menu can be asked what it
+     * would do: it is called once with a stand-in event, and if it calls preventDefault the HOST is asked to stop
+     * that event on that element for as long as the page is open.
+     */
+    if (BLOCKABLE[type] && typeof fn === "function") {
+      var stopped = false, self = this;
+      var probe = { type: type, target: self, currentTarget: self, bubbles: true, cancelable: true, isProbe: true, clipboardData: { getData: function () { return ""; }, setData: function () {} },
+        preventDefault: function () { stopped = true; }, stopPropagation: function () {}, stopImmediatePropagation: function () {} };
+      try { var r = fn.call(self, probe); if (r === false) stopped = true; } catch (e) { /* a handler that needs the real event is not one that only cancels */ }
+      if (stopped) blockOn(self, type);
+      return;
+    }
     return nativeAdd.call(this, type, fn, opts);
   };
   /*
@@ -452,7 +527,7 @@ __MICRO__
     var node = nodeFor(m.n);
     if (!node || !node.isConnected) return;
     var d = m.d || {};
-    if (node.nodeType === 1) { if ("value" in d && "value" in node) node.value = d.value; if ("checked" in d && "checked" in node) node.checked = !!d.checked; }
+    if (node.nodeType === 1) hostSet(function () { if ("value" in d && "value" in node && !node.__keepValue) node.value = d.value; if ("checked" in d && "checked" in node) node.checked = !!d.checked; });
     slice();
     node.dispatchEvent(eventFor(m.ev, d));
     // events that do not bubble, derived from the ones that do

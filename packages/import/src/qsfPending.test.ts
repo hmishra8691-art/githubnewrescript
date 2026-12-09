@@ -73,7 +73,14 @@ function file(so: Record<string, unknown> = { BackButton: "false" }): Record<str
   /* a grid whose SCALE is carried: one column per brand used */
   const per = q("QID42", { QuestionText: "Which fits each occasion?", DataExportTag: "FIT", QuestionType: "Matrix", Selector: "Likert", SubSelector: "SingleAnswer", Choices: { 1: { Display: "At home" }, 2: { Display: "At work" } }, ChoiceOrder: [1, 2], Answers: [], AnswerOrder: [], DynamicAnswers: { Locator: "q://QID1/ChoiceGroup/SelectedChoices", DynamicType: "ChoiceGroup", Type: "ChoiceGroup" } });
   const fitIs = dl("QID43", "HOME_IS_BETA", qleaf("q://QID42/SelectableChoice/1/x2", "Selected"));
-  const main = [use, form, rate, zip, open, open2, show, rank, share, ...logicQs, best, bestIs, per, fitIs];
+  /* a side-by-side (one choice column, one text column) and a text matrix with three columns */
+  const sbs = q("QID50", { QuestionText: "For each device", DataExportTag: "DEV", QuestionType: "SBS", Selector: "SBSMatrix", Choices: { 1: { Display: "Phone" }, 2: { Display: "Laptop" } }, ChoiceOrder: [1, 2],
+    AdditionalQuestions: { 1: { QuestionType: "Matrix", Selector: "Likert", SubSelector: "SingleAnswer", QuestionText: "Own it?", Answers: { 1: { Display: "Yes" }, 2: { Display: "No" } }, AnswerOrder: [1, 2], RecodeValues: { 1: "7", 2: "8" }, Choices: { 1: { Display: "Phone" }, 2: { Display: "Laptop" } } },
+      2: { QuestionType: "Matrix", Selector: "TE", SubSelector: "Short", QuestionText: "Brand", Answers: { 1: { Display: "Brand" } }, AnswerOrder: [1], Choices: { 1: { Display: "Phone" }, 2: { Display: "Laptop" } } } } });
+  const sbsIs = dl("QID51", "OWNS_LAPTOP", qleaf("q://QID50%231/SelectableChoice/2/1", "Selected"));
+  const grid3 = q("QID52", { QuestionText: "Three things about each", DataExportTag: "THREE", QuestionType: "Matrix", Selector: "TE", SubSelector: "Short", Choices: { 1: { Display: "Home" }, 2: { Display: "Work" } }, ChoiceOrder: [1, 2], Answers: { 1: { Display: "First" }, 2: { Display: "Second" }, 3: { Display: "Third" } }, AnswerOrder: [1, 2, 3] });
+  const grid3Is = dl("QID53", "HOME_SECOND", qleaf("q://QID52/ChoiceTextEntryValue/1/2", "NotEmpty"));
+  const main = [use, form, rate, zip, open, open2, show, rank, share, ...logicQs, best, bestIs, per, fitIs, sbs, sbsIs, grid3, grid3Is];
   return {
     SurveyEntry: { SurveyID: "SV_t", SurveyName: "Pending", SurveyLanguage: "EN" },
     SurveyElements: [
@@ -245,11 +252,12 @@ test("survey options: what does something is carried, a default is not a finding
   assert.equal(def.deployment.access.botChallenge, true);
   const last = def.flow[def.flow.length - 1] as { type: string; status?: string; redirectUrl?: string };
   assert.deepEqual([last.type, last.status, last.redirectUrl], ["end", "complete", "https://panel.example.org/done?rid={{ed.price}}"]);
-  /* twenty-two questions in the main block, two to a page; the one-question block after it is its own page */
+  /* twenty-six questions in the main block, two to a page; the one-question block after it is its own page */
   const pages = nodes(def).filter((n) => n.type === "page").map((n) => ((n.questionIds ?? n.questions ?? []) as unknown[]).length);
-  assert.deepEqual(pages, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1], JSON.stringify(pages));
+  assert.deepEqual(pages, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1], JSON.stringify(pages));
   const so = Object.fromEntries(a.result!.inventory.filter((i) => i.feature === "survey_option").map((i) => [i.sourceId, i.status]));
-  assert.deepEqual(so, { BackButton: "imported", QuestionsPerPage: "imported", BallotBoxStuffingPrevention: "imported", RecaptchaV3: "imported", SurveyTermination: "imported", SaveAndContinue: "imported", Autoadvance: "unsupported", RelevantID: "unsupported" });
+  assert.deepEqual(so, { BackButton: "imported", QuestionsPerPage: "imported", BallotBoxStuffingPrevention: "imported", RecaptchaV3: "imported", SurveyTermination: "imported", SaveAndContinue: "imported", Autoadvance: "imported", RelevantID: "unsupported" });
+  assert.equal(def.branding.layout.autoAdvance, true, "auto-advance is the survey's own auto-next setting");
   /* the defaults alone: nothing to report */
   const b = await analyzeImport(enc(file({ SurveyProtection: "PublicSurvey", AnonymizeResponse: "No", ResponseSummary: "No", PartialData: "No", SurveyExpiration: "None", BallotBoxStuffingPrevention: "true" })), "defaults.qsf", { surveyId: "s2" });
   assert.deepEqual(b.result!.inventory.filter((i) => i.feature === "survey_option").map((i) => [i.sourceId, i.status]), [["BallotBoxStuffingPrevention", "imported"]]);
@@ -290,6 +298,27 @@ test("a grid whose scale points come from another question carries them as its s
   assert.equal(evaluateCondition(cond, { def, state: st }), false);
   assert.deepEqual(validateQuestion(def, fit, st.answers[fit.id], { def, state: st }), [], "an answer on a carried scale point is a valid answer");
   assert.equal(a.result!.inventory.find((i) => i.feature === "carry_forward" && i.sourceId === "QID42 scale")?.status, "imported");
+});
+
+test("a side-by-side column in a condition, and a text matrix with several columns, are cells of a mixed grid", async () => {
+  const { def } = await load();
+  const st = respond(def);
+  const dev = byVar(def, "DEV"), three = byVar(def, "THREE");
+  assert.equal(dev.type, "composite");
+  assert.deepEqual(three.columns.map((c) => [c.label, c.responseType]), [["First", "text"], ["Second", "text"], ["Third", "text"]], "three text columns, not one field a row");
+  assert.equal(three.type, "composite");
+  const [phone, laptop] = dev.rows.map((r) => String(r.code));
+  const owns = byVar(def, "OWNS_LAPTOP").displayLogic as Condition;
+  st.answers[dev.id] = { [phone]: { [dev.columns[0].id]: 8 }, [laptop]: { [dev.columns[0].id]: 7, [dev.columns[1].id]: "Acme" } } as never;
+  assert.equal(evaluateCondition(owns, { def, state: st }), true, "row 2 of column 1 was answered 1 — the answer coded 7 here");
+  st.answers[dev.id] = { [phone]: { [dev.columns[0].id]: 7 }, [laptop]: { [dev.columns[0].id]: 8 } } as never;
+  assert.equal(evaluateCondition(owns, { def, state: st }), false);
+  const [home] = three.rows.map((r) => String(r.code));
+  const second = byVar(def, "HOME_SECOND").displayLogic as Condition;
+  st.answers[three.id] = { [home]: { [three.columns[1].id]: "garden" } } as never;
+  assert.equal(evaluateCondition(second, { def, state: st }), true);
+  st.answers[three.id] = { [home]: { [three.columns[0].id]: "kitchen" } } as never;
+  assert.equal(evaluateCondition(second, { def, state: st }), false, "another column of the same row is not that cell");
 });
 
 test("a condition on a rank or on an allocated amount reads that item", async () => {

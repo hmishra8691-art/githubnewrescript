@@ -603,6 +603,8 @@ export function advance(
    * again by id, so "next" keeps meaning the page after THIS one.
    */
   const leaving = compileFlow(def, state, quotaCounts)[state.stepIndex];
+  /* what an answer on this page brought into view is shown too, by the time the page is left */
+  if (leaving?.kind === "page") markShownQuestions(state, visibleQuestions(def, leaving, state, quotaCounts).map((x) => x.id));
   const leavingPageId = opts.fromPageId ?? (leaving?.kind === "page" ? leaving.pageId : null);
   /* a question on this page whose list became one answer long while the respondent was on it (singleOption.ts) */
   { const page = leavingPageId ? compileFlow(def, state, quotaCounts).find((x) => x.kind === "page" && x.pageId === leavingPageId) : leaving;
@@ -669,6 +671,23 @@ function pushVisited(state: ResponseState, pageId: string): void {
  * still visited Polity.
  */
 const SEEN_KEY = "__seen";
+
+/*
+ * THE QUESTIONS ACTUALLY SHOWN (2026-12-09). "Was Q7 displayed?" used to be answered from Q7's own display logic
+ * alone, so a question in a branch the respondent never entered — no display logic of its own, simply never reached
+ * — read as displayed. The flow walk knows better: it records each question it puts on a page the respondent lands
+ * on (and, when the page is left, the ones an answer on that page brought into view). The operators read this
+ * record, with the pages-seen trail above standing in for the part of an interview that came before a resume
+ * (the trail is saved with the response; this record, like the rest of `meta`, is not).
+ */
+const SHOWN_Q_KEY = "__shownQ";
+export function markShownQuestions(state: ResponseState, ids: string[]): void {
+  if (!ids.length) return;
+  const v = state.meta?.[SHOWN_Q_KEY];
+  const have = Array.isArray(v) ? (v as string[]) : [];
+  for (const id of ids) if (!have.includes(id)) have.push(id);
+  (state.meta ??= {})[SHOWN_Q_KEY] = have.slice(-6000);
+}
 
 /** Pages the respondent has been shown and left (and those a section jump left), in first-seen order. */
 export function seenPages(state: ResponseState): string[] {
@@ -872,6 +891,8 @@ function walkForward(
       const shown = view.revealHidden ? visibleQuestions(def, s, state, quotaCounts, view) : visible;
       if (shown.length === 0) { idx++; continue; }
       state.stepIndex = idx;
+      /* "was displayed" (the displayed / notDisplayed operators): the questions the respondent is now shown */
+      markShownQuestions(state, visible.map((x) => x.id));
       /*
        * An answer naming something no longer offered is not an answer. A
        * respondent picks Blue, goes back, changes the answer that offered

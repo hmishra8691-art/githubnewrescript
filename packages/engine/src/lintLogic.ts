@@ -178,6 +178,12 @@ export function operatorsForQuestion(q: Question | undefined, columnId?: string 
   ]);
   // an unknown / open question type shouldn't be artificially restricted
   if (kind === "any") for (const list of Object.values(OPERATORS_BY_KIND)) list.forEach((o) => set.add(o));
+  /*
+   * 2026-12-09: "was it displayed" is a question about ANY question — a number, a text, a text block. The evaluator
+   * has always answered it for all of them; only a choice question was offered it here, so the same rule on a
+   * numeric question was a blocking error at publish. (A column of a composite, above, is not a question.)
+   */
+  if (q) { set.add("displayed"); set.add("notDisplayed"); }
   return [...set];
 }
 

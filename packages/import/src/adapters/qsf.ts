@@ -391,7 +391,8 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
     if (on(so.BallotBoxStuffingPrevention) && behave === "Redirect" && typeof so.BallotBoxStuffingPreventionURL === "string" && so.BallotBoxStuffingPreventionURL) opt("BallotBoxStuffingPrevention", "partial", "a second visit is refused, but is not sent to the source's redirect address");
     else opt("BallotBoxStuffingPrevention", "imported", on(so.BallotBoxStuffingPrevention) ? "one response per respondent" : "retakes allowed");
   }
-  if (so.RecaptchaV3 !== undefined) { options.botChallenge = on(so.RecaptchaV3); opt("RecaptchaV3", "imported", on(so.RecaptchaV3) ? "the survey link's own bot challenge is switched on (it is not reCAPTCHA)" : undefined); }
+  if ([...questions.values()].some((x) => /^Captcha\b/.test(x.sourceType))) options.botChallenge = true;
+  if (so.RecaptchaV3 !== undefined) { options.botChallenge = options.botChallenge || on(so.RecaptchaV3); opt("RecaptchaV3", "imported", on(so.RecaptchaV3) ? "the survey link's own bot challenge is switched on (it is not reCAPTCHA)" : undefined); }
   if (str(so.SurveyTermination) === "Redirect" && typeof so.EOSRedirectURL === "string" && so.EOSRedirectURL.trim()) {
     const url = qsfText(so.EOSRedirectURL.trim());
     if (unconvertedPiping(url).length) opt("SurveyTermination", "partial", "the end-of-survey redirect has piping that could not be converted");
@@ -399,7 +400,12 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
   } else if (str(so.SurveyTermination) === "DisplayMessage") opt("SurveyTermination", "partial", "the end message is in the Qualtrics message library, not in the file; the standard end page is shown");
   if (on(so.SaveAndContinue)) opt("SaveAndContinue", "imported", "a respondent who returns resumes where they left");
   if (str(so.PartialData) && !/^no$/i.test(str(so.PartialData))) opt("PartialData", "partial", `incomplete responses are kept as they are given; the source closed them after “${str(so.PartialData).replace(/^\+/, "")}”`);
-  if (on(so.Autoadvance)) opt("Autoadvance", "unsupported", "the page does not move on by itself after an answer");
+  /*
+   * 2026-12-09: auto-advance IS a setting of the survey (engine autoNext.ts, `branding.layout.autoAdvance`): a page
+   * whose questions each take one answer moves on once they are answered. The first reading of this option said the
+   * survey had no such behaviour; that was wrong — the option was simply not carried.
+   */
+  if (on(so.Autoadvance) || on(so.AutoadvancePages)) { options.autoAdvance = true; opt("Autoadvance", "imported", "a page of single-answer questions moves on once they are answered"); }
   if (on(so.AnonymizeResponse)) opt("AnonymizeResponse", "unsupported", "anonymized responses — set what is collected in the project's settings");
   if (str(so.SurveyProtection) && str(so.SurveyProtection) !== "PublicSurvey") opt("SurveyProtection", "unsupported", `survey access “${str(so.SurveyProtection)}” — set the link's access mode by hand`);
   if (on(so.PasswordProtection)) opt("PasswordProtection", "unsupported", "a survey password — set the link's access to “password” and choose one");
@@ -509,6 +515,18 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
       q.options = answers();
       if (sel === "Likert" && sub === "MultipleAnswer") set("matrix_multi");
       else if (sel === "Likert" && sub === "DL") set("matrix_dropdown");
+      /*
+       * 2026-12-09: a text matrix or a constant-sum matrix with SEVERAL columns is a mixed grid whose columns all take
+       * text (or a number) — the shape a side-by-side has. It used to be imported as a one-field-a-row grid, which
+       * drew one field where the source had three to six and lost the rest.
+       */
+      else if ((sel === "TE" || sel === "CS") && q.options.length > 1) {
+        set("matrix_mixed");
+        q.columns = q.options.map((o) => ({ sourceId: o.sourceId, label: o.label, responseType: sel === "TE" ? "text" as const : "numeric" as const, options: [] }));
+        q.options = [];
+        notes.push(sel === "TE" ? "a text matrix with several columns — a mixed grid of text columns" : "a constant-sum matrix with several columns — a mixed grid of number columns");
+        if (sel === "CS") { confidence = "review"; issues.push({ location: qid, type: "converted", severity: "medium", message: `${q.variable} is a constant-sum matrix with ${q.columns.length} columns; every column is here, as numbers, but the total each must add up to is not enforced.`, suggestion: "Add a column total rule in Studio if the totals matter.", autoAttempted: true, refs: [qid] }); }
+      }
       else if (sel === "TE") set("matrix_text");
       else if (sel === "CS") { set("matrix_numeric"); notes.push("a constant-sum matrix"); confidence = "review"; }
       else if (sel === "MaxDiff") { set("maxdiff"); confidence = "review"; notes.push("a Qualtrics MaxDiff matrix — Rescript MaxDiff runs from a design; the items were kept as rows"); }
@@ -593,7 +611,17 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
       notes.push(`a side-by-side question with ${aq.length} column${aq.length === 1 ? "" : "s"} — imported as a mixed grid; data columns are <variable>_<column>_<row>`);
       break;
     }
-    case "Captcha": case "DD": case "HL":
+    case "Captcha":
+      /*
+       * 2026-12-09: a captcha question asks nothing of the respondent that is data — it is there to stop automated
+       * visits. The survey's link has its own challenge for that (deployment.access.botChallenge), which does the job
+       * before the first page instead of on one. So the question becomes that setting, and a hidden variable keeps
+       * its place in the data map.
+       */
+      set("hidden"); notes.push("a captcha — the survey link's own bot challenge is switched on instead");
+      issues.push({ location: qid, type: "converted", severity: "low", message: `${q.variable} is a Qualtrics captcha. The survey link's own bot challenge is switched on instead; it runs before the first page, not on this one (it is not reCAPTCHA).`, suggestion: "Check the link's access settings.", autoAttempted: true, refs: [qid] });
+      break;
+    case "DD": case "HL":
       set("unknown"); confidence = "unsupported";
       issues.push({ location: qid, type: "unsupported", severity: "high", message: `${q.variable} is a Qualtrics ${q.sourceType} question. ${QSF_TYPE_GUIDANCE[type].note}`, suggestion: type === "DD" ? "Rebuild it as single.cascade (two levels) or one dropdown per level." : "Rebuild it in Studio, or remove it if it is not needed.", autoAttempted: false, refs: [qid] });
       break;
@@ -755,7 +783,8 @@ export function unconvertedPiping(text: string): string[] {
 export function isEmptyJsTemplate(js: string): boolean {
   const stripped = js.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
     .replace(/Qualtrics\.SurveyEngine\.addOn(?:load|Ready|Unload|PageSubmit)\s*\(\s*function\s*\([^)]*\)\s*\{\s*\}\s*\)\s*;?/g, "");
-  return !stripped.trim();
+  /* a stray word in the JavaScript box ("false", "null") is not a script: there is no call in it for any page to run */
+  return !stripped.trim() || (stripped.trim().length < 40 && !/[({=]/.test(stripped));
 }
 
 /** QIDs and embedded field names a piece of code mentions */
@@ -1078,8 +1107,14 @@ function readExpressionPlain(x: Json, location: string, issues: Issue[]): CExpr 
     const legacy = /^q:\/\/(QID\d+)\/(x?\d+)\/(\d+)$/.exec(loc);
     const m = legacy ? [loc, legacy[1], "SelectableChoice", legacy[2], legacy[3]] : /^q:\/\/(QID\d+)\/([A-Za-z]+)(?:\/([\w-]+))?(?:\/([\w-]+))?/.exec(loc);
     if (!m) {
-      const sbs = /^q:\/\/(QID\d+)(?:%23|#)(\d+)\//.exec(loc);
-      return raw(sbs ? `it reads column ${sbs[2]} of the side-by-side question ${sbs[1]}, which is imported as separate grids` : "the question locator is not recognised");
+      /*
+       * 2026-12-09: ONE COLUMN of a side-by-side question — `q://QID9%232/SelectableChoice/4/1` is "row 4 of column 2
+       * was answered 1". The side-by-side is imported as one mixed grid whose columns keep their numbers, so this is
+       * a cell of that grid: row, column, and the column's own answer.
+       */
+      const sbs = /^q:\/\/(QID\d+)(?:%23|#)(\d+)\/SelectableChoice\/(x?\d+)\/(\d+)$/.exec(loc);
+      if (sbs && (op === "selected" || op === "notSelected")) return { t: "cmp", ref: { kind: "question", id: sbs[1], row: sbs[3], col: sbs[2], choice: sbs[4] }, op };
+      return raw(/^q:\/\/QID\d+(?:%23|#)/.test(loc) ? "it reads a side-by-side column in a form that is not read (only “row R of column C was answered A”)" : "the question locator is not recognised");
     }
     const [, qid, part, a, b] = m as string[];
     const ref: CRef = { kind: "question", id: qid };
@@ -1107,7 +1142,7 @@ function readExpressionPlain(x: Json, location: string, issues: Issue[]): CExpr 
       }
       case "DisplayableQuestion": return op === "displayed" || op === "notDisplayed" ? { t: "cmp", ref, op } : raw("a question-displayed condition with an unexpected operator");
       case "ChoiceDisplayed": if (a) ref.choice = a; return { t: "cmp", ref, op: op === "selected" || op === "eq" ? "displayed" : op === "notSelected" || op === "ne" ? "notDisplayed" : op };
-      case "ChoiceTextEntryValue": if (a) { ref.choice = a; issues.push({ location, type: "converted", severity: "low", message: `A condition reads the text typed into choice ${a} of ${qid}; it was converted to a condition on the question's answer.`, autoAttempted: true, refs: [qid] }); } return { t: "cmp", ref, op, ...(right !== undefined ? { value: right } : {}) };
+      case "ChoiceTextEntryValue": if (a && b && matrixRows.has(qid)) { ref.row = a; ref.col = b; return { t: "cmp", ref, op: op === "selected" ? "answered" : op === "notSelected" ? "unanswered" : op, ...(right !== undefined ? { value: right } : {}) }; } if (a) { ref.choice = a; issues.push({ location, type: "converted", severity: "low", message: `A condition reads the text typed into choice ${a} of ${qid}; it was converted to a condition on the question's answer.`, autoAttempted: true, refs: [qid] }); } return { t: "cmp", ref, op, ...(right !== undefined ? { value: right } : {}) };
       case "ChoiceNumericEntryValue": if (a) ref.row = a; if (a && b) ref.col = b; return { t: "cmp", ref, op, ...(right !== undefined ? { value: right } : {}) };
       case "SelectableAnswer": if (a) ref.row = a; if (b) ref.choice = b; return { t: "cmp", ref, op: op === "eq" ? "selected" : op };
       case "SelectedAnswerCount": {

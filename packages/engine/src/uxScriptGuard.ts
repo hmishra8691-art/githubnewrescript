@@ -27,10 +27,12 @@ export const SCRIPT_LOOP_LIMIT = 100_000;
 
 export interface GuardedScript { code: string; errors: string[] }
 
-export function guardScriptLoops(code: string): GuardedScript {
+export function guardScriptLoops(code: string, opts: { braceless?: boolean } = {}): GuardedScript {
   const { bare } = lexJs(code);
   const errors: string[] = [];
   const inserts: number[] = [];
+  /* a braceless loop's condition, [from, to) in the code, to be wrapped with the counter */
+  const wraps: [number, number][] = [];
   const re = /(^|[^\w$.])(while|for|do)(?![\w$])/g;
   const skipSpace = (i: number) => { while (i < bare.length && /\s/.test(bare[i])) i++; return i; };
   const closeParen = (open: number) => {
@@ -65,11 +67,26 @@ export function guardScriptLoops(code: string): GuardedScript {
       errors.push("a loop with an empty body (while (…);) never does anything and cannot be stopped — give it a { block }");
       continue;
     }
-    if (bare[b] === "{") inserts.push(b + 1);
-    else errors.push(`a ${kw} loop needs braces around its body — write ${kw} (…) { … }`);
+    if (bare[b] === "{") { inserts.push(b + 1); continue; }
+    /*
+     * A BRACELESS LOOP (2026-12-09): `for (var i = 0; i < n; i++) total += x[i];` is ordinary code and was refused
+     * only because there was no block to put the counter in. The counter goes into the loop's own CONDITION instead
+     * — `while ((__g(), cond))`, `for (init; (__g(), cond); step)` — which runs once per iteration exactly as the
+     * body does. A braceless for…in / for…of has no condition to count in and is left as it is: it ends when what
+     * it walks ends, and a frame that stops answering is stopped by the host's heartbeat all the same.
+     */
+    /* asked for by the caller: code kept from another platform, which nobody will rewrite with braces. Native code is still told to write the block. */
+    if (!opts.braceless) { errors.push(`a ${kw} loop needs braces around its body — write ${kw} (…) { … }`); continue; }
+    if (kw === "while") { wraps.push([p + 1, close]); continue; }
+    let depth = 0; const semis: number[] = [];
+    for (let i = p + 1; i < close; i++) { const ch = bare[i]; if (ch === "(" || ch === "[" || ch === "{") depth++; else if (ch === ")" || ch === "]" || ch === "}") depth--; else if (ch === ";" && depth === 0) semis.push(i); }
+    if (semis.length === 2) wraps.push([semis[0] + 1, semis[1]]);
+    else if (semis.length !== 0) errors.push(`a ${kw} loop needs braces around its body — write ${kw} (…) { … }`);
   }
   let out = code;
-  for (const at of [...new Set(inserts)].sort((a, b) => b - a)) out = `${out.slice(0, at)} __g();${out.slice(at)}`;
+  const edits: [number, number, string][] = [...new Set(inserts)].map((at): [number, number, string] => [at, at, " __g();"]);
+  for (const [from, to] of wraps) { const cond = code.slice(from, to); edits.push([from, to, cond.trim() ? `(__g(), ${cond})` : "(__g(), true)"]); }
+  for (const [from, to, text] of edits.sort((x, y) => y[0] - x[0])) out = `${out.slice(0, from)}${text}${out.slice(to)}`;
   return { code: out, errors: [...new Set(errors)] };
 }
 
@@ -342,7 +359,7 @@ export const SCRIPT_CHECKED = "checked before it was added (it parses, uses the 
  * Read on the raw code (strings included — the address is usually a string). An empty list means
  * nothing that could send a respondent's data off the page was found.
  */
-export function exfiltrationProblems(code: string): string[] {
+export function exfiltrationProblems(code: string, opts: { storageIsLayer?: boolean } = {}): string[] {
   const src = withoutComments(String(code ?? ""));
   const out: string[] = [];
   const say = (what: string) => out.push(`${what} — survey code may not send anything off the page (respondent data stays in the survey)`);
@@ -361,7 +378,8 @@ export function exfiltrationProblems(code: string): string[] {
     else say("an address set from code (an image, link or form request)");
   }
   if (/document\s*\.\s*(?:cookie|domain)\b|\bcookieStore\b/.test(src)) say("cookie or document.domain access");
-  if (/\b(?:local|session)Storage\b|\bindexedDB\b|\bcaches\s*\./.test(src)) say("browser storage");
+  /* `storageIsLayer`: code kept from another platform is handed a stand-in for local/sessionStorage that keeps its values in a field of the survey — not the browser's storage */
+  if ((opts.storageIsLayer ? /\bindexedDB\b|\bcaches\s*\./ : /\b(?:local|session)Storage\b|\bindexedDB\b|\bcaches\s*\./).test(src)) say("browser storage");
   if (/\b(?:document|window|globalThis|self|top|parent)\s*\[/.test(src)) say("computed access on the page's globals (document[…])");
   if (/\beval\s*\(|\bnew\s+Function\b|\bFunction\s*\(|\bimport\s*\(|\bsetTimeout\s*\(\s*["'`]|\bsetInterval\s*\(\s*["'`]/.test(src)) say("code built from strings (eval / Function / dynamic import)");
   if (/\bpostMessage\s*\(/.test(src) && !/\bpostMessage\s*\([^)]*,\s*(?:location\.origin|window\.location\.origin)\s*\)/.test(src)) say("postMessage to another window");

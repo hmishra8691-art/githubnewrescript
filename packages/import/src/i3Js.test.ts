@@ -44,21 +44,18 @@ test("comments do not count, submit hooks map to on_submit, and a translation th
   assert.notEqual(g.verdict, "compatible");
 });
 
-test("the importer: the fixture's conditional hideNextButton needs a person; the original stays switched off and carries the migration note", async () => {
+test("the importer: the fixture's conditional hideNextButton runs as written, and the report says it can take Next away for good", async () => {
   let n = 0;
   const a = await analyzeImport(new TextEncoder().encode(JSON.stringify(qsfFixture())), "demo.qsf", { surveyId: "s1", uid: (p) => `${p}_${++n}` });
   const m = a.result!.jsMigrations.find((x) => x.location === "QID8")!;
-  assert.equal(m.verdict, "partial");
-  const scripts = a.result!.def!.scripts as { name: string; enabled: boolean; notes?: string; code: string }[];
-  const orig = scripts.find((s) => s.name === m.scriptName)!;
-  assert.equal(orig.enabled, false);
-  assert.match(orig.notes ?? "", /Migration: Needs a person/);
-  assert.ok(a.report!.scripts.length >= 1);
-  assert.ok(a.report!.summary.some((s) => /custom script.* read, none run/.test(s)));
-  assert.ok(!scripts.some((s) => s.enabled), "no imported logic script is switched on");
-  /* it hides Next for some respondents and never shows it again: that is not run unread (qualtricsRuntime.ts) */
-  assert.match(m.summary, /Not run as it is, because it hides Next and nothing in it brings Next back/);
-  assert.equal((a.result!.def!.ux?.behaviors ?? []).filter((b) => b.script).length, 0);
+  /* 2026-12-09: it used to be left off "for a person to confirm". It is what the script does in Qualtrics, so it runs — and the import says, on the question, that nothing in it brings Next back */
+  assert.equal(m.verdict, "native");
+  assert.match(m.summary, /^Runs: /);
+  const b = (a.result!.def!.ux?.behaviors ?? []).find((x) => /^Qualtrics script/.test(x.label));
+  assert.ok(b && b.enabled !== false && b.compat?.kind === "qualtrics", "a behaviour on the question, switched on, inside the Qualtrics layer");
+  assert.ok(a.result!.issues.some((i) => i.location === "QID8 · JavaScript" && i.severity === "medium" && /nothing in it brings Next back/.test(i.message)));
+  const scripts = a.result!.def!.scripts as { name: string; enabled: boolean }[];
+  assert.ok(!scripts.some((s) => s.enabled), "no imported LOGIC script is switched on (the kept original stays a disabled record)");
 });
 
 test("corpus 04: the 'hide Next for 3 s, and note that it was seen' script runs as written — the hold on Next and the embedded write both happen", async () => {

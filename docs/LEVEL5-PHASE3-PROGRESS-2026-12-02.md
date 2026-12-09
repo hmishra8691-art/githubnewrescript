@@ -1382,6 +1382,29 @@ Not done:
 - No real export was run in a browser; the engine-level walk was not run again.
 - The Studio's visual rule builder was not checked for a quota cell.
 
+### Qualtrics scripts on Qualtrics' own names, "was displayed", auto-advance, grid columns (9 December, patch 0360)
+
+Detail and numbers: `docs/QSF-CORPUS-2026-12-08.md` section 9.
+
+- The page a kept Qualtrics script sees carries Qualtrics' names (`#QR~QID1~2`, `.QuestionText`, `input:checked`
+  with the choice id as value); what the script does to a field becomes the answer request the survey checks.
+- Paste and the like can be stopped; typing limits, computed styles and small svg drawings reach the page;
+  `window`, `location`, `sessionStorage` are the layer's stand-ins.
+- 891 of 1,057 scripts run as written (577 before); none is refused by the script check; 38 stay off.
+- "Was displayed" reads a record of the questions the flow walk actually showed.
+- Auto-advance is carried (it was wrongly reported as not existing here).
+- Multi-column text and constant-sum matrices keep their columns; side-by-side columns in conditions; a captcha
+  is the link's bot challenge.
+- High findings on the 134 files: 1,380 to 1,029.
+
+Not done:
+
+- No script from a real export was run in a browser.
+- Drill down, hot spot, heat map, highlight and the order inside a pick-group-rank group.
+- Conditions on timing questions; loop-and-merge pipes inside script code.
+- The bot challenge needs the runtime's challenge keys and is not reCAPTCHA.
+- No browser check of auto-advance or "was displayed" in this pass.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1484,3 +1507,4 @@ Tests:
 Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 8 December, 0358: engine 3,097, import 228 (`qualtricsRuntime.test.ts` 14), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7.
 - 9 December, 0359: engine 3,101 (`quotaCell.test.ts` 4), import 243 (`qsfPending.test.ts` 15), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-pending-page-test.mjs` 11, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7.
+- 9 December, 0360: engine 3,104 (`displayedReached.test.ts` 3), import 244 (`qsfPending.test.ts` 16), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-script-skin-test.mjs` 15, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7, `qsf-pending-page-test.mjs` 11.

@@ -125,15 +125,18 @@ test("QSF: risks are explicit — JavaScript, unsupported types and flow element
   const rep = a.report!;
   assert.ok(rep.ok);
   assert.ok(isEmptyJsTemplate('Qualtrics.SurveyEngine.addOnload(function()\n{\n\t/*Place your JavaScript here*/\n});'), "Qualtrics' empty template is not custom logic");
-  const js = rep.risks.high.find((i) => /QID8 · JavaScript/.test(i.location));
-  assert.ok(js, "real JavaScript is a high risk");
-  assert.deepEqual(js!.refs?.includes("Country"), true, "with the fields it reads");
+  /* 2026-12-09: the fixture's script (hide Next for one country) runs as written now; what is reported is that it can leave a respondent without Next */
+  assert.ok(!rep.risks.high.some((i) => /QID8 · JavaScript/.test(i.location)), "a script that runs here is not a high risk");
+  assert.ok([...rep.risks.medium, ...rep.risks.low].some((i) => /QID8 · JavaScript/.test(i.location)), "but it is said, on the question");
   assert.ok(!rep.risks.high.some((i) => /QID5 · JavaScript/.test(i.location)), "the empty template on QID5 is not flagged");
-  assert.ok(rep.risks.high.some((i) => /Captcha/.test(i.message)), "an unsupported question type is high risk");
-  assert.ok(find(a.result!.def!, "QID11").text.includes("Not migrated"), "…and a placeholder keeps its position");
+  /* 2026-12-09: the fixture's captcha is the link's bot challenge now, with a hidden variable in its place — not a high risk, and no placeholder */
+  assert.ok(!rep.risks.high.some((i) => /captcha/i.test(i.message)));
+  assert.equal(a.result!.def!.deployment.access.botChallenge, true);
+  assert.ok(!find(a.result!.def!, "QID11").text.includes("Not migrated"));
   assert.equal(find(a.result!.def!, "QID10").variant, "upload.signature", "a Qualtrics signature is a signature here");
   assert.ok(rep.risks.high.some((i) => /WebService/.test(i.message)));
-  assert.ok(rep.review.length >= 3);
+  /* fewer things for a person to look at than before: the script runs and the captcha is converted */
+  assert.ok(rep.review.length >= 1, JSON.stringify(rep.review.length));
   for (const i of [...rep.risks.high, ...rep.risks.medium]) { assert.ok(i.location && i.type && i.message, JSON.stringify(i)); assert.equal(typeof i.autoAttempted, "boolean"); }
   assert.equal(rep.detected.questions, 10, "QID1–QID11 less the descriptive QID9 — the trash excluded");
   assert.equal(rep.detected.loops, 1); assert.equal(rep.detected.quotas, 1); assert.equal(rep.detected.embeddedFields, 2);
@@ -309,7 +312,7 @@ test("every mapped survey passes the schema and the engine's quality check runs 
   }
 });
 
-test("was-displayed: a choice is asked with the survey's own operator; a required question was displayed when it was answered", () => {
+test("was-displayed: a choice and a question are both asked with the survey's own operator", () => {
   const q = (id: string, extra: Partial<CanonicalQuestion> = {}): CanonicalQuestion => ({ sourceId: id, variable: id, text: `${id}?`, kind: "single", sourceType: "MC", options: [{ sourceId: "1", code: 1, label: "Yes" }, { sourceId: "2", code: 2, label: "No" }], rows: [], required: true, validation: [], skips: [], custom: [], confidence: "high", notes: [], ...extra });
   const c: CanonicalSurvey = {
     source: { platform: "qualtrics", format: "qsf", fileName: "d.qsf", fingerprint: "x" },
@@ -320,7 +323,8 @@ test("was-displayed: a choice is asked with the survey's own operator; a require
     flow: [{ t: "block", sourceId: "BL", pages: [["QID1"], ["QID2"], ["QID3"]] }], embedded: [], quotas: [], custom: [], issues: [],
   };
   const m = mapCanonical(c, { surveyId: "d", uid });
-  assert.deepEqual(find(m.def!, "QID2").displayLogic, { type: "rule", source: { kind: "question", ref: "QID1" }, operator: "unanswered" });
+  /* 2026-12-09: a question too — the operator knows whether its page was reached */
+  assert.deepEqual(find(m.def!, "QID2").displayLogic, { type: "rule", source: { kind: "question", ref: "QID1" }, operator: "notDisplayed" });
   /* 2026-12-08: "displayed" is not "selected" — the choice may have been on the screen and not chosen */
   assert.deepEqual(find(m.def!, "QID3").displayLogic, { type: "rule", source: { kind: "question", ref: "QID1" }, operator: "displayed", value: 2 }, "a displayed choice, by its code");
 });

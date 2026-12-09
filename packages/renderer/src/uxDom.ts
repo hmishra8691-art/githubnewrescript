@@ -54,6 +54,17 @@ const CREATE_TAGS = new Set(["div", "span", "p", "b", "i", "u", "em", "strong", 
   /* 2026-12-08: a table a script builds itself (a comparison grid, a conjoint profile card) — layout only, it carries nothing a <div> could not */
   "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col"]);
 const TOKEN = /^[A-Za-z_][\w:-]{0,63}$/;
+/*
+ * 2026-12-09: a small drawing a script builds (an icon in a card it makes: a tick, a chevron, an info mark). Shapes
+ * only — nothing that loads (image, use, foreignObject), nothing that runs or moves (script, animate), no links.
+ * Each attribute is one of a short list and its value is numbers, words and path data; `url(` is refused.
+ */
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SVG_TAGS = new Set(["svg", "g", "path", "circle", "rect", "line", "polyline", "polygon", "ellipse", "title"]);
+const SVG_ATTRS = new Set(["viewbox", "width", "height", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-opacity", "fill-opacity", "fill-rule", "clip-rule", "opacity",
+  "d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "points", "transform", "preserveaspectratio", "focusable", "aria-hidden", "role"]);
+const SVG_CASE: Record<string, string> = { viewbox: "viewBox", preserveaspectratio: "preserveAspectRatio" };
+const BLOCKABLE = new Set(["paste", "copy", "cut", "drop", "contextmenu", "selectstart", "dragstart"]);
 
 /**
  * RUNTIME-08: the respondent's way forward is not a script's to take away. An
@@ -71,6 +82,8 @@ export { answerLockReason, HIDING_STYLE } from "./answerLock";
 export const attrAllowed = (name: string, el?: Element | null): boolean =>
   ((name !== "hidden" && name !== "disabled") || !el || !isNavTarget(el)) && (
   name === "hidden" || name === "disabled" || name === "title" || name === "role" || name === "tabindex"
+  /* 2026-12-09: how a field may be typed into — a limit or a hint, never its answer ("no more than 150 characters", "numbers") */
+  || ((name === "maxlength" || name === "minlength" || name === "placeholder" || name === "inputmode" || name === "autocomplete" || name === "spellcheck") && !!el && /^(INPUT|TEXTAREA)$/.test(el.tagName))
   || /^aria-[a-z-]{1,40}$/.test(name)
   || (/^data-[a-z0-9_.:-]{1,60}$/.test(name) && !/^data-(rs-|qid$|testid$)/.test(name)));
 
@@ -113,6 +126,9 @@ export class DomBridge {
   private tops = new Set<Node>();
   private touched = new Map<Element, Touched>();
   private listeners = new Map<string, EventListener>();
+  /** paste / copy / cut / drop / the context menu a script asked to be stopped: event type → the elements it is stopped on */
+  private blocked = new Map<string, Set<Id>>();
+  private blockers = new Map<string, EventListener>();
   private mo: MutationObserver | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private last = "";
@@ -264,6 +280,18 @@ export class DomBridge {
   private build(t: CTree, top: boolean): Node | null {
     if (t.x != null) { const n = document.createTextNode(String(t.x).slice(0, MAX_TEXT)); if (t.c) this.register(t.c, n); return n; }
     const tag = String(t.t ?? "").toLowerCase();
+    if (SVG_TAGS.has(tag)) {
+      const sv = document.createElementNS(SVG_NS, tag);
+      for (const [name, raw] of Object.entries(t.a ?? {})) {
+        const n = name.toLowerCase(), v = String(raw).slice(0, n === "d" || n === "points" ? 4000 : 200);
+        if (n === "class") { for (const tok of v.split(/\s+/).filter(Boolean)) if (TOKEN.test(tok)) sv.classList.add(tok); }
+        else if (SVG_ATTRS.has(n) && /^[\w\s.,#%()+\-:/]*$/.test(v) && !/url\s*\(|javascript:/i.test(v)) sv.setAttribute(SVG_CASE[n] ?? n, v);
+      }
+      for (const k of t.k ?? []) { if (k.x != null && tag !== "title") continue; const c = this.build(k, false); if (c) sv.appendChild(c); }
+      if (t.c) this.register(t.c, sv);
+      if (top) { sv.setAttribute("data-rs-ux-created", this.o.id); this.tops.add(sv); }
+      return sv;
+    }
     if (!CREATE_TAGS.has(tag)) { this.say(`a script cannot create a <${tag}> element (it may create ${[...CREATE_TAGS].slice(0, 12).join(", ")}…)`); return null; }
     const el = document.createElement(tag);
     for (const [name, raw] of Object.entries(t.a ?? {})) {
@@ -341,6 +369,26 @@ export class DomBridge {
     const rn = ev instanceof MouseEvent ? locate(ev.relatedTarget as Node | null) : null;
     this.o.post({ type: "dom", ev: ev.type, n, rn, d });
   }
+  /**
+   * 2026-12-09: "no pasting into this field". A script cannot cancel an event (it hears of it after it happened), so
+   * it asks, and the page itself stops the event on that element — a restriction on how an answer may be typed, the
+   * same kind of thing as a length limit, and gone when the page is left. Only these seven kinds; never a click or a key.
+   */
+  block(type: string, n: Id) {
+    if (this.disposed || !BLOCKABLE.has(type)) return;
+    const el = this.element(n);
+    if (!el) return;
+    let set = this.blocked.get(type);
+    if (!set) { set = new Set(); this.blocked.set(type, set); }
+    set.add(n);
+    if (this.blockers.has(type)) return;
+    const h: EventListener = (ev) => {
+      const t = ev.target as Node | null;
+      for (const id of this.blocked.get(type) ?? []) { const at = this.node(id); if (at && t && (at === t || at.contains(t) || at === document.body)) { ev.preventDefault(); return; } }
+    };
+    this.blockers.set(type, h);
+    this.o.root.addEventListener(type, h, true);
+  }
   /** a script said it listens for this kind of event — start forwarding it */
   want(type: string) {
     const real: string[] = type === "focus" ? ["focusin"] : type === "blur" ? ["focusout"] : type === "mouseenter" || type === "mouseleave" ? ["mouseover", "mouseout"] : [type];
@@ -398,10 +446,14 @@ export class DomBridge {
     if (this.timer) clearTimeout(this.timer);
     for (const [type, h] of this.listeners) this.o.root.removeEventListener(type, h, true);
     this.listeners.clear();
+    for (const [type, h] of this.blockers) this.o.root.removeEventListener(type, h, true);
+    this.blockers.clear(); this.blocked.clear();
   }
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    for (const [type, h] of this.blockers) this.o.root.removeEventListener(type, h, true);
+    this.blockers.clear(); this.blocked.clear();
     this.mo?.disconnect();
     if (this.timer) clearTimeout(this.timer);
     for (const [type, h] of this.listeners) this.o.root.removeEventListener(type, h, true);
