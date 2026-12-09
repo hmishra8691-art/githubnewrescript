@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { surveyDb } from "@/lib/db";
 import { readObject } from "@rescript/media";
 import {
-  readScheduleInput, newRoomState, joinProblems, joinStaff, mergeLiveTranscript, applyRoomOp, LiveError,
+  readScheduleInput, newRoomState, joinProblems, joinStaff, mergeLiveTranscript, withCaptionFallback, applyRoomOp, LiveError,
   type LiveRoomRow, type LiveStore, type LiveMember, type LiveInvite, type LiveTrack,
 } from "@rescript/analytics/live";
 import { livekitConfig } from "@rescript/analytics/live/server";
@@ -287,13 +287,18 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (row.transcriptId && !w.sandbox) return json({ ok: true, transcriptId: row.transcriptId, sessionId: row.qualSessionId, already: true });
       /* transcription under the meter: the moderator's project pays, as for any session recording */
       let meter: Meter;
+      let sttUnavailable: string | null = null;
       if (w.sandbox) {
         const billing = await billingProjectFor(null, "sandbox");
         if ("response" in billing) return billing.response;
         meter = async (seconds, fn) => { const m = await meteredSttCall(billing.meter, billing.ctx, "qual_live_transcription", seconds, fn); return m.ok ? { ok: true, value: m.value } : { ok: false, refusal: m }; };
       } else {
         const pending = (await store.tracks(row.id)).some((t) => t.kind === "audio" && (t.status === "stored" || t.status === "failed"));
-        if (pending) { const ready = await sttPrecheck(w.user, params.id, "qual_live_transcription"); if (!ready.ok) return json({ error: ready.error, code: ready.code }, ready.status); }
+        if (pending) {
+          const ready = await sttPrecheck(w.user, params.id, "qual_live_transcription");
+          /* 2026-12-10: without speech-to-text the session still has the captions its people's browsers heard — a transcript from those is better than none; with neither, the refusal stands */
+          if (!ready.ok) { if ((await store.captions(row.id).catch(() => [])).length) sttUnavailable = ready.error; else return json({ error: ready.error, code: ready.code }, ready.status); }
+        }
         const billing = await billingProjectFor(w.user, params.id, "responses.manage");
         if ("response" in billing) return billing.response;
         meter = async (seconds, fn) => { const m = await meteredSttCall(billing.meter, billing.ctx, "qual_live_transcription", seconds, fn); return m.ok ? { ok: true, value: m.value } : { ok: false, refusal: m }; };
@@ -307,20 +312,25 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         if (!media || media.survey_id !== params.id || media.status !== "stored") return null;
         return readObject(handle!.db, { bucket: media.bucket, path: media.path, storage_provider: media.storage_provider } as never);
       };
-      const t = await transcribeChunks({ store, row, readBytes, meter, max: 12, budgetMs: 80_000, retryFailed: body.retry === true });
-      if (t.refusal) return refusalResponse(t.refusal as never);
+      if (!sttUnavailable) {
+        const t = await transcribeChunks({ store, row, readBytes, meter, max: 12, budgetMs: 80_000, retryFailed: body.retry === true });
+        if (t.refusal) return refusalResponse(t.refusal as never);
+      }
       let tracks = await store.tracks(row.id);
       const ended = row.state.endedAt ? Date.parse(row.state.endedAt) : Date.now();
       /* the last chunks upload in the seconds after the end: wait up to two minutes for the ones that started in the
          final chunk window; an upload that never completed earlier (a tab closed or reloaded mid-upload) is lost */
       const lastWindow = ended - (row.state.settings.chunkSeconds + 15) * 1000;
       const stillUploading = tracks.filter((x) => x.kind === "audio" && x.status === "uploading" && x.startMs >= lastWindow && Date.now() - ended < 120_000).length;
-      if (tracks.some((x) => x.kind === "audio" && (x.status === "stored" || x.status === "transcribing")) || stillUploading) return json({ ok: true, continue: true, progress: trackSummary(tracks, await store.members(row.id)) }, 202);
+      if (!sttUnavailable && (tracks.some((x) => x.kind === "audio" && (x.status === "stored" || x.status === "transcribing")) || stillUploading)) return json({ ok: true, continue: true, progress: trackSummary(tracks, await store.members(row.id)) }, 202);
       for (const x of tracks.filter((y) => y.status === "uploading")) await store.updateTrack(x.id, { status: "failed", error: "the upload never completed (the tab was closed or reloaded mid-upload)" });
       tracks = await store.tracks(row.id);
       const members = await store.members(row.id);
       const invites = await store.invites(row.id);
-      const tr = mergeLiveTranscript({ room: row.state, members, tracks });
+      /* 2026-12-10: where the recording gave nothing (a chunk that never arrived or could not be transcribed, no speech-to-text at all) the live captions stand in, marked as such */
+      const captions = await store.captions(row.id).catch(() => []);
+      const tr = withCaptionFallback(mergeLiveTranscript({ room: row.state, members, tracks }), { room: row.state, members, tracks, captions });
+      if (sttUnavailable) tr.meta.warnings.push(`The recordings were not transcribed (${sttUnavailable}); this transcript is from the live captions. Finalize is not repeated automatically — transcribe the recordings from the session's recordings when speech-to-text is available.`);
       const notes = (await store.notes(row.id)).filter((n) => n.kind === "note");
       const hms = (s: number | null) => (s == null ? undefined : `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`);
       const noShows = invites.filter((i) => i.role === "participant" && (i.status === "pending" || (!i.memberId && i.status !== "revoked")));
@@ -337,6 +347,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       if (!tr.segments.length) return json({ error: "Nothing was transcribed from this session (no recording reached us, or nobody spoke while it was live). The session record is kept.", code: "empty", progress: trackSummary(tracks, members) }, 422);
       const sessionId = row.qualSessionId ?? (checkRow(await db!.from("qual_sessions").insert({ survey_id: params.id, kind: row.state.kind, title: row.state.title, scheduled_at: row.state.scheduledAt, moderator: actorName, status: "planned", created_by: w.user!.userId, updated_by: w.user!.userId }).select("id").single(), "session") as { id: string }).id;
       await db!.from("qual_sessions").update({ participants: [...tr.participants, ...noShows.map((i, k) => ({ id: `noshow${k + 1}`, label: `No-show ${k + 1}`, ...(i.segment ? { segment: i.segment } : {}) }))], consent, notes: sessionNotes, observations, status: "completed", scheduled_at: row.state.scheduledAt ?? row.state.startedAt, updated_by: w.user!.userId }).eq("id", sessionId).eq("survey_id", params.id);
+      /* 2026-12-10: two Finalize requests at once (a double click, two consoles) must not make two transcripts of one session */
+      const again = await store.room(row.id);
+      if (again?.transcriptId) return json({ ok: true, transcriptId: again.transcriptId, sessionId: again.qualSessionId, already: true });
       const ins = checkRow(await db!.from("qual_transcripts").insert({ survey_id: params.id, session_id: sessionId, title: tr.title.slice(0, 200), source: "stt", format: "stt", segments: tr.segments, speakers: tr.speakers, char_count: tr.segments.reduce((n, s) => n + s.text.length, 0), meta: { ...tr.meta, warnings: tr.meta.warnings }, status: "ready", created_by: w.user!.userId }).select("id").single(), "transcript") as { id: string };
       await store.link(row.id, { qualSessionId: sessionId, transcriptId: ins.id });
       await enqueueAutoCode(db!, params.id, ins.id, w.user!.userId).catch(() => null);

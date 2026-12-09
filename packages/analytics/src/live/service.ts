@@ -2,7 +2,7 @@ import {
   applyRoomOp, canSignal, checkSignals, consentRefusal, parseLiveOp, viewFor, LiveError, SIGNAL_TTL_MS,
   type LiveMember, type LiveRole, type LiveRoomState, type LiveSignal, type LiveView,
 } from "./room.js";
-import type { LiveTrack } from "./merge.js";
+import { liveTranscriptLines, type LiveTrack } from "./merge.js";
 
 /**
  * LIVE SESSIONS OVER ANY STORE (2026-10-22, G2) — the orchestration both apps run: the respondent app
@@ -24,6 +24,14 @@ export interface LiveRoomRow { id: string; surveyId: string; customerId: string 
 export type LiveInviteStatus = "pending" | "joined" | "no_show" | "revoked";
 export interface LiveInvite { id: string; roomId: string; role: "participant" | "observer"; label?: string; email?: string; segment?: string; status: LiveInviteStatus; linkVersion: number; memberId?: string; remindedAt?: string; invitedAt?: string; createdAt: string }
 export interface LiveNote { id: string; roomId: string; memberId: string; kind: "chat" | "note"; author: string; text: string; offsetSeconds: number | null; at: string }
+
+/**
+ * A LIVE CAPTION (2026-12-10): one phrase a person's own browser heard them say, the moment it was final. `seq`
+ * counts that person's captions, so a retried send is the same row, never a second one. Times are on the server's
+ * clock (epoch ms). It is the transcript's first draft: the recording's own transcription replaces it for the
+ * stretch of time it covers (merge.ts `liveTranscriptLines`).
+ */
+export interface LiveCaption { id: string; roomId: string; memberId: string; seq: number; startMs: number; endMs: number; text: string; at: string }
 
 export interface LiveStore {
   readonly kind: "memory" | "supabase";
@@ -54,6 +62,10 @@ export interface LiveStore {
   updateTrack(id: string, patch: Partial<LiveTrack>): Promise<void>;
   /** one transcriber at a time per chunk: true when this caller holds it until `until` */
   claimTrack(id: string, now: string, until: string): Promise<boolean>;
+  /** live captions, oldest first. An installation without the captions table (migration 0124) has none. */
+  captions(roomId: string): Promise<LiveCaption[]>;
+  /** keep one caption; the same (room, member, seq) again is the same caption. False when captions cannot be kept here. */
+  addCaption(c: Omit<LiveCaption, "id">): Promise<boolean>;
 }
 
 export interface LiveDeps { now(): string; hash(token: string): string; newToken(): string; sleep(ms: number): Promise<void> }
@@ -200,6 +212,20 @@ export async function memberAction(store: LiveStore, raw: unknown, deps: LiveDep
         await store.touch(row.id);
         return { status: 200, body: { ok: true, note: n } };
       }
+      case "caption": {
+        /*
+         * 2026-12-10 — a phrase this person's browser heard them say. Kept only when it may be: the session is live
+         * and recorded, the person is in the room, is not a silent observer, and (a participant) agreed to the
+         * recording — the same people whose recordings are kept. Otherwise it is dropped, and the reply says so.
+         */
+        const cap = readCaption(b, nowMs);
+        if (typeof cap === "string") return err(400, cap, "invalid");
+        const refuse = captionRefusal(row, me);
+        if (refuse) return { status: 200, body: { ok: true, kept: false, reason: refuse } };
+        const kept = await store.addCaption({ roomId: row.id, memberId: me.id, seq: cap.seq, startMs: cap.startMs, endMs: cap.endMs, text: cap.text, at: now });
+        if (kept) await store.touch(row.id);
+        return { status: 200, body: { ok: true, kept, ...(kept ? {} : { reason: "storage" }) } };
+      }
       case "poll": case "view": {
         const after = Math.max(0, Math.floor(Number(b.after) || 0));
         const known = Number.isFinite(Number(b.rev)) ? Number(b.rev) : -1;
@@ -219,6 +245,11 @@ export async function memberAction(store: LiveStore, raw: unknown, deps: LiveDep
           extra.chat = notes.filter((n) => n.kind === "chat").slice(-100);
           extra.notes = notes.filter((n) => n.kind === "note").slice(-200);
         }
+        /* 2026-12-10: the transcript so far, to everyone in the room — live captions at once, the recording's transcription in their place as it arrives */
+        if (self.state === "admitted" && row.state.settings.record && (row.state.status === "live" || row.state.status === "ended")) {
+          const [caps, tracks] = await Promise.all([store.captions(row.id).catch(() => [] as LiveCaption[]), store.tracks(row.id).catch(() => [] as LiveTrack[])]);
+          extra.transcript = liveTranscriptLines({ room: row.state, members, tracks, captions: caps }).slice(-LIVE_TRANSCRIPT_LINES);
+        }
         if (opts.onPoll) Object.assign(extra, (await opts.onPoll(row, self)) ?? {});
         /* signals only flow between people who may connect now (a removed peer's late answer is dropped) */
         const ok = p.signals.filter((s) => canSignal(row!.state, members.find((m) => m.id === s.from), self));
@@ -229,6 +260,32 @@ export async function memberAction(store: LiveStore, raw: unknown, deps: LiveDep
       default: return err(400, "unknown action", "invalid");
     }
   } catch (e) { return fromError(e); }
+}
+
+/** how many lines of the transcript travel with a poll (the page keeps what it has seen) */
+export const LIVE_TRANSCRIPT_LINES = 80;
+
+/** a caption from a browser, kept in shape: a count, two times near now on the server's clock, some words */
+export function readCaption(b: Record<string, unknown>, nowMs: number): { seq: number; startMs: number; endMs: number; text: string } | string {
+  const seq = Number(b.seq);
+  if (!Number.isInteger(seq) || seq < 0 || seq > 2_000_000) return "a caption needs its number";
+  const text = String(b.text ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
+  if (!text) return "a caption needs words";
+  let endMs = Number(b.endMs), startMs = Number(b.startMs);
+  /* a browser's idea of the time is checked against ours: a caption is about the last few minutes, never the future */
+  if (!Number.isFinite(endMs) || endMs > nowMs + 5000 || endMs < nowMs - 10 * 60_000) endMs = nowMs;
+  if (!Number.isFinite(startMs) || startMs > endMs || startMs < endMs - 5 * 60_000) startMs = Math.max(0, endMs - Math.min(30_000, 400 * text.split(" ").length));
+  return { seq, startMs: Math.round(startMs), endMs: Math.round(endMs), text };
+}
+
+/** why a caption is not kept — null when it is. The rule a recording chunk follows, without the upload. */
+export function captionRefusal(row: LiveRoomRow, me: LiveMember): "not_live" | "not_recorded" | "observer" | "not_in_room" | "no_consent" | null {
+  if (row.state.status !== "live") return "not_live";
+  if (!row.state.settings.record) return "not_recorded";
+  if (me.role === "observer") return "observer";
+  if (me.state !== "admitted") return "not_in_room";
+  if (me.role === "participant" && !me.recordingConsent) return "no_consent";
+  return null;
 }
 
 /** may this member upload a recording chunk now? (consent, the room recording, live — or just ended, for the last chunk) */
@@ -268,6 +325,7 @@ export function memoryLiveStore(): MemoryLiveStore {
   let invites: (LiveInvite & { tokenHash: string })[] = [];
   let signals: (LiveSignal & { roomId: string; expiresAt: string })[] = [];
   let notes: LiveNote[] = [];
+  let captions: LiveCaption[] = [];
   let tracks: (LiveTrack & { leaseUntil?: string })[] = [];
   let seq = 0;
   let n = 0;
@@ -276,11 +334,11 @@ export function memoryLiveStore(): MemoryLiveStore {
   const strip = <T extends { tokenHash?: string }>(x: T) => { const { tokenHash: _t, ...rest } = x; void _t; return c(rest); };
   return {
     kind: "memory",
-    dump: () => ({ rooms: [...rooms.values()], members, invites, signals, notes, tracks, seq }),
+    dump: () => ({ rooms: [...rooms.values()], members, invites, signals, notes, tracks, captions, seq }),
     load(s) {
       const o = (s ?? {}) as Record<string, unknown>;
       rooms = new Map(((o.rooms ?? []) as LiveRoomRow[]).map((r) => [r.id, r]));
-      members = (o.members ?? []) as typeof members; invites = (o.invites ?? []) as typeof invites; signals = (o.signals ?? []) as typeof signals; notes = (o.notes ?? []) as LiveNote[]; tracks = (o.tracks ?? []) as typeof tracks; seq = Number(o.seq) || 0;
+      members = (o.members ?? []) as typeof members; invites = (o.invites ?? []) as typeof invites; signals = (o.signals ?? []) as typeof signals; notes = (o.notes ?? []) as LiveNote[]; tracks = (o.tracks ?? []) as typeof tracks; captions = (o.captions ?? []) as LiveCaption[]; seq = Number(o.seq) || 0;
     },
     async room(rid) { const r = rooms.get(rid); return r ? c(r) : null; },
     async rooms(sid) { return [...rooms.values()].filter((r) => r.surveyId === sid).map(c); },
@@ -310,5 +368,7 @@ export function memoryLiveStore(): MemoryLiveStore {
     },
     async updateTrack(tid, patch) { const t = tracks.find((x) => x.id === tid); if (t) Object.assign(t, c(patch)); },
     async claimTrack(tid, now, until) { const t = tracks.find((x) => x.id === tid); if (!t || (t.leaseUntil && t.leaseUntil > now)) return false; t.leaseUntil = until; return true; },
+    async captions(rid) { return captions.filter((x) => x.roomId === rid).sort((a, b) => a.startMs - b.startMs).map(c); },
+    async addCaption(x) { const ex = captions.find((y) => y.roomId === x.roomId && y.memberId === x.memberId && y.seq === x.seq); if (ex) Object.assign(ex, c(x)); else captions.push({ ...c(x), id: id("cap") }); return true; },
   };
 }

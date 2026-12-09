@@ -32,3 +32,13 @@
 .lv-chat { max-height: 200px; overflow: auto; font-size: 14px; border: 1px solid #eef0f3; border-radius: 8px; padding: 6px 8px; }
 .lv-chat p { margin: 2px 0; }
 @media (prefers-reduced-motion: reduce) { .lv-meter span { transition: none; } }
+
+/* 2026-12-10: the room's own controls — a bar of large buttons with an icon and a word; red when your microphone or camera is off */
+.lv-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0 4px; position: sticky; bottom: 8px; background: var(--rs-card, #fff); padding: 8px; border-radius: 12px; box-shadow: 0 2px 10px rgba(15, 23, 42, .10); z-index: 2; }
+.lv-ctl { display: inline-flex; gap: 8px; align-items: center; border: 1px solid #c5cad3; background: #fff; color: #1f2a44; border-radius: 10px; padding: 10px 14px; font: inherit; font-size: 15px; cursor: pointer; min-height: 46px; }
+.lv-ctl[disabled] { opacity: .5; cursor: not-allowed; }
+.lv-ctl.off { background: #b42318; border-color: #b42318; color: #fff; }
+.lv-ctl.active { background: #eef4ff; border-color: #2f6fde; color: #1d4fb8; }
+.lv-ctl.danger { background: #b42318; border-color: #b42318; color: #fff; }
+.lv-wide { max-width: 1480px; }
+@media (max-width: 640px) { .lv-shell { padding: 8px; } .lv-card { padding: 12px; } .lv-ctl { padding: 10px 12px; flex: 1 1 auto; justify-content: center; } .lv-ctl.danger { flex: 0 0 auto; } }

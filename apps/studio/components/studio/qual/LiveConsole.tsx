@@ -1,4 +1,5 @@
 "use client";
+import { LiveStage, MicIcon, CamIcon, LiveTranscriptPanel, useLiveCaptioning, type LiveStageTile, type LiveTranscriptLine } from "@rescript/renderer";
 import { CaptionPicker, CaptionUnder, useCaptions } from "./Captions";
 import { useStudio } from "../store";
 import React from "react";
@@ -137,7 +138,10 @@ function Room({ api, session, join, detail, role, onLeave, onFinalized }: { api:
   const studioId = useStudio().surveyDbId;
   const [spoken, setSpoken] = React.useState("en");
   const [captionLang, setCaptionLang] = React.useState("");
-  const liveTurns = React.useMemo(() => (work?.transcript ?? []).slice(-12).map((x) => ({ id: x.id, speaker: x.speaker, text: x.text })), [work]);
+  /* 2026-12-10: the moderator's own speech is captioned in this browser too; the room's lines arrive with each poll (the "work" tick still transcribes the recordings) */
+  const cap = useLiveCaptioning({ on: mod && session.captioning, lang: spoken || undefined, now: () => session.serverNow, onPhrase: (text, a, b) => session.caption(text, a, b) });
+  const lines = React.useMemo(() => ((snap.extra.transcript as LiveTranscriptLine[] | undefined) ?? (work?.transcript ?? []).map((x): LiveTranscriptLine => ({ id: x.id, memberId: "", speaker: x.speaker, role: x.speaker === "Moderator" ? "moderator" : "participant", start: x.start, end: x.start, text: x.text, source: "recording" }))), [snap.extra.transcript, work]);
+  const liveTurns = React.useMemo(() => lines.slice(-12).map((x) => ({ id: x.id, speaker: x.speaker, text: x.text })), [lines]);
   const captions = useCaptions(studioId, liveTurns, spoken, captionLang);
   const [assist, setAssist] = React.useState<Record<string, unknown> | null>(null);
   const [assistBusy, setAssistBusy] = React.useState(false);
@@ -190,27 +194,36 @@ function Room({ api, session, join, detail, role, onLeave, onFinalized }: { api:
               {stim.kind === "image" && stim.url ? <img src={stim.url} alt={stim.name} /> : stim.kind === "video" && stim.url ? <video src={stim.url} controls playsInline /> : <p>{stim.text}</p>}
             </div>
           )}
-          <div className="lv-tiles">
-            {mod && <VideoTile stream={session.localStream} label={`You (moderator)${snap.audio ? "" : " · muted"}`} muted member={join.memberId} kind="camera" big={spotlight === join.memberId} />}
-            {session.screenStream && <VideoTile stream={session.screenStream} label="Your screen" muted member={join.memberId} kind="screen" />}
-            {tiles.map((t: RemoteTile) => <VideoTile key={t.stream.id} stream={t.stream} label={`${nameOf(t.memberId)}${t.kind === "screen" ? " · screen" : ""}`} member={t.memberId} kind={t.kind} big={spotlight === t.memberId && t.kind === "camera"} />)}
-            {!tiles.length && <p className="ql-muted" data-testid="live-empty">{mod ? (waiting.length ? `${waiting.length} waiting — admit them from the waiting room.` : "Nobody has joined yet. Participants join from their links.") : "Waiting for the moderator's video…"}</p>}
-          </div>
+          {/* 2026-12-10: the same stage the participants have — large tiles, gallery or speaker view, pin, minimise, muted and speaking marks */}
+          <LiveStage
+            storageKey={`rs-live-stage-${join.memberId}`} spotlight={spotlight}
+            empty={<span data-testid="live-empty">{mod ? (waiting.length ? `${waiting.length} waiting — admit them from the waiting room.` : "Nobody has joined yet. Participants join from their links.") : "Waiting for the moderator's video…"}</span>}
+            tiles={[
+              ...(mod && session.localStream ? [{ id: `${join.memberId}:self`, memberId: join.memberId, kind: "camera" as const, stream: session.localStream, self: true, testid: "live-tile", label: "You (moderator)", micOff: !snap.audio, camOff: !snap.video }] : []),
+              ...(session.screenStream ? [{ id: `${join.memberId}:myscreen`, memberId: join.memberId, kind: "screen" as const, stream: session.screenStream, self: true, testid: "live-tile", label: "Your screen" }] : []),
+              ...tiles.map((t: RemoteTile): LiveStageTile => { const m = snap.view?.members?.find((x) => x.id === t.memberId)?.media; return { id: `${t.memberId}:${t.kind}:${t.stream.id}`, memberId: t.memberId, kind: t.kind, stream: t.stream, label: `${nameOf(t.memberId)}${t.kind === "screen" ? " · screen" : ""}`, ...(t.kind === "camera" && m ? { micOff: !m.audio, camOff: !m.video } : {}) }; }),
+            ]}
+          />
           {mod && (
-            <div className="ql-row">
-              <button type="button" className="btn" data-testid="live-mic" aria-pressed={snap.audio} onClick={() => void session.setAudio(!snap.audio)}>{snap.audio ? "Mute me" : "Unmute me"}</button>
-              <button type="button" className="btn" data-testid="live-cam" aria-pressed={snap.video} onClick={() => void session.setVideo(!snap.video)}>{snap.video ? "Camera off" : "Camera on"}</button>
+            <div className="ql-row" data-testid="live-controls">
+              <button type="button" className={`btn${snap.audio ? "" : " danger"}`} data-testid="live-mic" data-on={snap.audio ? "true" : "false"} aria-pressed={snap.audio} onClick={() => void session.setAudio(!snap.audio)} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><MicIcon off={!snap.audio} />{snap.audio ? "Mute me" : "Unmute me"}</button>
+              <button type="button" className={`btn${snap.video ? "" : " danger"}`} data-testid="live-cam" data-on={snap.video ? "true" : "false"} aria-pressed={snap.video} onClick={() => void session.setVideo(!snap.video)} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><CamIcon off={!snap.video} />{snap.video ? "Camera off" : "Camera on"}</button>
               <button type="button" className="btn" data-testid="live-share" onClick={async () => { if (session.screenStream) await session.shareScreen(null); else { try { await session.shareScreen(await navigator.mediaDevices.getDisplayMedia({ video: true })); } catch { /* cancelled */ } } }}>{snap.screen ? "Stop sharing" : "Share screen"}</button>
             </div>
           )}
-          {work && (
-            <div className="lv-transcript" data-testid="live-transcript">
-              <div className="eyebrow">Rolling transcript {work.stt.ready ? "" : `— ${work.stt.reason ?? "speech-to-text is not configured"}`}</div>
-              {work.transcript.length > 0 && <CaptionPicker source={spoken} setSource={setSpoken} target={captionLang} setTarget={setCaptionLang} busy={captions.busy} error={captions.error} />}
-              {work.transcript.slice(-12).map((s) => <div key={s.id} data-testid="live-transcript-turn" data-speaker={s.speaker}><p><b>{s.speaker}</b> <span className="ql-muted">{mmss(s.start)}</span> {s.text}</p><CaptionUnder line={captions.lines?.find((l) => l.id === s.id)} /></div>)}
-              {!work.transcript.length && <p className="ql-muted">{mod ? `Turns appear here as recorded chunks are transcribed (${work.recording.chunks} chunk${work.recording.chunks === 1 ? "" : "s"} so far, ${work.recording.transcribed} transcribed).` : "Turns appear here as the moderator's console transcribes the recording."}</p>}
-            </div>
+          {/*
+            * 2026-12-10: the transcript as the room has it now (live captions at once, the recording's transcription in
+            * their place as the console's tick transcribes each chunk). It was the last twelve turns of the recording's
+            * transcription only, half a minute to a minute behind.
+            */}
+          {(view?.room.record || lines.length > 0) && (
+            <LiveTranscriptPanel
+              lines={lines} me={mod ? join.memberId : null} interim={cap.interim} captioning={mod ? (!snap.audio ? "off" : cap.state) : undefined}
+              note={work && !work.stt.ready ? `The recordings are not being transcribed (${work.stt.reason ?? "speech-to-text is not configured"}); what you see is the live captions.` : !lines.length && work ? (mod ? `Lines appear as people speak (${work.recording.chunks} recording chunk${work.recording.chunks === 1 ? "" : "s"} so far, ${work.recording.transcribed} transcribed).` : "Lines appear as people speak.") : undefined}
+              extra={(l) => <CaptionUnder line={captions.lines?.find((c) => c.id === l.id)} />}
+            />
           )}
+          {lines.length > 0 && <CaptionPicker source={spoken} setSource={setSpoken} target={captionLang} setTarget={setCaptionLang} busy={captions.busy} error={captions.error} />}
         </div>
 
         <aside className="lv-side">

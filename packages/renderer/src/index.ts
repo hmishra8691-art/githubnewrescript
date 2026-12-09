@@ -29,6 +29,11 @@ export { LogicFrameHost, logicFrameDoc, type LogicRunRequest, type LogicRunAnswe
 export { COLUMN_RENDERERS, IMAGE_RENDERERS, ORIENTATION_RENDERERS, CELL_COLUMN_RENDERERS, OPTION_SEARCH_RENDERERS, rendererKey, honoursColumns, drawsOptionImages, honoursOrientation, readsCellColumns, offersOptionSearch } from "@rescript/engine";
 export { MediaEmbed, SafeImage } from "./Media";
 export { SpeechInputButton, speechInputAvailable, SpeechCell, SpeechServiceContext, type SpeechService } from "./SpeechInput";
+export { LiveTranscriptPanel, useLiveCaptioning, type LiveTranscriptLine, type CaptioningState } from "./LiveTranscript";
+export { LiveStage, MicIcon, CamIcon, type LiveStageTile } from "./LiveStage";
+export { stageLayout, galleryColumns, nextSpeaker, readStagePrefs, DEFAULT_STAGE_PREFS, type StageTile, type StagePrefs, type StageLayout, type StageMode } from "./liveStageCore";
+export { VoiceDock, type VoiceDockProps } from "./VoiceDock";
+export { insertSpoken, voiceField, voiceLang, voiceProblem } from "./voiceDockCore";
 export { startLiveCaptions, liveCaptionsAvailable, type LiveCaptions, type CaptionState } from "./liveCaptions";
 export { readAloudAvailable, spokenText, speechLangFor, speak, stopSpeaking, useReadAloud } from "./ReadAloud";
 export { variantRenderers, registerVariantRenderer } from "./variants/registry";

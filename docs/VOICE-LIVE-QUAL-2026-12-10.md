@@ -1,0 +1,146 @@
+# Voice input, live sessions and the transcript — audit and first pass (10 December 2026)
+
+Scope: the brief "Voice Input, Live Qualitative Sessions, Transcription & AI Analysis Enhancements". This pass covers
+voice input on every text field, the live session's video stage, the transcript while a session runs, and the audit
+of how transcripts are stored. The automatic analysis after a session (part 6 of the brief) is not in this pass.
+
+## 1. What was there before
+
+### Voice input
+
+Three separate microphones, each on the screens someone had remembered:
+
+| Where | How it heard | File |
+|---|---|---|
+| Intelligent mode, theme assistant, study design, qualitative plan | records, then the Studio's speech-to-text (metered) | `apps/studio/lib/useVoiceInput.ts` |
+| Analytics "Ask", Help assistant | the browser's recogniser | `apps/studio/components/analytics/DictateButton.tsx` |
+| A survey's open-text question | the browser's recogniser, or the runtime's speech-to-text with the respondent's consent | `packages/renderer/src/SpeechInput.tsx` |
+
+Every other text field had none. The participant's page of a text group session (`/g/<code>`) had none; neither
+did the booking form, the portal, the observer's chat in a live session, or most Studio forms.
+
+### Live sessions
+
+The room, signalling, consent, recording and the merge of per-speaker transcripts were all in place
+(`packages/analytics/src/live`, migration 0071). The page had Mute and Camera buttons as plain text buttons; tiles
+were a fixed grid of small tiles (220 px minimum), the same for everyone; the only way a tile grew was the
+moderator's spotlight; nobody could see who else was muted.
+
+### The transcript
+
+- Each person's own browser records their own microphone in 30-second chunks and uploads each chunk.
+- A chunk is transcribed by the Studio's speech-to-text **only when the moderator's console asks** (every 8 seconds
+  while that console is open) or at Finalize.
+- The moderator's console showed the last twelve turns. Observers saw the same. **Participants saw no transcript.**
+- So the transcript on screen was 30 to 60 seconds behind, and stopped if the moderator's console was closed.
+
+## 2. Where transcripts are stored (the audit the brief asked for)
+
+Read from the code and the migrations; no row of production data was read.
+
+| Stage | Table (migration) | What a row is | Linked by |
+|---|---|---|---|
+| Audio while live | `media_objects`, private bucket, kind `qual_recording` (media pipeline) | one chunk of one person's audio (and video, if recorded) | `live_room_tracks.media_id` |
+| Per-chunk transcript | `live_room_tracks.transcript` (0071) | `{text, segments: [{start, end, text}], model, language}` for one chunk | `room_id`, `member_id`, `seq`, `start_ms` |
+| Live captions (new) | `live_room_captions` (0124) | one phrase a person's browser heard, with start and end | `room_id`, `member_id`, `seq` |
+| Who is who | `live_room_members` (0071) | role, handle (Moderator, P1, P2 …), consent, state | `room_id` |
+| The session | `live_rooms` (0071) | status, settings, start and end, and the ids of the qualitative session and transcript it became | `qual_session_id`, `transcript_id` |
+| The finished transcript | `qual_transcripts` (0065) | `segments` (id, speaker, start, end, text), `speakers`, `meta` | `session_id` → `qual_sessions` |
+| Coding, synthesis | `qual_codings`, synthesis tables (0065, 0070) | excerpts and themes over transcript segments | `transcript_id` |
+
+Answers to the brief's questions:
+
+- **Speaker identity** is not guessed. Each chunk and each caption comes from one member's own microphone, so the
+  speaker is the member id on the row; the handle is looked up from `live_room_members`.
+- **Timestamps**: `start_ms` on the server's clock for every chunk and caption; segments inside a chunk are offsets
+  from its start; the finished transcript has seconds from the session's start.
+- **Incremental or at the end?** Chunks are stored as they finish (every 30 seconds). Captions are stored as each
+  phrase ends. The finished `qual_transcripts` row is written once, at Finalize.
+- **A participant disconnects**: chunks not yet uploaded are kept in that browser's IndexedDB and uploaded when the
+  tab comes back. A tab closed for good loses at most its last, unfinished chunk — and, now, its captions for that
+  stretch are already stored.
+- **The session ends unexpectedly**: the room stays `live` until someone ends it; chunks already uploaded are safe.
+- **Duplication**: a chunk is keyed `(room, member, kind, seq)` and a caption `(room, member, seq)`; a retried
+  upload or send is the same row. Chunk transcription takes a lease, so two transcribers never do one chunk twice.
+- **How AI analysis reads it**: from `qual_transcripts.segments` through the qualitative workspace
+  (`apps/studio/lib/qual/qualWorkspace.ts`), after auto-coding is queued at Finalize.
+
+### Faults found
+
+1. **Participants never saw the transcript, and nobody saw it in real time.** Fixed in this pass (section 4).
+2. **No transcript at all without speech-to-text.** With no provider configured, or a wallet refusal, Finalize
+   refused and the session had no transcript. Fixed: the live captions become the transcript, marked as such.
+3. **A failed or missing chunk left a hole** in the finished transcript, with a warning and no words. Fixed: the
+   caption heard at the time fills it, listed in `meta.captions.segments`.
+4. **Two Finalize requests at once could write two transcripts** of one session (the check was before a long
+   transcription step). Fixed: the room is re-read just before the insert.
+5. **Transcription while live depends on the moderator's console being open.** Not changed. The captions do not
+   depend on it; the recording's transcription still does until Finalize.
+6. **Finalize is manual.** A session that is ended and never finalized has its chunks and captions but no row in
+   `qual_transcripts`, so it does not appear in coding or synthesis. Not changed in this pass.
+
+## 3. Voice input on every text field
+
+One component, `VoiceDock` (`packages/renderer/src/VoiceDock.tsx`), mounted once in each app's root layout. When a
+text field has the focus a small microphone button sits in its lower right corner. Press it and speak; the words go
+in at the caret and can be edited like typed text. The field's own change handler receives them, so limits,
+validation and saving behave as for typing. Typing is unchanged.
+
+- Offered on a textarea and on text and search inputs. Not on e-mail, password, number, date, one-time-code or
+  card fields (`voiceDockCore.ts`).
+- A screen that already has its own microphone beside a field keeps it; the dock does not add a second.
+- A survey question keeps its own dictation, which follows the survey's setting and asks the respondent's consent.
+- It uses the browser's speech recogniser (Chrome, Edge, Safari). In the Studio, on a project page, a browser
+  without one records a short clip and uses the Studio's speech-to-text, metered to that project.
+- A blocked microphone, no microphone, nothing heard, and an unsupported browser are each said in words.
+- `data-no-voice` on a field or a container opts it out.
+
+This covers the group session's answer box, the booking and registration forms, the observer's chat and notes, the
+AI design generators and every "describe" box, without each needing its own code.
+
+## 4. The live session
+
+### Video stage (`packages/renderer/src/LiveStage.tsx`, used by participants, observers and the moderator)
+
+- Tiles fill the width: a gallery sized by how many people there are, or a speaker view with one large tile and
+  the rest in a strip.
+- Each viewer arranges their own: Gallery or Speaker, pin a person to the centre, minimise a tile to its name, hide
+  their own picture, follow whoever is speaking, full screen. Kept for the tab; sent to nobody.
+- The large tile is the viewer's pin, else a shared screen, else the moderator's spotlight, else the person
+  speaking. The page says which.
+- On every tile: a muted-microphone mark, a "camera off" card instead of a black frame, a green ring while that
+  person speaks.
+- The participant's own controls are large buttons with an icon and a word, red when the microphone or camera is
+  off, fixed to the bottom of the room.
+- A change of layout does not restart anyone's sound or picture; a minimised tile still plays its sound.
+
+### Transcript while the session runs
+
+- Each person's browser runs its speech recogniser on their own speech while they may be recorded (the session is
+  live and recorded, they agreed to the recording, their microphone is on) and sends each finished phrase to the
+  room. It is stored at once (`live_room_captions`).
+- Everyone in the room — participants, observers, the moderator — sees one transcript panel: speaker, minute and
+  second, text, newest at the bottom. Their own words appear as they speak.
+- When a person's 30-second chunk has been transcribed from the recording, that text replaces their live captions
+  for those 30 seconds. Each line says which source it is.
+- An observer is never captioned. A participant who did not agree to the recording is never captioned.
+
+## 5. Not done
+
+- **Part 6 of the brief, the automatic analysis after a session** (participant-wise analysis, themes, summary,
+  findings, quotes, recommendations), is not built. Auto-coding is queued at Finalize as before; the Synthesis tab
+  works on coded transcripts as before.
+- **Migration 0124 is not applied anywhere.** Applying it to staging needed an approval that was not given in
+  time. Without it nothing breaks: no captions are kept, and the transcript comes from the recordings as before.
+- **The full live-session browser test was not completed in this environment**; see the test section of the
+  progress note for what ran.
+- Live captions need Chrome, Edge or Safari. A person on Firefox is transcribed from their recording, 30 to 60
+  seconds later.
+- The browser's recogniser is a service of the browser's maker: while it is on, that person's audio goes there.
+  The consent text of a session does not yet say so; it should before this is used with participants.
+- The caption language is the browser's, or the moderator's "spoken language" choice for the moderator. There is
+  no per-session language setting for participants.
+- The moderator cannot hide the transcript from participants.
+- Participant pages have no server speech-to-text fallback for the microphone button (the Studio has).
+- Sessions are still finalized by hand; transcription of recordings while live still needs the moderator's console.
+- Rich-text editors (contenteditable) do not get the microphone.

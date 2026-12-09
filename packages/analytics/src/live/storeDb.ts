@@ -132,5 +132,25 @@ export function supabaseLiveStore(db: MinimalSupabase): LiveStore {
       if (Object.keys(o).length) ok(await db.from("live_room_tracks").update(o).eq("id", id) as Res<unknown>, "track");
     },
     async claimTrack(id, now, until) { return !!ok(await db.rpc("rescript_live_claim_track", { p_track: id, p_now: now, p_until: until }) as Res<boolean>, "track"); },
+    /*
+     * 2026-12-10 — live captions (migration 0124). A database without the table has no captions and keeps none:
+     * the room works as before and the transcript comes from the recordings alone.
+     */
+    async captions(roomId) {
+      const r = await db.from("live_room_captions").select("id, room_id, member_id, seq, start_ms, end_ms, text, created_at").eq("room_id", roomId).order("start_ms").limit(5000) as Res<{ id: string; room_id: string; member_id: string; seq: number; start_ms: number | string; end_ms: number | string; text: string; created_at: string }[]>;
+      if (r.error) { if (captionsMissing(r.error.message)) return []; throw new Error(`live store (captions): ${r.error.message}`); }
+      return (r.data ?? []).map((x) => ({ id: x.id, roomId: x.room_id, memberId: x.member_id, seq: Number(x.seq), startMs: Number(x.start_ms), endMs: Number(x.end_ms), text: x.text, at: x.created_at }));
+    },
+    async addCaption(c) {
+      const r = await db.from("live_room_captions").upsert({ room_id: c.roomId, survey_id: await surveyFor(c.roomId), member_id: c.memberId, seq: c.seq, start_ms: c.startMs, end_ms: c.endMs, text: c.text.slice(0, 2000), created_at: c.at }, { onConflict: "room_id,member_id,seq" }) as Res<unknown>;
+      if (r.error) { if (captionsMissing(r.error.message)) return false; throw new Error(`live store (caption): ${r.error.message}`); }
+      return true;
+    },
   };
+}
+
+/** the captions table is not on this database yet (migration 0124 not applied) */
+export function captionsMissing(message: string | undefined): boolean {
+  const m = String(message ?? "");
+  return /live_room_captions/.test(m) && /does not exist|schema cache|Could not find/i.test(m);
 }

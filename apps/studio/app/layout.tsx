@@ -6,6 +6,7 @@ import "./globals.css";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme/themes";
 import { ThemeBoot } from "@/lib/theme/client";
 import { platformBadge } from "@/lib/platform";
+import { StudioVoiceDock } from "@/components/voice/StudioVoiceDock";
 
 export const metadata: Metadata = {
   title: "Rescript Studio",
@@ -66,6 +67,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeBoot />
         <EnvironmentBanner />
         {children}
+        {/* 2026-12-10: the microphone on whichever text field has the focus — type or speak, everywhere */}
+        <StudioVoiceDock />
       </body>
     </html>
   );

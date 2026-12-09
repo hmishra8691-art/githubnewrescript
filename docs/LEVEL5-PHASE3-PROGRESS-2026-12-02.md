@@ -1453,6 +1453,37 @@ Not done:
   questions missing from the file; zero-limit quota cells; the Web Service step.
 - Mixed "And If" / "Or If" order was not checked against Qualtrics.
 
+### Voice input everywhere, the live session's stage, the transcript while live (10 December, patch 0363)
+
+Audit, storage map and detail: `docs/VOICE-LIVE-QUAL-2026-12-10.md`.
+
+- One shared microphone (`VoiceDock`) on whichever text field has the focus, in the Studio and on the participant
+  pages: the group session's answer box, booking forms, the observer's chat, AI generators, every describe box.
+  Typing is unchanged; screens with their own microphone keep it; a survey question keeps its own dictation.
+- The live session's video stage is one component for participants, observers and the moderator: large tiles,
+  gallery or speaker view, pin, minimise, hide own picture, follow the speaker, full screen; a muted mark, a
+  camera-off card and a speaking ring on every tile; icon controls for microphone and camera.
+- A transcript panel for everyone in the room: each person's browser captions their own speech and the room stores
+  each phrase at once (migration 0124); the recording's transcription replaces it as each chunk is transcribed.
+- Finalize: captions fill what the recording could not give; a session with no speech-to-text still gets a
+  transcript; two Finalize requests at once cannot write two transcripts.
+
+Not done:
+
+- The automatic analysis after a session (participant-wise analysis, themes, summary, findings, quotes,
+  recommendations) — part 6 of the brief — is not built.
+- Migration 0124 is not applied anywhere: the staging apply waited for an approval that did not come. Without it
+  no captions are kept and the transcript comes from the recordings, as before.
+- The four-browser live session test (`scripts/live-session-test.mjs`) could not run here: the Studio's dev server
+  is killed for memory when it runs beside the runtime and four browsers. Other people's video tiles, the
+  moderator's console with the new stage, and captions through the real database are therefore unverified in a
+  browser. The participant's page was checked with the room's API answered by the test.
+- Live captions need Chrome, Edge or Safari; Firefox users are transcribed from the recording, later.
+- The session's consent text does not yet say that the browser's speech service hears the microphone.
+- No caption-language setting for participants; the moderator cannot hide the transcript from participants.
+- No server speech-to-text fallback for the microphone on participant pages; no microphone on rich-text editors.
+- Sessions are still finalized by hand.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1558,3 +1589,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 9 December, 0360: engine 3,104 (`displayedReached.test.ts` 3), import 244 (`qsfPending.test.ts` 16), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-script-skin-test.mjs` 15, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7, `qsf-pending-page-test.mjs` 11.
 - 10 December, 0361: engine 3,110 (`verification.test.ts` 6), import 247 (`qsfPending.test.ts` 19), renderer 12, schema 20, Studio 1,396 (`verificationGuide.test.ts` 3), runtime 183; browser `qsf-verification-page-test.mjs` 9, `qsf-script-skin-test.mjs` 15, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7, `qsf-pending-page-test.mjs` 11.
 - 10 December, 0362: engine 3,113 (`carryNotColumns.test.ts` 3), import 249 (`qsfPending.test.ts` 21), renderer 12, schema 20, Studio 1,396, runtime 183; browser scripts unchanged (9, 15, 10, 7, 11).
+- 10 December, 0363: engine 3,113, import 249, renderer 24 (`voiceDockCore.test.ts` 6, `liveStageCore.test.ts` 6), schema 20, Studio 1,396, runtime 183, analytics live + qual 108 (`liveCaptions.test.ts` 6); browser `voice-dock-browser-test.mjs` 7 (the real group page), `live-room-page-test.mjs` 10 (the real participant room, its API answered by the test). `live-session-test.mjs` not run (memory).

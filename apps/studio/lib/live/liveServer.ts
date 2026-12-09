@@ -30,7 +30,7 @@ export const sandboxReady = () => aiProviderName() === "fake" && process.env.NOD
 
 const DIR = join(tmpdir(), "rescript-live-sandbox");
 const FILE = join(DIR, "store.json");
-const MUTATING = new Set(["insertRoom", "saveRoom", "link", "touch", "insertMember", "updateMember", "insertInvite", "updateInvite", "addSignals", "sweepSignals", "addNote", "upsertTrack", "updateTrack", "claimTrack"]);
+const MUTATING = new Set(["insertRoom", "saveRoom", "link", "touch", "insertMember", "updateMember", "insertInvite", "updateInvite", "addSignals", "sweepSignals", "addNote", "upsertTrack", "updateTrack", "claimTrack", "addCaption"]);
 interface SandboxGlobal { store?: LiveStore; mem?: MemoryLiveStore; secret?: string; timer?: ReturnType<typeof setTimeout> | null }
 const G = (): SandboxGlobal => { const g = globalThis as unknown as { __rescriptLiveSandbox?: SandboxGlobal }; return (g.__rescriptLiveSandbox ??= {}); };
 

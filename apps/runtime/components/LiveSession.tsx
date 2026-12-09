@@ -2,6 +2,7 @@
 import React from "react";
 import "./liveSession.css";
 import { RecordingUploader } from "@rescript/storage/uploader";
+import { LiveStage, MicIcon, CamIcon, LiveTranscriptPanel, useLiveCaptioning, type LiveStageTile, type LiveTranscriptLine } from "@rescript/renderer";
 import { LiveSession, type RecordedChunk, type SessionSnapshot, type RemoteTile } from "@rescript/analytics/live";
 
 /**
@@ -203,12 +204,16 @@ function Room({ session, joined }: { session: LiveSession; joined: Joined }) {
   const observer = joined.role === "observer";
   const nameOf = (id: string) => (observer ? v?.members?.find((m) => m.id === id)?.handle : v?.peers.find((p) => p.id === id)?.handle) ?? (id === joined.memberId ? "You" : "…");
   const roleOf = (id: string) => (observer ? v?.members?.find((m) => m.id === id)?.role : v?.peers.find((p) => p.id === id)?.role) ?? "";
+  const mediaOf = (id: string) => (observer ? v?.members?.find((m) => m.id === id)?.media : v?.peers.find((p) => p.id === id)?.media) ?? null;
   const spotlight = v?.stage.spotlight ?? null;
   const stim = v?.stage.stimulus ?? null;
   const [chat, setChat] = React.useState("");
   const [note, setNote] = React.useState("");
   const chatList = (snap.extra.chat ?? []) as { id: string; author: string; text: string }[];
   const notes = (snap.extra.notes ?? []) as { id: string; author: string; text: string; offsetSeconds: number | null }[];
+  /* 2026-12-10: the transcript while the session runs — this person's own speech is captioned in their browser (only while they may be recorded and their microphone is on) and the room's lines come back with each poll */
+  const cap = useLiveCaptioning({ on: !observer && session.captioning, now: () => session.serverNow, onPhrase: (text, a, b) => session.caption(text, a, b) });
+  const lines = (snap.extra.transcript ?? []) as LiveTranscriptLine[];
   const ended = snap.gone || v?.room.status === "ended" || v?.room.status === "cancelled";
   React.useEffect(() => { if (ended) { try { for (const k of Object.keys(sessionStorage)) if (k.startsWith("rs-live-")) sessionStorage.removeItem(k); } catch { /* */ } } }, [ended]);
   /* G3: a panel participant goes back to the panel once the session has ended */
@@ -234,19 +239,26 @@ function Room({ session, joined }: { session: LiveSession; joined: Joined }) {
         {v?.message && <div className="lv-alert" data-testid="live-message">{v.message}{waiting && v.counts.waiting ? ` (you are number ${v.counts.waiting} in the queue)` : ""}</div>}
         {!observer && v?.me.mutedByModerator && <div className="lv-alert" data-testid="live-muted-notice">The moderator muted you. Unmute yourself when you want to speak.</div>}
         {stim && <div className="lv-stimulus" data-testid="live-stimulus" data-id={stim.id}><b>{stim.name}</b>{stim.kind === "image" && stim.url ? <img src={stim.url} alt={stim.name} /> : stim.kind === "video" && stim.url ? <video src={stim.url} controls playsInline /> : <p>{stim.text}</p>}</div>}
-        <div className="lv-tiles">
-          {snap.tiles.map((t: RemoteTile) => <VideoTile key={t.stream.id} stream={t.stream} label={`${nameOf(t.memberId)}${roleOf(t.memberId) === "moderator" ? " (moderator)" : ""}${t.kind === "screen" ? " · screen" : ""}`} member={t.memberId} kind={t.kind} big={spotlight === t.memberId && t.kind === "camera"} />)}
-          {!observer && session.localStream && <VideoTile stream={session.localStream} label={`You${snap.audio ? "" : " · muted"}${snap.video ? "" : " · camera off"}`} muted member={joined.memberId} kind="camera" self />}
-          {!snap.tiles.length && !waiting && <p className="lv-muted" data-testid="live-empty">{observer ? "Waiting for the moderator's video…" : "Connecting to the others…"}</p>}
-        </div>
+        {/* 2026-12-10: the stage — large tiles, gallery or speaker view, pin, minimise, who is muted, who is speaking (renderer LiveStage) */}
+        <LiveStage
+          storageKey={`rs-live-stage-${joined.memberId}`} spotlight={spotlight}
+          empty={<span data-testid="live-empty">{waiting ? "You will see the others once the moderator lets you in." : observer ? "Waiting for the moderator's video…" : "Connecting to the others…"}</span>}
+          tiles={[
+            ...snap.tiles.map((t: RemoteTile): LiveStageTile => { const m = mediaOf(t.memberId); return { id: `${t.memberId}:${t.kind}:${t.stream.id}`, memberId: t.memberId, kind: t.kind, stream: t.stream, role: roleOf(t.memberId), label: `${nameOf(t.memberId)}${roleOf(t.memberId) === "moderator" ? " (moderator)" : ""}${t.kind === "screen" ? " · screen" : ""}`, ...(t.kind === "camera" && m ? { micOff: !m.audio, camOff: !m.video } : {}) }; }),
+            ...(!observer && session.localStream ? [{ id: `${joined.memberId}:self`, memberId: joined.memberId, kind: "camera" as const, stream: session.localStream, self: true, label: "You", micOff: !snap.audio, camOff: !snap.video }] : []),
+          ]}
+        />
         {!observer && (
-          <div className="lv-row">
-            <button type="button" className="lv-btn ghost" aria-pressed={snap.audio} disabled={!session.localStream?.getAudioTracks().length} onClick={() => void session.setAudio(!snap.audio)} data-testid="live-mic">{snap.audio ? "Mute" : "Unmute"}</button>
-            <button type="button" className="lv-btn ghost" aria-pressed={snap.video} disabled={!session.localStream?.getVideoTracks().length} onClick={() => void session.setVideo(!snap.video)} data-testid="live-cam">{snap.video ? "Camera off" : "Camera on"}</button>
-            {!waiting && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia && <button type="button" className="lv-btn ghost" onClick={async () => { if (session.screenStream) await session.shareScreen(null); else { try { await session.shareScreen(await navigator.mediaDevices.getDisplayMedia({ video: true })); } catch { /* cancelled */ } } }} data-testid="live-share">{snap.screen ? "Stop sharing" : "Share screen"}</button>}
+          <div className="lv-controls" data-testid="live-controls">
+            <button type="button" className={`lv-ctl${snap.audio ? "" : " off"}`} aria-pressed={snap.audio} aria-label={snap.audio ? "Mute your microphone" : "Unmute your microphone"} disabled={!session.localStream?.getAudioTracks().length} onClick={() => void session.setAudio(!snap.audio)} data-testid="live-mic" data-on={snap.audio ? "true" : "false"}><MicIcon off={!snap.audio} size={20} /><span>{!session.localStream?.getAudioTracks().length ? "No microphone" : snap.audio ? "Mute" : "Unmute"}</span></button>
+            <button type="button" className={`lv-ctl${snap.video ? "" : " off"}`} aria-pressed={snap.video} aria-label={snap.video ? "Turn your camera off" : "Turn your camera on"} disabled={!session.localStream?.getVideoTracks().length} onClick={() => void session.setVideo(!snap.video)} data-testid="live-cam" data-on={snap.video ? "true" : "false"}><CamIcon off={!snap.video} size={20} /><span>{!session.localStream?.getVideoTracks().length ? "No camera" : snap.video ? "Camera off" : "Camera on"}</span></button>
+            {!waiting && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia && <button type="button" className={`lv-ctl${snap.screen ? " active" : ""}`} onClick={async () => { if (session.screenStream) await session.shareScreen(null); else { try { await session.shareScreen(await navigator.mediaDevices.getDisplayMedia({ video: true })); } catch { /* cancelled */ } } }} data-testid="live-share"><span>{snap.screen ? "Stop sharing" : "Share screen"}</span></button>}
             <span className="lv-grow" />
-            <button type="button" className="lv-btn danger" onClick={() => { if (confirm("Leave the session?")) void session.leave(); }} data-testid="live-leave">Leave</button>
+            <button type="button" className="lv-ctl danger" onClick={() => { if (confirm("Leave the session?")) void session.leave(); }} data-testid="live-leave"><span>Leave</span></button>
           </div>
+        )}
+        {v?.room.record && !waiting && (v.room.status === "live" || lines.length > 0) && (
+          <LiveTranscriptPanel lines={lines} me={observer ? null : joined.memberId} interim={cap.interim} captioning={observer ? undefined : !snap.audio ? "off" : cap.state} />
         )}
         {observer && (
           <div className="lv-row" style={{ alignItems: "flex-start" }}>

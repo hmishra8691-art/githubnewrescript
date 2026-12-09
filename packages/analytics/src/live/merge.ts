@@ -1,4 +1,5 @@
 import type { LiveMember, LiveRoomState } from "./room.js";
+import type { LiveCaption } from "./service.js";
 
 /**
  * ONE TRANSCRIPT FROM EVERYONE'S OWN RECORDING (2026-10-22, G2).
@@ -34,6 +35,8 @@ export interface LiveTranscript {
     media: Record<string, { audio: string; video?: string; offset: number }>;
     tracks: { transcribed: number; pending: number; failed: number; empty: number };
     durationSeconds: number | null; warnings: string[]; model?: string;
+    /** turns taken from live captions because the recording for that stretch was not transcribed (2026-12-10) */
+    captions?: { segments: string[]; note: string };
   };
 }
 
@@ -106,6 +109,79 @@ export function mergeLiveTranscript(input: { room: LiveRoomState; members: reado
     segments, speakers, participants,
     meta: { origin: "live_session", roomId: room.id, attribution: "separate tracks", media, tracks: tr, durationSeconds: ends != null && Number.isFinite(ends) ? Math.round(ends) : null, warnings, ...(model ? { model } : {}) },
   };
+}
+
+/* ------------------------------------------------------------ the transcript while the session runs (2026-12-10) */
+
+/** one line of the transcript as the room sees it now: who, when (seconds from the session's start), what, and where it came from */
+export interface LiveLine { id: string; memberId: string; speaker: string; role: "moderator" | "participant"; start: number; end: number; text: string; source: "live" | "recording" }
+
+/** the stretches of one person's time the recording's own transcription has settled (heard words, or heard nothing) */
+function settled(tracks: readonly LiveTrack[], memberId: string): [number, number][] {
+  return tracks.filter((t) => t.kind === "audio" && t.memberId === memberId && (t.status === "transcribed" || t.status === "empty")).map((t): [number, number] => [t.startMs, t.startMs + Math.max(500, t.durationMs)]);
+}
+
+/** captions the recording's transcription has not replaced: those whose middle falls outside every settled stretch */
+export function standingCaptions(captions: readonly LiveCaption[], tracks: readonly LiveTrack[]): LiveCaption[] {
+  const cache = new Map<string, [number, number][]>();
+  return captions.filter((c) => {
+    let s = cache.get(c.memberId);
+    if (!s) cache.set(c.memberId, (s = settled(tracks, c.memberId)));
+    const mid = (c.startMs + c.endMs) / 2;
+    return !s.some(([a, b]) => mid >= a && mid < b);
+  });
+}
+
+/**
+ * THE TRANSCRIPT SO FAR. Two sources, one list in time order:
+ *
+ *   live       a phrase a person's own browser heard, within a second or two of being said (`LiveCaption`)
+ *   recording  the same speech transcribed from that person's recorded chunk, when the chunk has been transcribed
+ *
+ * The recording's text replaces the live text for the stretch of time its chunk covers; until then, and wherever a
+ * chunk never arrives or cannot be transcribed, the live text stands. Each line says which it is. Speakers are the
+ * room's handles (Moderator, P1, P2 …): every line comes from one person's own microphone, so who said it is known,
+ * not guessed. Consecutive phrases by one speaker within two seconds are one line.
+ */
+export function liveTranscriptLines(input: { room: LiveRoomState; members: readonly LiveMember[]; tracks: readonly LiveTrack[]; captions: readonly LiveCaption[] }): LiveLine[] {
+  const { room, members, tracks, captions } = input;
+  const origin = sessionOrigin(room, [...tracks, ...captions.map((c) => ({ startMs: c.startMs }) as LiveTrack)]);
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const stt = mergeLiveTranscript({ room, members, tracks });
+  const byLabel = new Map(members.filter((m) => m.role !== "observer").map((m) => [speakerLabel(m), m]));
+  type Raw = Omit<LiveLine, "id">;
+  const raw: Raw[] = [];
+  for (const s of stt.segments) { const m = byLabel.get(s.speaker); if (m) raw.push({ memberId: m.id, speaker: s.speaker, role: m.role === "moderator" ? "moderator" : "participant", start: s.start, end: s.end, text: s.text, source: "recording" }); }
+  for (const c of standingCaptions(captions, tracks)) {
+    const m = byId.get(c.memberId);
+    if (!m || m.role === "observer") continue;
+    raw.push({ memberId: m.id, speaker: speakerLabel(m), role: m.role === "moderator" ? "moderator" : "participant", start: r2(Math.max(0, (c.startMs - origin) / 1000)), end: r2(Math.max(0, (c.endMs - origin) / 1000)), text: c.text, source: "live" });
+  }
+  raw.sort((a, b) => a.start - b.start || (a.role === "moderator" ? 0 : 1) - (b.role === "moderator" ? 0 : 1) || a.speaker.localeCompare(b.speaker, undefined, { numeric: true }));
+  const out: Raw[] = [];
+  for (const l of raw) {
+    const last = out[out.length - 1];
+    if (last && last.memberId === l.memberId && last.source === l.source && l.start - last.end <= 2 && last.text.length + l.text.length < 600) { last.text = `${last.text} ${l.text}`; last.end = Math.max(last.end, l.end); continue; }
+    out.push({ ...l });
+  }
+  /* an id that stays the same as the list grows: the speaker and the second the line started */
+  const seen = new Map<string, number>();
+  return out.map((l) => { const k = `${l.memberId}:${Math.floor(l.start)}:${l.source === "live" ? "l" : "r"}`; const n = seen.get(k) ?? 0; seen.set(k, n + 1); return { id: n ? `${k}:${n}` : k, ...l }; });
+}
+
+/**
+ * WHAT A FINALIZED TRANSCRIPT GAINS FROM THE CAPTIONS: the stretches the recording could not give. A chunk that
+ * never uploaded, could not be transcribed, or an installation with no speech-to-text at all would leave those
+ * words out of the record; the caption heard at the time is kept in their place, marked as such in `meta.captions`.
+ */
+export function withCaptionFallback(tr: LiveTranscript, input: { room: LiveRoomState; members: readonly LiveMember[]; tracks: readonly LiveTrack[]; captions: readonly LiveCaption[] }): LiveTranscript {
+  const lines = liveTranscriptLines(input).filter((l) => l.source === "live");
+  if (!lines.length) return tr;
+  const all = [...tr.segments.map((s) => ({ ...s, cap: false })), ...lines.map((l) => ({ id: "", index: 0, speaker: l.speaker, start: l.start, end: l.end, text: l.text, cap: true }))].sort((a, b) => a.start - b.start);
+  const media: LiveTranscript["meta"]["media"] = {};
+  const fromCaptions: string[] = [];
+  const segments = all.map((s, i) => { const id = `l${i + 1}`; if (s.cap) fromCaptions.push(id); else if (tr.meta.media[s.id]) media[id] = tr.meta.media[s.id]; return { id, index: i, speaker: s.speaker, start: s.start, end: s.end, text: s.text }; });
+  return { ...tr, segments, meta: { ...tr.meta, media, captions: { segments: fromCaptions, note: "These turns are the live captions heard in the speaker's browser; the recording for that stretch was not transcribed." }, warnings: [...tr.meta.warnings, `${fromCaptions.length} turn${fromCaptions.length === 1 ? " is" : "s are"} from live captions, where the recording was not transcribed.`] } };
 }
 
 /** a highlight clip inside a live-session transcript: the chunk's media and the time inside it */

@@ -127,6 +127,45 @@ export class LiveSession {
   note(text: string): Promise<Record<string, unknown>> { return this.o.call({ action: "note", text }); }
   async leave(): Promise<void> { await this.o.call({ action: "op", op: { op: "leave" } }).catch(() => null); await this.stop(); this.set({ gone: "left" }); }
 
+  /* -------------------------------------------- live captions (2026-12-10) */
+
+  /** the server's clock, for a caption's times */
+  get serverNow(): number { return this.client.serverNow; }
+  /**
+   * May this person's speech be captioned now? The rule their recording follows (live, recorded, in the room, not an
+   * observer, agreed to the recording) and their microphone on. The page runs the recogniser only while this holds.
+   */
+  get captioning(): boolean {
+    const v = this.snap.view;
+    return !!v && v.room.status === "live" && v.room.record && this.o.role !== "observer" && v.me.state === "admitted" && (v.me.role === "moderator" || v.me.recordingConsent) && this.snap.audio && !!this.o.local?.getAudioTracks().length;
+  }
+  private capQueue: { seq: number; startMs: number; endMs: number; text: string; tries: number }[] = [];
+  private capSeqs = new Set<number>();
+  private capSending = false;
+  /** a phrase the browser heard this person say: sent to the room, retried a few times, never twice under one number */
+  caption(text: string, startMs: number, endMs: number): void {
+    const words = text.replace(/\s+/g, " ").trim();
+    if (!words || !this.captioning) return;
+    /* its number is the tenth of a second of the session it started in: a reloaded tab never reuses one */
+    const origin = Date.parse(this.snap.view?.room.startedAt ?? "") || startMs;
+    let seq = Math.max(0, Math.floor((startMs - origin) / 100));
+    while (this.capSeqs.has(seq)) seq++;
+    this.capSeqs.add(seq);
+    this.capQueue.push({ seq, startMs, endMs, text: words.slice(0, 2000), tries: 0 });
+    void this.drainCaptions();
+  }
+  private async drainCaptions(): Promise<void> {
+    if (this.capSending) return;
+    this.capSending = true;
+    try {
+      while (this.capQueue.length) {
+        const c = this.capQueue[0];
+        try { await this.o.call({ action: "caption", seq: c.seq, startMs: c.startMs, endMs: c.endMs, text: c.text }); this.capQueue.shift(); }
+        catch { c.tries++; if (c.tries >= 4) this.capQueue.shift(); else await new Promise((r) => setTimeout(r, 800 * c.tries)); }
+      }
+    } finally { this.capSending = false; }
+  }
+
   /* -------------------------------------------- recording */
 
   private syncRecording(view: LiveView): void {
