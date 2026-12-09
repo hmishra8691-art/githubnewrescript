@@ -309,7 +309,7 @@ test("every mapped survey passes the schema and the engine's quality check runs 
   }
 });
 
-test("a was-displayed condition is approximated as answered/selected — and says so", () => {
+test("was-displayed: a choice is asked with the survey's own operator; a required question was displayed when it was answered", () => {
   const q = (id: string, extra: Partial<CanonicalQuestion> = {}): CanonicalQuestion => ({ sourceId: id, variable: id, text: `${id}?`, kind: "single", sourceType: "MC", options: [{ sourceId: "1", code: 1, label: "Yes" }, { sourceId: "2", code: 2, label: "No" }], rows: [], required: true, validation: [], skips: [], custom: [], confidence: "high", notes: [], ...extra });
   const c: CanonicalSurvey = {
     source: { platform: "qualtrics", format: "qsf", fileName: "d.qsf", fingerprint: "x" },
@@ -321,8 +321,8 @@ test("a was-displayed condition is approximated as answered/selected — and say
   };
   const m = mapCanonical(c, { surveyId: "d", uid });
   assert.deepEqual(find(m.def!, "QID2").displayLogic, { type: "rule", source: { kind: "question", ref: "QID1" }, operator: "unanswered" });
-  assert.deepEqual(find(m.def!, "QID3").displayLogic, { type: "rule", source: { kind: "question", ref: "QID1" }, operator: "selected", value: 2 }, "a displayed choice → selected, by its code");
-  assert.equal(m.issues.filter((i) => i.type === "converted" && /was-displayed/.test(i.message)).length, 2);
+  /* 2026-12-08: "displayed" is not "selected" — the choice may have been on the screen and not chosen */
+  assert.deepEqual(find(m.def!, "QID3").displayLogic, { type: "rule", source: { kind: "question", ref: "QID1" }, operator: "displayed", value: 2 }, "a displayed choice, by its code");
 });
 
 test("custom code is preserved as DISABLED scripts; the project carries its review list; the stored map is compact", async () => {

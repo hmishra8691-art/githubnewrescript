@@ -243,6 +243,8 @@ export function resolveSourceValue(rule: ConditionRule, ctx: EvalContext): unkno
       const counts = ctx.quotaCounts?.[source.ref];
       /* a quota the survey defines and nobody has counted into yet stands at zero — "not full" must be true for the first respondent, not unknown */
       if (!counts) return (ctx.def.quotas ?? []).some((q) => q.id === source.ref) ? 0 : null;
+      /* `rowCode` names ONE CELL of the quota (2026-12-08): a branch on "is this cell full" reads that cell, not the quota's total */
+      if (source.rowCode) return counts[source.rowCode] ?? 0;
       return Object.values(counts).reduce((a, b) => a + b, 0);
     }
     case "variable":

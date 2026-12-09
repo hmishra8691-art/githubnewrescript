@@ -1,12 +1,13 @@
 import { SurveyDefinition, PanelConfig, Localization, LanguageConfig, resolveVariant, type Condition, type FlowNode, type Question, type ImportMapEntry, type Quota } from "@rescript/schema";
 import { reconstruct, type Reconstruction } from "./reconstruct.js";
-import { rowColumn, runQualityCheck, listBlocks, constantCondition, recordTranslation, codeGate, gateReason, ensureBranchNames, reviewSurvey, validateUxScript, runnableUxScript, compileStyle } from "@rescript/engine";
+import { rowColumn, runQualityCheck, listBlocks, constantCondition, recordTranslation, codeGate, gateReason, ensureBranchNames, reviewSurvey, validateUxScript, runnableUxScript, compileStyle, scopeCss } from "@rescript/engine";
 import type {
-  CanonicalSurvey, CanonicalQuestion, CanonicalQuota, CanonicalOption, CExpr, CFlow, CSkipTarget, Issue, CanonicalKind, CanonicalEmbeddedField, InventoryItem,
+  CanonicalSurvey, CanonicalQuestion, CanonicalQuota, CanonicalOption, CanonicalRow, CExpr, CFlow, CSkipTarget, Issue, CanonicalKind, CanonicalEmbeddedField, InventoryItem,
 } from "./canonical.js";
 import { plainText, canonicalStats, exprHasRaw, type CanonicalStats } from "./canonical.js";
 import { analyzeQualtricsJs, type JsMigration } from "./jsMigrate.js";
 import { wrapQualtricsScript } from "./qualtricsRuntime.js";
+import { translateQualtricsCss, splitTopLevel } from "./qualtricsCss.js";
 import type { QualtricsCompatConfig } from "@rescript/engine";
 
 /**
@@ -245,7 +246,13 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     const own = q?.options.find((o) => o.sourceId === choice)?.code;
     if (own !== undefined || !q?.carryForward || depth > 5) return own;
     const m = /^x(.+)$/.exec(choice);
-    return optionCode(q.carryForward.questionId, m ? m[1] : choice, depth + 1);
+    return carriedCode(q.carryForward.questionId, m ? m[1] : choice, depth + 1);
+  };
+  /* what is carried FROM a grid is its rows ("the brands rated Good"): the item's code is the row's, not the scale point that shares its number */
+  const carriedCode = (from: string, id: string, depth: number): string | number | undefined => {
+    const src = qBySource.get(from);
+    if (src && /^matrix/.test(src.kind) && depth <= 6) { const row = src.rows.find((r) => r.sourceId === id)?.code; if (row !== undefined) return row; if (src.carryForward?.into === "rows") { const mm = /^x(.+)$/.exec(id); return carriedCode(src.carryForward.questionId, mm ? mm[1] : id, depth + 1); } return undefined; }
+    return optionCode(from, id, depth);
   };
   /* a grid whose ROWS are carried from another question: the row is that question's choice, under the code it has there */
   const rowCode = (qs: string, row: string): string | undefined => {
@@ -253,22 +260,26 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     const own = q?.rows.find((r) => r.sourceId === row)?.code;
     if (own !== undefined || !q?.carryForward || q.carryForward.into !== "rows") return own;
     const m = /^x(.+)$/.exec(row);
-    const c = optionCode(q.carryForward.questionId, m ? m[1] : row);
+    const c = carriedCode(q.carryForward.questionId, m ? m[1] : row, 1);
     return c === undefined ? undefined : String(c);
   };
   const confidence: QuestionConfidence[] = [];
   /* quota ids and limits by SOURCE id — decided before any condition is built, because branches and display logic may read a quota */
   const quotaIdOf = new Map<string, string>();
   const quotaLimitOf = new Map<string, number>();
+  const quotaCellOf = new Map<string, string>();
   {
     const takenQ = new Set<string>(existing?.quotas.map((q) => q.id) ?? []);
     const groupIds = new Map<string, string>();
+    const groupCells = new Map<string, Set<string>>();
     for (const cq of c.quotas) {
       let id: string;
       if (cq.group) { id = groupIds.get(cq.group.id) ?? unique(safeIdent(cq.group.id), takenQ); groupIds.set(cq.group.id, id); }
       else id = unique(safeIdent(cq.sourceId), takenQ);
       quotaIdOf.set(cq.sourceId, id);
       quotaLimitOf.set(cq.sourceId, cq.limit);
+      /* the cell it will be, named now: a condition or a pipe that reads ONE member of a group reads that cell */
+      if (cq.group) { const taken = (groupCells.get(id) ?? groupCells.set(id, new Set()).get(id)!); const cid = unique(`${id}_${safeIdent(cq.sourceId)}`, taken); taken.add(cid); quotaCellOf.set(cq.sourceId, cid); }
       /* a cross quota is read, in a condition, by its own id: "is it full" is its whole count against its whole target */
       if (cq.group?.limit !== undefined && !quotaIdOf.has(cq.group.id)) { quotaIdOf.set(cq.group.id, id); quotaLimitOf.set(cq.group.id, cq.group.limit); }
     }
@@ -361,11 +372,12 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       q.type = "matrix_numeric"; delete q.variant;
       q.columns = opts.map((o) => ({ id: safeIdent(`c_${o.code}`), label: o.label, responseType: "numeric", variableStem: safeIdent(`${variableName}_${o.code}`), options: [], validation: [], readOnly: false, flags: [] }));
     } else q.options = opts;
-    q.rows = cq.rows.map((r) => ({ code: r.code, label: r.label, flags: [], validation: [], required: false }));
+    q.rows = cq.rows.map((r) => ({ code: r.code, label: r.label, flags: r.otherSpecify ? ["other_specify"] : [], validation: [], required: false }));
     if (cq.kind === "text" && cq.rows.length) { q.type = "text_list"; q.variant = "list.text_list"; }
     if (cq.kind === "numeric" && cq.rows.length) { q.type = "numeric_list"; q.variant = "list.numeric_list"; }
     // validation
-    for (const v of cq.validation) (q.validation as unknown[]).push({ kind: v.kind, ...(v.value !== undefined ? { value: v.value } : {}), ...(v.message ? { message: v.message } : {}) });
+    /* a `condition` rule is attached once every question exists (it may read another question) — see CUSTOM VALIDATION below */
+    for (const v of cq.validation) if (v.kind !== "condition") (q.validation as unknown[]).push({ kind: v.kind, ...(v.value !== undefined ? { value: v.value } : {}), ...(v.message ? { message: v.message } : {}) });
     if (cq.randomizeOptions) q.randomization = { enabled: true, scope: cq.rows.length && /matrix/.test(cq.kind) ? "rows" : "options", method: "shuffle", ...(cq.randomization?.pick ? { pick: cq.randomization.pick } : {}) };
     /* carry-forward: the source question is resolved once every id is known (below) */
     // notes carry what the source said and could not be reproduced
@@ -384,6 +396,74 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
 
   /* ------------------------------------------------------------ conditions */
   const describe = (e: CExpr): string => e.t === "raw" ? e.text : e.t === "const" ? String(e.value) : e.t === "cmp" ? `${e.ref.id}${e.ref.choice ? `/${e.ref.choice}` : ""} ${e.op} ${e.value ?? ""}`.trim() : `(${e.children.map(describe).join(` ${e.op.toUpperCase()} `)})`;
+  /* ------------------------------------------------------------ piping: {{@QID}} → {{CODE}} */
+  /* looked up when a pipe is resolved, not once: the flow's fields are built before the last questions have their codes fixed */
+  const builtOf = (src: string): Question | undefined => { const id = idOf.get(src); return id ? built.find((b) => b.id === id) ?? existing?.questions.find((e) => e.id === id) : undefined; };
+  /** a choice or row named by its SOURCE id (`#4`) or already by its code → the code it has here */
+  const rowCodeOf = (srcQ: CanonicalQuestion | undefined, key: string): { code: string; row?: CanonicalRow; option?: CanonicalOption } => {
+    if (!key.startsWith("#")) return { code: key };
+    const k = key.slice(1);
+    const row = srcQ?.rows.find((r) => r.sourceId === k), option = srcQ?.options.find((o) => o.sourceId === k);
+    return { code: String(row?.code ?? option?.code ?? k), row, option };
+  };
+  /** an answer as an EXPRESSION names it: the variable, or one row's column of a grid or list */
+  const answerName = (src: string, key: string | undefined): string | null => {
+    const q = builtOf(src);
+    if (!q) return null;
+    if (key === undefined) return q.variableName;
+    const code = rowCodeOf(qBySource.get(src), key).code;
+    return q.rows.some((r) => String(r.code) === code) ? rowColumn(q.variableName, code) : null;
+  };
+  const pipeNote = (where: string, m: string, ok: boolean, note?: string) => inventory.push({ feature: "piping", sourceId: `${where} ${m}`, status: ok ? "imported" : "unsupported", ...(note ? { note } : {}) });
+  const pipe = (s0: string | undefined, where: string): string | undefined => s0
+    /* inside an inline expression an answer is a NAME, not a pipe */
+    ?.replace(/\{\{expr:((?:[^{}]|\{\{[^{}]*\}\})*)\}\}/g, (whole, body: string) => {
+      let bad = "";
+      const out = body.replace(/\{\{@(\w+)(?:\[([^\]]+)\])?(?:\.(?:value|typed))?\}\}/g, (m: string, src: string, key?: string) => { const n = answerName(src, key); if (n === null) bad = bad || src; return n ?? "0"; });
+      if (bad) { issues.push({ location: where, type: "reference", severity: "medium", message: `A calculation in the text reads ${bad}, which is not in the imported survey; that part counts as 0.`, autoAttempted: true, refs: [bad] }); unresolved.push({ location: where, ref: bad, kind: "piping", message: `A calculation in the text reads ${bad}, which is not in the imported survey.` }); }
+      pipeNote(where, whole.slice(0, 60), !bad, bad ? `${bad} missing` : "a calculation, worked out where it is shown");
+      return `{{expr:${out}}}`;
+    })
+    .replace(/\{\{quota\.@(\w+)\.count\}\}/g, (m, qo: string) => {
+      const id = quotaIdOf.get(qo);
+      const cell = quotaCellOf.get(qo);
+      pipeNote(where, m, !!id, !id ? `${qo} missing` : undefined);
+      if (!id) { issues.push({ location: where, type: "reference", severity: "medium", message: `A piped quota count refers to ${qo}, which is not in the imported survey.`, autoAttempted: true }); return "0"; }
+      return cell ? `{{quota.${id}.${cell}.count}}` : `{{quota.${id}.count}}`;
+    })
+    .replace(/\{\{@(\w+)((?:\[[^\]]*\])?(?:\.[\w.]+)?)\}\}/g, (m, src: string, rest0: string) => {
+    const code = builtOf(src)?.code;
+    if (!code) {
+      issues.push({ location: where, type: "reference", severity: "low", message: `Piped text refers to ${src}, which is not in the imported survey.`, autoAttempted: true, refs: [src] });
+      unresolved.push({ location: where, ref: src, kind: "piping", message: `Piped text refers to ${src}, which is not in the imported survey.` });
+      pipeNote(where, m, false, `${src} missing`);
+      return `[${src}]`;
+    }
+    const srcQ = qBySource.get(src);
+    let rest = rest0;
+    const keyed = /^\[([^\]]*)\](.*)$/.exec(rest0);
+    if (keyed) {
+      const hit = rowCodeOf(srcQ, keyed[1]);
+      if (keyed[2] === ".typed") {
+        /* the text typed beside one choice: a list's field is that row's answer; anywhere else it is that choice's "specify" box */
+        const isList = (srcQ?.kind === "text" || srcQ?.kind === "numeric") && !!hit.row;
+        const box = hit.option?.otherSpecify || hit.row?.otherSpecify;
+        if (!isList && !box) {
+          issues.push({ location: where, type: "unsupported", severity: "medium", message: `Piped text reads what was typed beside choice ${keyed[1].replace("#", "")} of ${src}, which has no text box in the imported question.`, suggestion: "Give that choice an “other, specify” box, or remove the pipe.", autoAttempted: false, refs: [src] });
+          pipeNote(where, m, false, "that choice has no text box");
+          return "";
+        }
+        rest = isList ? `[${hit.code}]` : `[${hit.code}].other`;
+      } else rest = `[${hit.code}]${keyed[2]}`;
+    }
+    /* a choice's wording, or a question's text, is a fact of the source — written in, as the words themselves */
+    const optM = /^\.option\.(\w+)$/.exec(rest);
+    if (optM) { const o = srcQ?.options.find((x) => x.sourceId === optM[1]) ?? srcQ?.rows.find((x) => x.sourceId === optM[1]); pipeNote(where, m, !!o, o ? "choice wording written in" : "choice missing"); return o ? plainText(o.label) : `[${src} choice ${optM[1]}]`; }
+    if (rest === ".text") { pipeNote(where, m, true, "question wording written in"); return plainText(srcQ?.text ?? ""); }
+    const mapped = rest === ".displayed" ? ".displayed" : rest === ".unselected" ? ".remaining" : rest;
+    pipeNote(where, m, true);
+    return `{{${code}${mapped}}}`;
+  });
   const cond = (e: CExpr | undefined, location: string): Condition | null => {
     if (!e) return null;
     if (exprHasRaw(e)) return null; // the adapter already reported the unreadable part; half a condition is not the condition
@@ -397,7 +477,9 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       if (x.t === "group") { const kids = x.children.map(walk); if (kids.some((k) => !k)) return null; return { type: "group", op: x.op, children: kids as Condition[] } as Condition; }
       if (x.t === "raw") return null;
       const r = x.ref;
-      const rule = (source: Record<string, unknown>, operator: string, value?: unknown, value2?: unknown): Condition => ({ type: "rule", source, operator, ...(value !== undefined ? { value } : {}), ...(value2 !== undefined ? { value2 } : {}) } as unknown as Condition);
+      /* a comparison against a PIPED value ("the zip typed in Q3", "the field total"): the survey resolves it when the condition is read */
+      const piped = (v: unknown): unknown => (x.piped && typeof v === "string" ? { $pipe: pipe(v, location) ?? v } : v);
+      const rule = (source: Record<string, unknown>, operator: string, value?: unknown, value2?: unknown): Condition => ({ type: "rule", source, operator, ...(value !== undefined ? { value: piped(value) } : {}), ...(value2 !== undefined ? { value2 } : {}) } as unknown as Condition);
       if (r.kind === "embedded") return rule({ kind: "embedded", ref: r.id }, opName(x.op), x.value);
       /* seconds since the interview started, or the device class — native behaviour sources */
       if (r.kind === "behavior") return rule({ kind: "behavior", ref: r.id }, opName(x.op), x.value);
@@ -420,9 +502,9 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
         if (!qq || lim === undefined) { issues.push({ location, type: "reference", severity: "high", message: `A condition reads quota ${r.id}, which is not in the imported survey.`, autoAttempted: true, refs: [r.id] }); unresolved.push({ location, ref: r.id, kind: "quota", message: `A condition reads quota ${r.id}, which is not in the imported survey.` }); return null; }
         const full = !(x.op === "ne" || x.op === "notSelected");
         const grouped = c.quotas.find((z) => z.sourceId === r.id)?.group;
-        if (grouped) { issues.push({ location, type: "converted", severity: "medium", message: `A condition reads whether quota “${r.id}” is full. That quota is one cell of group “${grouped.name}” here, and the condition reads the group's whole count against the cell's limit.`, suggestion: "Check the branch in Architect; split the group if the cells must be tested one by one.", autoAttempted: true, refs: [r.id] }); inventory.push({ feature: "quota_logic", sourceId: location, status: "partial", note: "reads the quota group's count, not the one cell's" }); }
-        else inventory.push({ feature: "quota_logic", sourceId: location, status: "imported" });
-        return rule({ kind: "quota", ref: qq }, full ? "gte" : "lt", lim);
+        const cellId = grouped ? quotaCellOf.get(r.id) : undefined;
+        inventory.push({ feature: "quota_logic", sourceId: location, status: "imported", ...(cellId ? { note: "reads its own cell of the quota group" } : {}) });
+        return rule({ kind: "quota", ref: qq, ...(cellId ? { rowCode: cellId } : {}) }, full ? "gte" : "lt", lim);
       }
       if (r.kind !== "question") { issues.push({ location, type: "custom_logic", severity: "high", message: `A condition on ${r.kind} ${r.id} has no Rescript equivalent.`, autoAttempted: true, refs: [r.id] }); return null; }
       const qid = idOf.get(r.id);
@@ -433,17 +515,66 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
         if (cc === undefined) { issues.push({ location, type: "reference", severity: "high", message: `A condition counts the rows of ${r.id} answered ${r.rowsWith}, which is not one of its answers.`, autoAttempted: true, refs: [r.id] }); return null; }
         return rule({ ...src, count: { of: "matching", scope: "rows", responseIn: [String(cc)] } }, opName(x.op), x.value);
       }
-      if (r.row) { const rc = rowCode(r.id, r.row); if (rc) src.rowCode = rc; else { issues.push({ location, type: "reference", severity: "medium", message: `A condition names row ${r.row} of ${r.id}, which has no such row.`, autoAttempted: true, refs: [r.id] }); unresolved.push({ location, ref: `${r.id}/${r.row}`, kind: "row", message: `A condition names row ${r.row} of ${r.id}, which has no such row.` }); return null; } }
+      if (r.row) {
+        const rc = rowCode(r.id, r.row);
+        const sq = qBySource.get(r.id);
+        /* the "row" of a ranking or an allocation is one of its ITEMS (2026-12-08): "item 3 is ranked in the top 2", "item 3 was given more than 0" */
+        const item = rc === undefined ? optionCode(r.id, r.row) : undefined;
+        if (rc) {
+          src.rowCode = rc;
+          /* a numeric grid's cell: the column is the source answer, kept as the column the grid has here */
+          if (r.col !== undefined) { const col = (built.find((b) => b.id === qid)?.columns as { id: string }[] | undefined)?.find((c) => c.id === safeIdent(`c_${optionCode(r.id, r.col!) ?? r.col}`)); if (col) src.columnId = col.id; else { issues.push({ location, type: "reference", severity: "high", message: `A condition reads column ${r.col} of row ${r.row} of ${r.id}, which the imported grid does not have.`, autoAttempted: true, refs: [r.id] }); return null; } }
+        } else if (item !== undefined && sq?.kind === "ranking") {
+          const n = Number(x.value);
+          if (!Number.isFinite(n)) { issues.push({ location, type: "custom_logic", severity: "high", message: `A condition compares the rank of an item of ${r.id} with “${String(x.value)}”, which is not a number.`, autoAttempted: true, refs: [r.id] }); return null; }
+          const not = (c: Condition): Condition => ({ type: "group", op: "not", children: [c] } as unknown as Condition);
+          switch (x.op) {
+            case "eq": return rule(src, "rankEquals", item, n);
+            case "ne": return not(rule(src, "rankEquals", item, n));
+            case "lte": return rule(src, "rankedTopN", item, n);
+            case "lt": return n <= 1 ? constantCondition(false) : rule(src, "rankedTopN", item, n - 1);
+            case "gt": return rule(src, "rankGreaterThan", item, n);
+            case "gte": return rule(src, "rankGreaterThan", item, n - 1);
+            default: issues.push({ location, type: "custom_logic", severity: "high", message: `A condition on the rank of an item of ${r.id} uses “${x.op}”, which a rank cannot be tested with.`, autoAttempted: true, refs: [r.id] }); return null;
+          }
+        } else if (item !== undefined) src.rowCode = String(item);
+        else { issues.push({ location, type: "reference", severity: "medium", message: `A condition names row ${r.row} of ${r.id}, which has no such row.`, autoAttempted: true, refs: [r.id] }); unresolved.push({ location, ref: `${r.id}/${r.row}`, kind: "row", message: `A condition names row ${r.row} of ${r.id}, which has no such row.` }); return null; }
+      }
       let op = x.op;
       if (op === "displayed" || op === "notDisplayed") {
-        issues.push({ location, type: "converted", severity: "medium", message: `“${describe(x)}”: a was-displayed condition has no direct equivalent; it was converted to ${op === "displayed" ? "answered" : "not answered"}${r.choice ? " / selected" : ""}.`, suggestion: "Check it — an optional question can be displayed and left blank.", autoAttempted: true, refs: [r.id] });
-        if (r.choice) { const cc = optionCode(r.id, r.choice); return cc === undefined ? null : rule(src, op === "displayed" ? "selected" : "notSelected", cc); }
-        op = op === "displayed" ? "answered" : "unanswered";
+        /*
+         * WAS IT DISPLAYED (2026-12-08). The survey has this operator: a choice or a grid row that was on the
+         * respondent's screen, whatever they answered. It used to be converted to "selected", which is a different
+         * question — the commonest use is "shown but not chosen". A QUESTION that is required and can be answered was
+         * displayed exactly when it was answered, and that reading also knows the respondent reached it; any other
+         * question (a text block, an optional one) is asked with the operator itself, which knows the question's
+         * own display logic but not whether the flow reached its page.
+         */
+        const sq = qBySource.get(r.id);
+        if (r.choice || src.rowCode) {
+          /* on a grid, "row R, answer A was displayed" is about the row: the scale is the same for every row */
+          const cc = src.rowCode ?? (r.choice ? optionCode(r.id, r.choice) ?? rowCode(r.id, r.choice) : undefined);
+          if (cc === undefined) { issues.push({ location, type: "reference", severity: "high", message: `A condition asks whether choice ${r.choice} of ${r.id} was displayed, and it has no such choice.`, autoAttempted: true, refs: [r.id] }); return null; }
+          delete src.rowCode;
+          return rule(src, op, cc);
+        }
+        const answerable = !!sq && !["descriptive", "hidden", "calculated", "unknown"].includes(sq.kind);
+        if (sq?.required && answerable) return rule(src, op === "displayed" ? "answered" : "unanswered");
+        issues.push({ location, type: "converted", severity: "low", message: `“${describe(x)}”: the question's own display logic decides “was displayed” here; a question in a part of the flow the respondent never reached still counts as displayed.`, suggestion: "Check it if the question sits inside a branch.", autoAttempted: true, refs: [r.id] });
+        return rule(src, op);
       }
       if (op === "rankEquals") {
         const cc = r.choice ? optionCode(r.id, r.choice) : undefined;
         if (cc === undefined) { issues.push({ location, type: "reference", severity: "high", message: `A condition reads the rank of choice ${r.choice ?? "?"} of ${r.id}, which has no such choice.`, autoAttempted: true, refs: [r.id] }); return null; }
         return rule(src, "rankEquals", cc, x.value);
+      }
+      /* a FIELD of a form ("what was typed in field 3"): the list's row, read as that row's own answer */
+      const listRow = r.choice && !src.rowCode ? (() => { const sq = qBySource.get(r.id); return sq && (sq.kind === "text" || sq.kind === "numeric") ? sq.rows.find((w) => w.sourceId === r.choice) : undefined; })() : undefined;
+      if (listRow) {
+        /* a typed field compared as a NUMBER ("more than 5"): the field's value, read as a number, in an expression */
+        if (op === "gt" || op === "gte" || op === "lt" || op === "lte") { const vn = built.find((b) => b.id === qid)?.variableName; if (vn) return rule({ kind: "expr", ref: `number(${rowColumn(vn, String(listRow.code))})` }, op, x.value); }
+        src.rowCode = String(listRow.code);
+        return rule(src, op === "selected" ? "answered" : op === "notSelected" ? "unanswered" : opName(op), x.value);
       }
       if (r.choice) {
         const cc = optionCode(r.id, r.choice);
@@ -460,9 +591,11 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
         const vals = (Array.isArray(x.value) ? x.value : [x.value]).map((v) => optionCode(r.id, String(v)) ?? v);
         return rule(src, op, vals);
       }
+      /* a typed answer compared as a NUMBER (a zip between two bounds): open text has no “greater than”, so the answer is read as a number in an expression */
+      if ((op === "gt" || op === "gte" || op === "lt" || op === "lte") && !src.rowCode) { const sq = qBySource.get(r.id); const vn = built.find((b) => b.id === qid)?.variableName; if (vn && sq && (sq.kind === "text" || sq.kind === "textarea") && !sq.rows.length) return rule({ kind: "expr", ref: `number(${vn})` }, op, x.value); }
       let value = x.value;
       // a value spoken as a choice id resolves to its code
-      if (typeof value !== "undefined" && !Array.isArray(value)) { const cc = optionCode(r.id, String(value)); if (cc !== undefined && (op === "eq" || op === "ne")) return rule(src, op === "eq" ? "selected" : "notSelected", cc); }
+      if (typeof value !== "undefined" && !Array.isArray(value) && !x.piped) { const cc = optionCode(r.id, String(value)); if (cc !== undefined && (op === "eq" || op === "ne")) return rule(src, op === "eq" ? "selected" : "notSelected", cc); }
       return rule(src, opName(op), value);
     };
     return walk(e);
@@ -475,6 +608,27 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     const reported = raws.length > 0 && raws.every((t) => c.issues.some((i) => i.severity === "high" && i.message.includes(t)));
     if (e && exprHasRaw(e) && !reported) issues.push({ location, type: "custom_logic", severity: "high", message: `${what} was not converted, because part of it could not be read: ${describe(e)}.`, suggestion: "Rebuild it in the Logic builder. The source logic is kept in the question's notes.", autoAttempted: true });
   };
+
+  /*
+   * CUSTOM VALIDATION (2026-12-08). The source says what must HOLD; a condition rule says when the answer FAILS, so
+   * the rule's check is the negation. It needs logic import: without it the questions have no conditions at all.
+   */
+  if (logic) for (const cq of c.questions) for (const v of cq.validation) {
+    if (v.kind !== "condition" || !v.must) continue;
+    const q = built.find((b) => b.id === idOf.get(cq.sourceId));
+    if (!q) continue;
+    const loc = `${cq.sourceId} · custom validation`;
+    const check = cond({ t: "group", op: "not", children: [v.must] }, loc);
+    if (!check) {
+      reportUnconverted(v.must, loc, `${cq.variable}'s custom validation`);
+      q.notes = `${q.notes ?? ""}\nSource custom validation (not converted, not enforced): ${describe(v.must)}`.trim();
+      inventory.push({ feature: "validation", sourceId: `${cq.sourceId} CustomValidation`, status: "unsupported", note: "its condition could not be converted" });
+      continue;
+    }
+    (q.validation as unknown[]).push({ kind: "condition", check, message: v.message || "Please check your answer." });
+    inventory.push({ feature: "validation", sourceId: `${cq.sourceId} CustomValidation`, status: "imported", note: "a condition rule on the question" });
+    issues.push({ location: loc, type: "converted", severity: "low", message: `${cq.variable}'s custom validation is now a condition rule on the question${v.message ? "" : "; the source's message is in its message library, not in the file, so a general one is shown"}.`, ...(v.message ? {} : { suggestion: "Write the message the respondent should see." }), autoAttempted: true, refs: [cq.sourceId] });
+  }
 
   /* auto-punch rules read from the source's assignment code (CanonicalQuestion.punches): native rules on the hidden question */
   if (logic) {
@@ -529,7 +683,10 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     const src = idOf.get(cq.carryForward.questionId);
     if (!src) { unresolved.push({ location: `${cq.sourceId} · carry-forward`, ref: cq.carryForward.questionId, kind: "question", message: `${cq.variable} carries choices forward from ${cq.carryForward.questionId}, which is not in the imported survey.` }); if (!c.inventory?.some((i) => i.feature === "carry_forward" && i.sourceId === cq.sourceId)) inventory.push({ feature: "carry_forward", sourceId: cq.sourceId, status: "unsupported", note: "source question missing" }); continue; }
     const filter = cq.carryForward.filter === "notSelected" ? "not_selected" : cq.carryForward.filter === "displayed" ? "displayed" : cq.carryForward.filter === "all" ? "all" : "selected";
-    (q as { carryForward?: unknown }).carryForward = { sourceQuestionId: src, filter, into: cq.carryForward.into, keepOwn: (cq.carryForward.into === "rows" ? (q.rows?.length ?? 0) : (q.options?.length ?? 0)) > 0 };
+    /* "the rows answered with this scale point": the grid's answered rows, kept where that column was chosen */
+    const col = cq.carryForward.answer !== undefined ? optionCode(cq.carryForward.questionId, cq.carryForward.answer) : undefined;
+    if (cq.carryForward.answer !== undefined && col === undefined) issues.push({ location: `${cq.sourceId} · carry-forward`, type: "reference", severity: "high", message: `${cq.variable} carries the rows of ${cq.carryForward.questionId} answered with answer ${cq.carryForward.answer}, which that question does not have; every answered row is carried.`, autoAttempted: true, refs: [cq.sourceId] });
+    (q as { carryForward?: unknown }).carryForward = { sourceQuestionId: src, filter: cq.carryForward.answer !== undefined ? "answered_rows" : filter, ...(col !== undefined ? { columns: [col] } : {}), into: cq.carryForward.into, keepOwn: (cq.carryForward.into === "rows" ? (q.rows?.length ?? 0) : (q.options?.length ?? 0)) > 0 };
     mapping.push({ kind: "question", source: `${cq.sourceId} carry-forward`, rescript: `${q.id} ← ${src}` });
     inventory.push({ feature: "carry_forward", sourceId: cq.sourceId, status: "imported" });
   }
@@ -669,26 +826,28 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     if (source === "expression" && value && x.expressionOverAnswers) {
       /* an expression the adapter built over answers: each token is the answer itself (the variable, or a matrix row's column) */
       const missing: string[] = [];
-      value = value.replace(/\{\{@(\w+)(?:\[([^\]]+)\])?\}\}/g, (whole, sid: string, row?: string) => {
-        const q = idOf.has(sid) ? built.find((b) => b.id === idOf.get(sid)) : undefined;
-        if (!q) { missing.push(sid); return whole; }
-        if (row === undefined) return q.variableName;
-        if (!q.rows.some((r) => String(r.code) === row)) { missing.push(`${sid}[${row}]`); return whole; }
-        return rowColumn(q.variableName, row);
+      value = value.replace(/\{\{@(\w+)(?:\[([^\]]+)\])?(?:\.(?:value|typed))?\}\}/g, (whole, sid: string, row?: string) => {
+        const n = answerName(sid, row);
+        if (n === null) { missing.push(row === undefined ? sid : `${sid}[${row.replace("#", "")}]`); return whole; }
+        return n;
       });
       if (missing.length) {
         issues.push({ location: `Embedded ${x.name}`, type: "converted", severity: "medium", message: `Embedded variable ${x.name} is computed from answers to ${[...new Set(missing)].slice(0, 4).join(", ")}, which were not imported; it was imported as a fixed value.`, suggestion: "Rewrite its value as an expression in Architect.", autoAttempted: true });
         source = "static";
       } else {
         const it = inventory.find((i) => i.feature === "embedded" && i.sourceId === x.name);
-        if (it) { it.status = "imported"; it.note = "computed from the graded answers (a Qualtrics scoring category's Score)"; }
+        if (it) { it.status = "imported"; it.note = /\bif\(/.test(value) ? "computed from the graded answers (a Qualtrics scoring category's Score)" : "computed where the flow sets it (Qualtrics math)"; }
       }
     } else if (source === "expression" && value) {
       const one = /^\{\{@(\w+)\}\}$/.exec(value.trim());
       if (one && idOf.has(one[1])) value = built.find((b) => b.id === idOf.get(one[1]))?.variableName ?? value;
-      else if (/\{\{@/.test(value)) { issues.push({ location: `Embedded ${x.name}`, type: "converted", severity: "medium", message: `Embedded variable ${x.name} is set from “${x.value}”, which is not an expression Rescript can evaluate; it was imported as a fixed value.`, suggestion: "Rewrite its value as an expression in Architect.", autoAttempted: true }); source = "static"; }
+    } else if (source === "static" && value && /\{\{(?:@|quota\.@|expr:)/.test(value)) {
+      /* text with pipes in it: the survey fills them in where the flow sets the field */
+      value = pipe(value, `Embedded ${x.name}`) ?? value;
+      const it = inventory.find((i) => i.feature === "embedded" && i.sourceId === x.name);
+      if (it) { it.status = "imported"; it.note = "text with piped values, filled in where the flow sets it"; }
     }
-    if (source === "expression" && value && /\$\{/.test(value)) {
+    if (value && /\$e?\{(?!\{)[^}]*\}/.test(value) && /\$e\{|\$\{\w+:\/\//.test(value)) {
       /* a Qualtrics-only pipe (a random number, a date) is not an expression Rescript can evaluate: kept as the text it was, and said so */
       source = "static";
       const it = inventory.find((i) => i.feature === "embedded" && i.sourceId === x.name);
@@ -752,7 +911,7 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       if (cq.group) {
         const gq = quotas.find((q) => (q as { __group?: string }).__group === cq.group!.id);
         if (gq) {
-          const cid = unique(`${gq.id}_${safeIdent(cq.sourceId)}`, new Set(gq.cells.map((x) => x.id)));
+          const cid = quotaCellOf.get(cq.sourceId) ?? unique(`${gq.id}_${safeIdent(cq.sourceId)}`, new Set(gq.cells.map((x) => x.id)));
           gq.cells.push({ id: cid, label: cq.name, when, limit: cq.limit, limitType: "count", ...carriedOf(cq) } as never);
           mapping.push({ kind: "quota", source: cq.sourceId, rescript: gq.id });
           continue;
@@ -760,7 +919,7 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       }
       const id = quotaIdOf.get(cq.sourceId) ?? unique(safeIdent(cq.group ? cq.group.id : cq.sourceId), new Set([...(existing?.quotas.map((q) => q.id) ?? []), ...quotas.map((q) => q.id)]));
       mapping.push({ kind: "quota", source: cq.sourceId, rescript: id });
-      quotas.push({ id, name: cq.group ? cq.group.name : cq.name, mode: "hard", cells: [{ id: `${id}_cell`, label: cq.name, when, limit: cq.limit, limitType: "count", ...carriedOf(cq) }], onFull: { kind: cq.onFull === "continue" ? "flag" : cq.onFull }, countStatus: ["complete"], ...(cq.group ? { __group: cq.group.id } : {}) } as unknown as Quota);
+      quotas.push({ id, name: cq.group ? cq.group.name : cq.name, mode: "hard", cells: [{ id: (cq.group && quotaCellOf.get(cq.sourceId)) || `${id}_cell`, label: cq.name, when, limit: cq.limit, limitType: "count", ...carriedOf(cq) }], onFull: { kind: cq.onFull === "continue" ? "flag" : cq.onFull }, countStatus: ["complete"], ...(cq.group ? { __group: cq.group.id } : {}) } as unknown as Quota);
     }
     for (const q of quotas) delete (q as { __group?: string }).__group;
     if (quotas.length) {
@@ -792,26 +951,6 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     }
   }
 
-  /* ------------------------------------------------------------ piping: {{@QID}} → {{CODE}} */
-  const codeOf = new Map<string, string>();
-  for (const [src, id] of idOf) { const q = built.find((b) => b.id === id) ?? existing?.questions.find((e) => e.id === id); if (q) codeOf.set(src, q.code); }
-  const pipe = (s: string | undefined, where: string): string | undefined => s?.replace(/\{\{@(\w+)((?:\[[^\]]*\])?(?:\.[\w.]+)?)\}\}/g, (m, src: string, rest: string) => {
-    const code = codeOf.get(src);
-    if (!code) {
-      issues.push({ location: where, type: "reference", severity: "low", message: `Piped text refers to ${src}, which is not in the imported survey.`, autoAttempted: true, refs: [src] });
-      unresolved.push({ location: where, ref: src, kind: "piping", message: `Piped text refers to ${src}, which is not in the imported survey.` });
-      inventory.push({ feature: "piping", sourceId: `${where} ${m}`, status: "unsupported", note: `${src} missing` });
-      return `[${src}]`;
-    }
-    const srcQ = qBySource.get(src);
-    /* a choice's wording, or a question's text, is a fact of the source — written in, as the words themselves */
-    const optM = /^\.option\.(\w+)$/.exec(rest);
-    if (optM) { const o = srcQ?.options.find((x) => x.sourceId === optM[1]) ?? srcQ?.rows.find((x) => x.sourceId === optM[1]); inventory.push({ feature: "piping", sourceId: `${where} ${m}`, status: o ? "imported" : "unsupported", note: o ? "choice wording written in" : "choice missing" }); return o ? plainText(o.label) : `[${src} choice ${optM[1]}]`; }
-    if (rest === ".text") { inventory.push({ feature: "piping", sourceId: `${where} ${m}`, status: "imported", note: "question wording written in" }); return plainText(srcQ?.text ?? ""); }
-    const mapped = rest === ".displayed" ? ".displayed" : rest === ".unselected" ? ".remaining" : rest;
-    inventory.push({ feature: "piping", sourceId: `${where} ${m}`, status: "imported" });
-    return `{{${code}${mapped}}}`;
-  });
   /* expressions name questions by VARIABLE: a {{@SRC}} in a calculated expression or a cross-question check becomes that question's variable name */
   const varOf = new Map<string, string>();
   for (const [src, id] of idOf) { const q = built.find((b) => b.id === id) ?? existing?.questions.find((e) => e.id === id); if (q) varOf.set(src, q.variableName); }
@@ -843,7 +982,9 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
 
   /* ------------------------------------------------------------ an end, always */
   if (!flow.some((n) => n.type === "end") || flow[flow.length - 1]?.type !== "end") {
-    if (!existing) flow.push({ type: "end", id: nodeId("end_complete"), status: "complete" } as FlowNode);
+    /* a survey that ends by redirect: the respondent who reaches the end of the flow is sent there (an end the flow already has keeps its own) */
+    const to = c.options?.endRedirect ? pipe(c.options.endRedirect, "End of survey redirect") : undefined;
+    if (!existing) flow.push({ type: "end", id: nodeId("end_complete"), status: "complete", ...(to ? { redirectUrl: to } : {}) } as FlowNode);
   }
 
   /* ------------------------------------------------------------ assemble */
@@ -903,7 +1044,10 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     const branding: Record<string, unknown> = {};
     if (so.backButton !== undefined || so.nextLabel || so.backLabel) branding.buttons = { ...(so.backButton !== undefined ? { showBack: so.backButton } : {}), ...(so.nextLabel ? { nextLabel: so.nextLabel } : {}), ...(so.backLabel ? { backLabel: so.backLabel } : {}) };
     if (so.progressBar) branding.layout = { progressBar: so.progressBar === "none" ? "none" : "top", ...(so.progressBar === "verbose" ? { progressStyle: "percent" } : {}) };
+    /* survey options that are deployment settings here: one response per respondent, the link's bot challenge */
+    const access: Record<string, unknown> = { ...(so.allowRetake !== undefined ? { allowRetake: so.allowRetake } : {}), ...(so.botChallenge ? { botChallenge: true } : {}) };
     raw = {
+      ...(Object.keys(access).length ? { deployment: { access } } : {}),
       meta: { id: opts.surveyId, code: safeIdent(c.source.title ?? c.source.fileName.replace(/\.[^.]+$/, "")).slice(0, 40).toUpperCase(), title: c.source.title || c.source.fileName.replace(/\.[^.]+$/, ""), version: "1.0" },
       questions: built, flow, quotas, imports: [record], scripts, ...(Object.keys(branding).length ? { branding } : {}),
       ...(c.source.language ? { localization: { sourceLanguage: c.source.language.toLowerCase(), languages: [] } } : {}),
@@ -933,6 +1077,26 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       added.push(`${v.name} (${Object.keys(v.redirects).join(", ")})`);
     }
     if (added.length) issues.push({ location: "Vendors", type: "converted", severity: "info", message: `${added.length} sample supplier${added.length === 1 ? "" : "s"} set up with return links: ${added.join("; ")}. Survey ends without their own redirect return each respondent to their supplier.${added.length > 1 ? " With more than one supplier, each entry link carries the supplier's code (see Vendors)." : ""}`, autoAttempted: true });
+  }
+  /*
+   * THE LOOK AND FEEL'S CUSTOM CSS (2026-12-08): translated to this survey's page rule by rule, then given to the
+   * survey's own CSS gate one rule at a time, so one rule the gate refuses does not cost the rest.
+   */
+  if (c.lookCss && !existing) {
+    const t = translateQualtricsCss(c.lookCss, (qid) => idOf.get(qid));
+    const meta = (raw as { meta: SurveyDefinition["meta"] }).meta;
+    let css = "", refused = 0;
+    const rules = t.css ? splitTopLevel(t.css) : [];
+    for (const rule of rules) { const g = scopeCss({ meta } as Pick<SurveyDefinition, "meta">, { kind: "survey" }, rule, "import_look"); if (g.errors.length || css.length + rule.length > 20000) { refused++; t.dropped.push({ selector: rule.slice(0, 60), reason: g.errors[0] ?? "the style would be too long" }); } else css += rule; }
+    const carried = rules.length - refused;
+    if (css) {
+      const r = raw as { ux?: { styles?: unknown[]; animations?: unknown[]; behaviors?: unknown[] } };
+      r.ux = { styles: [...(r.ux?.styles ?? []), { id: uid("ux_look"), label: "Imported look and feel CSS", target: { kind: "survey" }, rules: [], css, createdAt: now }], animations: r.ux?.animations ?? [], behaviors: r.ux?.behaviors ?? [] };
+    }
+    const left = t.dropped.length;
+    inventory.push({ feature: "custom_css", sourceId: "look and feel", status: !carried ? "unsupported" : left ? "partial" : "imported", note: `${carried} rule${carried === 1 ? "" : "s"} carried${left ? `, ${left} selector${left === 1 ? "" : "s"} left out` : ""}` });
+    if (carried) issues.push({ location: "Look and feel · custom CSS", type: "converted", severity: "low", message: `${carried} rule${carried === 1 ? "" : "s"} of the survey's custom CSS ${carried === 1 ? "is" : "are"} now a survey-wide style, with Qualtrics' page names translated to this survey's.`, suggestion: "Look at the survey in preview; the style is under Styles and behaviours.", autoAttempted: true });
+    if (left) issues.push({ location: "Look and feel · custom CSS", type: "unsupported", severity: carried ? "low" : "medium", message: `${left} selector${left === 1 ? "" : "s"} of the custom CSS ${left === 1 ? "was" : "were"} left out: ${[...new Set(t.dropped.map((d) => `${d.selector} (${d.reason})`))].slice(0, 6).join("; ")}${left > 6 ? "…" : ""}.`, suggestion: "Restyle those parts under Styles and behaviours if they matter here.", autoAttempted: false });
   }
   /* the scripts that run: one UX behaviour each, on its question; and the embedded fields they write that the flow does not declare */
   if (runtimeScripts.length) {

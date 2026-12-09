@@ -43,7 +43,7 @@ export const FEATURE_LABELS: Record<InventoryFeature, string> = {
   question: "Questions", option: "Choices", row: "Rows", validation: "Validation rules", display_logic: "Display logic", option_logic: "Choice / row display logic",
   skip_logic: "Skip logic", branch: "Flow branches", randomizer: "Randomizers", block_randomizer: "Block randomizers", loop: "Loops (Loop & Merge)", embedded: "Embedded data fields",
   quota: "Quotas", quota_logic: "Quota conditions", carry_forward: "Carry-forward choices", randomization: "Choice randomization", piping: "Piped text", translation: "Translations",
-  asset: "Images and files", custom_js: "Custom JavaScript", flow_element: "Other flow elements", survey_option: "Survey options", default_value: "Default answers", timer: "Page timers",
+  asset: "Images and files", custom_js: "Custom JavaScript", custom_css: "Custom CSS", flow_element: "Other flow elements", survey_option: "Survey options", default_value: "Default answers", timer: "Page timers",
 };
 
 export function fidelity(c: CanonicalSurvey, m: MapResult): ImportFidelity {

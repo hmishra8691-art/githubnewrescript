@@ -1213,7 +1213,10 @@ export function validateQuestion(
      */
     const cellKinds = q.validation.filter((r) =>
       !["required", "min_selections", "max_selections", "sum_equals", "sum_max", "sum_min",
-        "column_sum_equals", "column_sum_max", "column_sum_min"].includes(r.kind));
+        "column_sum_equals", "column_sum_max", "column_sum_min",
+        /* 2026-12-08: a condition rule reads its own sources, not the cell it is handed — per cell it is the same
+           verdict once per row, so the respondent saw one failure three times on a three-row grid */
+        "condition"].includes(r.kind));
     for (const row of view.rows) {
       const rc = String(row.code);
       const cell = cells?.[rc];

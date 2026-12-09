@@ -123,11 +123,12 @@ test("'this is loop iteration K' compares the iteration with the choice K of the
   assert.ok(a.result!.issues.some((i) => i.severity === "high" && /BL_gone/.test(i.message) && /not in the file or does not loop/.test(i.message)));
 });
 
-test("a grid whose scale points are carried from another question is reported, once, on the question", async () => {
+test("a grid whose scale points are carried from another question carries them as its scale (it was only reported before)", async () => {
   const a = await load();
-  const said = a.result!.issues.filter((i) => i.location === "QID30 · carried scale");
-  assert.equal(said.length, 1);
-  assert.equal(said[0].severity, "high");
-  assert.match(said[0].message, /takes its scale points \(columns\) from QID2/);
-  assert.ok(a.result!.inventory.some((i) => i.feature === "carry_forward" && i.sourceId === "QID30 scale" && i.status === "unsupported"));
+  /* 2026-12-08: the scale is the grid's option list, and an option list can be carried — behaviour is in qsfPending.test.ts */
+  assert.deepEqual(a.result!.issues.filter((i) => i.location === "QID30 · carried scale"), []);
+  const grid = byVar(a.result!.def as SurveyDefinition, "PERIOD"), src = byVar(a.result!.def as SurveyDefinition, "USE");
+  assert.equal(grid.carryForward?.sourceQuestionId, src.id);
+  assert.equal(grid.carryForward?.into, "options");
+  assert.ok(a.result!.inventory.some((i) => i.feature === "carry_forward" && i.sourceId === "QID30 scale" && i.status === "imported"));
 });

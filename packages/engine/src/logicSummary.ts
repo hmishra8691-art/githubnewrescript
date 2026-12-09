@@ -170,7 +170,7 @@ export function conditionSummary(def: SurveyDefinition, c: Condition | undefined
   } else if (source.kind === "loop") {
     subject = `loop ${source.ref}`;
   } else if (source.kind === "quota") {
-    subject = `quota ${source.ref}`;
+    subject = source.rowCode ? `quota ${source.ref}, cell ${source.rowCode}` : `quota ${source.ref}`;
   } else {
     const q = getQuestionByCodeOrVar(def, source.ref);
     subject = q?.code ?? source.ref ?? "?";

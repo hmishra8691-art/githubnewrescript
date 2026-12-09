@@ -94,7 +94,7 @@ export function parseQuotaRef(ref: string): { quota: string; prop: (typeof QUOTA
  */
 export function systemPipeProblem(
   t: Pick<PipeToken, "ref" | "fmt" | "per">,
-  def: { quotas?: { id: string; name: string }[] },
+  def: { quotas?: { id: string; name: string; cells?: { id: string }[] }[] },
 ): string | null {
   const rnd = parseRandomRef(t.ref);
   if (rnd) {
@@ -112,7 +112,10 @@ export function systemPipeProblem(
   const q = parseQuotaRef(t.ref);
   if (q) {
     const wanted = q.quota.toLowerCase();
-    if (!(def.quotas ?? []).some((x) => x.id.toLowerCase() === wanted || x.name.toLowerCase() === wanted)) return `No quota named "${q.quota}"`;
+    const named = (n: string) => (def.quotas ?? []).find((x) => x.id.toLowerCase() === n || x.name.toLowerCase() === n);
+    const dot = wanted.lastIndexOf(".");
+    const cellOf = dot > 0 ? named(wanted.slice(0, dot)) as { cells?: { id: string }[] } | undefined : undefined;
+    if (!named(wanted) && !cellOf?.cells?.some((c) => c.id.toLowerCase() === wanted.slice(dot + 1))) return `No quota named "${q.quota}"`;
   }
   return null;
 }

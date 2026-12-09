@@ -36,13 +36,14 @@ test("corpus: every file is detected as a QSF, imports, passes the schema and th
   }
 });
 
-test("the file's table of contents: every element kind is counted, read or not, and an unsupported kind (scoring) is an issue", async () => {
+test("the file's table of contents: every element kind is counted, read or not; the screen-out counter is not scoring", async () => {
   const a = await load("03-brand-tracker-complex.qsf");
   const el = Object.fromEntries(a.rep.fidelity.elements.map((e) => [e.type, e]));
   assert.equal(el.SQ.count, 30); assert.equal(el.SQ.handled, "read");
   assert.equal(el.PROJ.handled, "ignored"); assert.equal(el.STAT.handled, "ignored"); assert.equal(el.RS.handled, "ignored");
-  assert.equal(el.SC.handled, "unsupported");
-  assert.ok(a.m.issues.some((i) => i.location === "SC element" && i.type === "unsupported"));
+  /* 2026-12-08: "SC" is the source's screen-out counter (fieldwork), not scoring — it was reported as unsupported scoring in every file that had one */
+  assert.equal(el.SC.handled, "ignored");
+  assert.ok(!a.m.issues.some((i) => i.location === "SC element"));
 });
 
 test("a matrix row's display logic belongs to the ROW, not to the column with the same number", async () => {
@@ -76,10 +77,12 @@ test("choice counts, quota conditions and NOT-met quotas convert — the branch 
   const bought = q(a.def, "QID5");
   assert.deepEqual(bought.displayLogic, { type: "rule", source: { kind: "expr", ref: "COUNT(aware)" }, operator: "gte", value: 2 });
   const fl6 = (a.def.flow as { id: string; branches?: { when: unknown }[] }[]).find((x) => x.id === "FL_6");
-  assert.deepEqual(fl6?.branches?.[0].when, { type: "rule", source: { kind: "quota", ref: "QG_region" }, operator: "gte", value: 200 });
+  assert.deepEqual(fl6?.branches?.[0].when, { type: "rule", source: { kind: "quota", ref: "QG_region", rowCode: "QG_region_QO_north" }, operator: "gte", value: 200 });
   assert.ok(!a.m.issues.some((i) => /FL_6/.test(i.location) && /applies to everyone/.test(i.message)));
-  assert.equal(item(a, "quota_logic", "Flow · branch FL_6")?.status, "partial", "a cell of a group: the condition reads the group's count, and says so");
-  assert.ok(a.m.issues.some((i) => /FL_6/.test(i.location) && /group/.test(i.message)));
+  /* 2026-12-08: a member of a group is a cell, and the condition reads THAT cell's count against its limit */
+  assert.equal(item(a, "quota_logic", "Flow · branch FL_6")?.status, "imported");
+  const region = a.def.quotas.find((x) => x.id === "QG_region");
+  assert.ok(region?.cells.some((x) => x.id === "QG_region_QO_north" && x.limit === 200), "the cell the condition names exists, with the limit it is tested against");
   /* has NOT been met → below the limit */
   const c = readQsf(JSON.stringify({ SurveyEntry: {}, SurveyElements: [
     { Element: "SQ", PrimaryAttribute: "QID1", Payload: { QuestionID: "QID1", QuestionType: "MC", Selector: "SAVR", DataExportTag: "q1", QuestionText: "q", Choices: { 1: { Display: "a" } }, ChoiceOrder: [1] } },
@@ -185,10 +188,11 @@ test("piping: counts, choice wording and question text convert; what cannot is r
   assert.ok(a.m.issues.some((i) => i.location === "QID5 · piping" && /date:\/\//.test(i.message)));
   const b = await load("02-screener-logic-quotas.qsf");
   assert.ok(q(b.def, "QID7").text.includes("{{aware.count}}"));
-  /* an embedded field set from a Qualtrics-only pipe is fixed text, and partial */
+  /* 2026-12-08: a random number is the survey's own random pipe, drawn where the flow sets the field */
   const cell = (a.def.flow as { type: string; fields?: { name: string; source: string; value?: string }[] }[]).find((x) => x.type === "embedded_data")?.fields?.find((f) => f.name === "cell");
   assert.equal(cell?.source, "static");
-  assert.equal(item(a, "embedded", "cell")?.status, "partial");
+  assert.equal(cell?.value, "{{random.int(1,2)}}");
+  assert.equal(item(a, "embedded", "cell")?.status, "imported");
 });
 
 test("unresolved references are listed as such: a trashed question in display logic, a skip to a missing question", async () => {
@@ -206,7 +210,9 @@ test("survey options: back button, progress bar and button labels reach branding
   assert.equal(a.def.branding.buttons.showBack, false);
   assert.equal(a.def.branding.layout.progressBar, "none");
   assert.equal(a.def.branding.buttons.nextLabel, "→");
-  assert.equal(item(a, "survey_option", "SaveAndContinue")?.status, "unsupported");
+  /* 2026-12-08: save-and-continue is what a session does here (it resumes); a default such as "None" is not a finding */
+  assert.equal(item(a, "survey_option", "SaveAndContinue")?.status, "imported");
+  assert.equal(item(a, "survey_option", "SurveyExpiration"), undefined);
   const b = await load("02-screener-logic-quotas.qsf");
   assert.equal(b.def.branding.buttons.showBack, true);
   assert.equal(b.def.branding.layout.progressStyle, "percent");
@@ -292,7 +298,12 @@ test("the walker's answers satisfy the engine's own validation for every type th
   const a = await load("03-brand-tracker-complex.qsf");
   for (const strategy of ["first", "last", "random", "deepest"] as const) {
     const w = walkSurvey(a.def, strategy, 7);
-    assert.equal(w.error, null); assert.deepEqual(w.refusals, [], `${strategy}: ${JSON.stringify(w.refusals)}`);
+    /* 2026-12-08: QID7 carries a custom validation ("valid only when the first choice is selected"), now enforced. An
+       answer that is not the first choice is refused by it, which is the rule working, not the walker failing. */
+    const other = w.refusals.filter((r) => r.questionId !== "QID7");
+    assert.equal(w.error, null); assert.deepEqual(other, [], `${strategy}: ${JSON.stringify(other)}`);
+    if (strategy === "first") assert.deepEqual(w.refusals, []);
+    if (strategy === "last") assert.ok(w.refusals.some((r) => r.questionId === "QID7"), "the last choice is refused by the custom rule");
   }
   const rnd = () => 0.5;
   const sbs = q(a.def, "QID18");

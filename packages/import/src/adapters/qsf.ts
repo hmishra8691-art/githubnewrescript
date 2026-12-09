@@ -6,7 +6,7 @@ import type {
 } from "../canonical.js";
 import { applyRecode, recogniseQualtricsJs } from "../jsPatterns.js";
 import { videoGateOf } from "../qualtricsRuntime.js";
-import { plainText } from "../canonical.js";
+import { plainText, exprHasRaw } from "../canonical.js";
 
 /**
  * QUALTRICS QSF → CANONICAL (§4–§9).
@@ -56,7 +56,8 @@ const ELEMENT_KINDS: Record<string, { handled: "read" | "ignored" | "unsupported
   QC: { handled: "ignored", note: "question counts — derived, not needed" }, RS: { handled: "ignored", note: "response sets — not part of the questionnaire" },
   PROJ: { handled: "ignored", note: "project category — not part of the questionnaire" }, STAT: { handled: "ignored", note: "survey statistics — not part of the questionnaire" },
   PL: { handled: "ignored", note: "preview link — not part of the questionnaire" }, SCO: { handled: "read", note: "scoring — a category's Score piped into an embedded field is computed there from the graded answers; the categories are not kept as such" },
-  SC: { handled: "unsupported", note: "scoring — Rescript has no scoring categories; rebuild as calculated variables" }, TR: { handled: "ignored", note: "translation statistics" },
+  /* 2026-12-08: "SC" is not scoring (that is SCO). Its payload is { ID: "Screen-Out", FL_22: 599, QO_…: 42 }: how many respondents each end of survey and quota has screened out so far — a fieldwork counter, like CS */
+  SC: { handled: "ignored", note: "screen-out counts of the source's fieldwork — not part of the questionnaire" }, TR: { handled: "ignored", note: "translation statistics" },
   CS: { handled: "ignored", note: "survey-level counts" }, NT: { handled: "ignored", note: "notes" }, TB: { handled: "unsupported", note: "table of contents" },
 };
 
@@ -157,7 +158,9 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
         /* the filter is the locator's LAST part (`q://QID1/ChoiceGroup/SelectedChoices`); reading the part after the QID found "ChoiceGroup" and carried every choice */
         const tail = loc.slice(loc.indexOf(m[1]) + m[1].length);
         const filter = /Unselected|NotSelected/.test(tail) ? "notSelected" : /Selected/.test(tail) ? "selected" : /Displayed/.test(tail) ? "displayed" : "all";
-        q.carryForward = { questionId: m[1], filter, into: grid ? "rows" : "options" };
+        /* `SelectedChoicesForAnswer/3` on a grid: the ROWS that were answered 3 — not "the selected choices" of a choice question */
+        const forAnswer = /SelectedChoicesForAnswer\/([\w-]+)/.exec(tail)?.[1];
+        q.carryForward = { questionId: m[1], filter, into: grid ? "rows" : "options", ...(forAnswer !== undefined ? { answer: forAnswer } : {}) };
         q.notes.push(`choices carried forward from ${m[1]} (${tail.replace(/^\//, "")})`);
         if (!questions.has(m[1])) { issues.push({ location: `${qid} · carry-forward`, type: "reference", severity: "high", message: `${q.variable} carries choices forward from ${m[1]}, which is not in the file.`, autoAttempted: false, refs: [qid, m[1]] }); inventory.push({ feature: "carry_forward", sourceId: qid, status: "unsupported", note: `source ${m[1]} missing` }); }
       } else { issues.push({ location: `${qid} · carry-forward`, type: "unsupported", severity: "medium", message: `${q.variable} carries choices forward from “${loc}”, a locator this import does not read.`, suggestion: "Set the carry-forward source in Studio.", autoAttempted: false, refs: [qid] }); inventory.push({ feature: "carry_forward", sourceId: qid, status: "unsupported", note: loc }); }
@@ -168,14 +171,37 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
      * condition on a carried one would name an answer that does not exist. Said once, on the question.
      */
     if (grid && p.DynamicAnswers?.Locator) {
-      const from = /q:\/\/(QID\d+)\//.exec(str(p.DynamicAnswers.Locator))?.[1] ?? "another question";
-      issues.push({ location: `${qid} · carried scale`, type: "unsupported", severity: "high", message: `${q.variable} takes its scale points (columns) from ${from}. A grid's columns cannot be carried from another question here, so it has only the ${q.options.length} written on it.`, suggestion: `Add the scale points by hand, or turn the grid so that the carried list is its rows.`, autoAttempted: false, refs: [qid, ...(from.startsWith("QID") ? [from] : [])] });
-      inventory.push({ feature: "carry_forward", sourceId: `${qid} scale`, status: "unsupported", note: `scale points carried from ${from}` });
+      const loc = str(p.DynamicAnswers.Locator);
+      const from = /q:\/\/(QID\d+)\//.exec(loc)?.[1];
+      /*
+       * 2026-12-08: a grid's scale IS its option list here, and an option list can be carried. So a grid whose scale
+       * comes from another question, and whose rows are its own, carries that question's choices as its scale — the
+       * same carry-forward a choice question has. Only a grid that carries BOTH its rows and its scale still cannot
+       * (a question has one carry-forward), and says so.
+       */
+      if (from && !q.carryForward && questions.has(from)) {
+        const tail = loc.slice(loc.indexOf(from) + from.length);
+        const filter = /Unselected|NotSelected/.test(tail) ? "notSelected" : /Selected/.test(tail) ? "selected" : /Displayed/.test(tail) ? "displayed" : "all";
+        const forAnswer = /SelectedChoicesForAnswer\/([\w-]+)/.exec(tail)?.[1];
+        q.carryForward = { questionId: from, filter, into: "options", ...(forAnswer !== undefined ? { answer: forAnswer } : {}) };
+        q.notes.push(`scale points carried forward from ${from} (${tail.replace(/^\//, "")})`);
+        inventory.push({ feature: "carry_forward", sourceId: `${qid} scale`, status: "imported", note: `scale points carried from ${from}` });
+      } else {
+        issues.push({ location: `${qid} · carried scale`, type: "unsupported", severity: "high", message: `${q.variable} takes its scale points (columns) from ${from ?? "another question"}${q.carryForward ? " and its rows from another question as well. A question carries one list here, so the rows are carried and" : ", which is not in the file, so"} it has only the ${q.options.length} scale point${q.options.length === 1 ? "" : "s"} written on it.`, suggestion: `Add the scale points by hand, or split the grid.`, autoAttempted: false, refs: [qid] });
+        inventory.push({ feature: "carry_forward", sourceId: `${qid} scale`, status: "unsupported", note: `scale points carried from ${from ?? "another question"}` });
+      }
     }
   }
 
   /* scoring, now that carry-forward is known (a graded choice can be a carried one: "x17" is choice 17 of the source) */
   readScoring(qsfQ, questions, byType("SCO"));
+  /* a category's Score piped into a text (“You scored ${gr://SC_1/Score}”): worked out where the text is shown, from the graded answers */
+  for (const q of questions.values()) {
+    q.text = withScores(q.text);
+    for (const o of q.options) o.label = withScores(o.label);
+    for (const r of q.rows) r.label = withScores(r.label);
+    if (/\$\{gr:\/\//.test(`${q.text} ${q.options.map((o) => o.label).join(" ")} ${q.rows.map((r) => r.label).join(" ")}`)) { inventory.push({ feature: "piping", sourceId: `${q.sourceId} scoring`, status: "unsupported", note: "a scoring category the file does not define" }); issues.push({ location: `${q.sourceId} · piping`, type: "unsupported", severity: "medium", message: `${q.variable} pipes the score of a scoring category the file does not define; the text shows the pipe as written.`, autoAttempted: false, refs: [q.sourceId] }); }
+  }
   /* ------------------------------------------------------------ question JavaScript that is a known pattern */
   convertKnownJs(questions, qsfQ, issues, inventory);
   /* ------------------------------------------------------------ blocks */
@@ -183,6 +209,7 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
   const blocks = new Map<string, QBlock>();
   let trashed = 0;
   const trashIds: string[] = [];
+  const perPage = (() => { const n = Number(byType("SO")[0]?.Payload?.QuestionsPerPage); return Number.isInteger(n) && n > 0 ? n : 0; })();
   for (const el of byType("BL")) {
     for (const b of arr<Json>(el.Payload)) {
       const id = str(b.ID);
@@ -195,6 +222,8 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
         else if (be.Type === "Question" && be.QuestionID) issues.push({ location: `${id} · ${str(be.QuestionID)}`, type: "reference", severity: "high", message: `Block “${str(b.Description) || id}” places question ${str(be.QuestionID)}, which is not in the file — it was not imported.`, suggestion: "Export the survey again; if the question was deleted in Qualtrics, nothing is lost.", autoAttempted: false, refs: [str(be.QuestionID)] });
       }
       if (pages.length > 1 && pages[pages.length - 1].length === 0) pages.pop();
+      /* the survey option "N questions per page" breaks every page that has more, where the author put no break */
+      if (perPage > 0) { const cut: string[][] = []; for (const pg of pages) { if (pg.length <= perPage) cut.push(pg); else for (let i = 0; i < pg.length; i += perPage) cut.push(pg.slice(i, i + perPage)); } pages.splice(0, pages.length, ...cut); }
       blocks.set(id, { id, description: str(b.Description), type: str(b.Type), pages, options: b.Options ?? {} });
     }
   }
@@ -245,7 +274,7 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
           const status = truthy(o.ScreenOutResponse) ? "screened" : "complete";
           /* a library message (EOSM_…) is not in the file — say so instead of writing its id where a sentence should be */
           /* the redirect's own piping (a panel id) in the canonical form, so it is piped at the end like any other text */
-          out.push({ t: "end", sourceId: fid, status, redirectUrl: o.EOSRedirectURL ? qsfPiping(str(o.EOSRedirectURL)) : undefined });
+          out.push({ t: "end", sourceId: fid, status, redirectUrl: o.EOSRedirectURL ? qsfText(str(o.EOSRedirectURL)) : undefined });
           if (o.EOSMessage) issues.push({ location: `Flow · EndSurvey ${fid}`, type: "dropped", severity: "low", message: `The end-of-survey message ${o.EOSMessage} lives in the Qualtrics message library, which the file does not include; the end uses Rescript's default message.`, suggestion: "Paste the message into the end element in Architect.", autoAttempted: false });
           break;
         }
@@ -346,12 +375,45 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
   if (so.ProgressBarDisplay !== undefined) { const pb = str(so.ProgressBarDisplay); options.progressBar = pb === "None" || pb === "" ? "none" : /Verbose/.test(pb) ? "verbose" : "text"; inventory.push({ feature: "survey_option", sourceId: "ProgressBarDisplay", status: "imported" }); }
   if (typeof so.NextButton === "string" && so.NextButton.trim()) { options.nextLabel = plainText(so.NextButton).slice(0, 40); inventory.push({ feature: "survey_option", sourceId: "NextButton", status: "imported" }); }
   if (typeof so.PreviousButton === "string" && so.PreviousButton.trim()) { options.backLabel = plainText(so.PreviousButton).slice(0, 40); inventory.push({ feature: "survey_option", sourceId: "PreviousButton", status: "imported" }); }
-  for (const k of ["SaveAndContinue", "PartialData", "BallotBoxStuffingPrevention", "SurveyExpiration", "SurveyProtection", "AnonymizeResponse", "ResponseSummary"] as const) {
-    if (so[k] !== undefined && str(so[k]) !== "" && str(so[k]) !== "false") inventory.push({ feature: "survey_option", sourceId: k, status: "unsupported", note: "a Qualtrics survey option with no Rescript equivalent — set the matching project setting by hand" });
+  /*
+   * THE OTHER SURVEY OPTIONS (2026-12-08). Seven keys used to be listed as "no equivalent" whenever they were present
+   * at all — so "PublicSurvey", "No" and "None", which are Qualtrics' defaults, were 860 findings across 134 files,
+   * and the options that do something were not read. Each key is now one of: carried to the setting that does the
+   * same here; the default, which needs nothing; or reported with what it did in the source.
+   */
+  const opt = (sourceId: string, status: "imported" | "partial" | "unsupported", note?: string) => inventory.push({ feature: "survey_option", sourceId, status, ...(note ? { note } : {}) });
+  const on = (v: unknown) => truthy(v) || /^(yes|on)$/i.test(str(v));
+  if (perPage > 0) opt("QuestionsPerPage", "imported", `pages are broken every ${perPage} question${perPage === 1 ? "" : "s"}`);
+  if (so.BallotBoxStuffingPrevention !== undefined) {
+    /* one response per respondent is what a survey does here unless retakes are allowed */
+    options.allowRetake = !on(so.BallotBoxStuffingPrevention);
+    const behave = str(so.BallotBoxStuffingPreventionBehavior);
+    if (on(so.BallotBoxStuffingPrevention) && behave === "Redirect" && typeof so.BallotBoxStuffingPreventionURL === "string" && so.BallotBoxStuffingPreventionURL) opt("BallotBoxStuffingPrevention", "partial", "a second visit is refused, but is not sent to the source's redirect address");
+    else opt("BallotBoxStuffingPrevention", "imported", on(so.BallotBoxStuffingPrevention) ? "one response per respondent" : "retakes allowed");
   }
+  if (so.RecaptchaV3 !== undefined) { options.botChallenge = on(so.RecaptchaV3); opt("RecaptchaV3", "imported", on(so.RecaptchaV3) ? "the survey link's own bot challenge is switched on (it is not reCAPTCHA)" : undefined); }
+  if (str(so.SurveyTermination) === "Redirect" && typeof so.EOSRedirectURL === "string" && so.EOSRedirectURL.trim()) {
+    const url = qsfText(so.EOSRedirectURL.trim());
+    if (unconvertedPiping(url).length) opt("SurveyTermination", "partial", "the end-of-survey redirect has piping that could not be converted");
+    else { options.endRedirect = url; opt("SurveyTermination", "imported", "the survey ends by redirecting"); }
+  } else if (str(so.SurveyTermination) === "DisplayMessage") opt("SurveyTermination", "partial", "the end message is in the Qualtrics message library, not in the file; the standard end page is shown");
+  if (on(so.SaveAndContinue)) opt("SaveAndContinue", "imported", "a respondent who returns resumes where they left");
+  if (str(so.PartialData) && !/^no$/i.test(str(so.PartialData))) opt("PartialData", "partial", `incomplete responses are kept as they are given; the source closed them after “${str(so.PartialData).replace(/^\+/, "")}”`);
+  if (on(so.Autoadvance)) opt("Autoadvance", "unsupported", "the page does not move on by itself after an answer");
+  if (on(so.AnonymizeResponse)) opt("AnonymizeResponse", "unsupported", "anonymized responses — set what is collected in the project's settings");
+  if (str(so.SurveyProtection) && str(so.SurveyProtection) !== "PublicSurvey") opt("SurveyProtection", "unsupported", `survey access “${str(so.SurveyProtection)}” — set the link's access mode by hand`);
+  if (on(so.PasswordProtection)) opt("PasswordProtection", "unsupported", "a survey password — set the link's access to “password” and choose one");
+  if (on(so.ResponseSummary)) opt("ResponseSummary", "unsupported", "a summary of the respondent's answers at the end");
+  if (str(so.SurveyExpiration) && !/^none$/i.test(str(so.SurveyExpiration)) && so.SurveyExpiration !== null) opt("SurveyExpiration", "unsupported", "the survey's opening and closing dates are not in the file — set the fieldwork window by hand");
+  if (on(so.RelevantID)) opt("RelevantID", "unsupported", "Qualtrics' own fraud score (RelevantID) — the project's quality checks apply instead");
+  if (on(so.DetectDuplicateRespondents)) opt("DetectDuplicateRespondents", "unsupported", "Qualtrics' duplicate-respondent detection across surveys");
+
+  /* the look and feel's own CSS, and any <style> the header carries: read by the mapper against this survey's page (qualtricsCss.ts) */
+  const lookCss = [typeof so.CustomStyles?.customCSS === "string" ? so.CustomStyles.customCSS : "", ...[...str(so.Header).matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1])].map((x) => x.trim()).filter(Boolean).join("\n");
 
   return {
     source: { platform: "qualtrics", format: "qsf", fileName, title: str(entry.SurveyName) || undefined, language: str(entry.SurveyLanguage) || undefined, fingerprint: fp },
+    ...(lookCss ? { lookCss } : {}),
     questions: [...questions.values()], flow, embedded: [], quotas, custom, issues,
     assets, languages: [...languages].sort(), options, inventory, elements: elementTable,
   };
@@ -383,7 +445,7 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
   const custom: CanonicalCustom[] = [];
   let confidence: CanonicalQuestion["confidence"] = "confirmed";
   const q: CanonicalQuestion = {
-    sourceId: qid, variable: str(p.DataExportTag) || qid, text: qsfPiping(str(p.QuestionText)), kind: "unknown", sourceType: [type, sel, sub].filter(Boolean).join("/"),
+    sourceId: qid, variable: str(p.DataExportTag) || qid, text: qsfText(str(p.QuestionText)), kind: "unknown", sourceType: [type, sel, sub].filter(Boolean).join("/"),
     options: [], rows: [], required: val.ForceResponse === "ON", validation: [], skips: [], custom, confidence, notes,
   };
   /* images in the question text: kept in the HTML, listed as assets so the report can say where they are hosted */
@@ -395,11 +457,11 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
    */
   const optionImage = (cid: string, html: string): { label: string; imageUrl?: string } => {
     const urls = imageUrls(html);
-    if (!urls.length) return { label: qsfPiping(html) };
+    if (!urls.length) return { label: qsfText(html) };
     const alt = /\balt\s*=\s*["']([^"']*)["']/i.exec(html)?.[1];
     const rest = plainText(html.replace(/<img\b[^>]*>/gi, ""));
     assets.push(asset(urls[0], `${qid} · option ${cid}`, "option_image"));
-    return { label: qsfPiping(rest || alt || `Image ${cid}`), imageUrl: urls[0] };
+    return { label: qsfText(rest || alt || `Image ${cid}`), imageUrl: urls[0] };
   };
   if (val.ForceResponse === "RequestResponse") notes.push("Qualtrics “request response” (soft required) — imported as optional");
   const order = (ids: unknown, obj: Json | undefined): string[] => { const o = arr<unknown>(ids).map(str).filter((x) => obj && x in obj); return o.length ? o : Object.keys(obj ?? {}); };
@@ -417,9 +479,9 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
     const a: Json = p.Answers[aid] ?? {};
     const rv: Json = p.RecodeValues ?? {};
     const code = rv[aid] ?? aid;
-    return { sourceId: aid, code: /^-?\d+$/.test(str(code)) ? Number(code) : str(code), label: qsfPiping(str(a.Display)), ...(truthy(a.ExclusiveAnswer) ? { exclusive: true } : {}) };
+    return { sourceId: aid, code: /^-?\d+$/.test(str(code)) ? Number(code) : str(code), label: qsfText(str(a.Display)), ...(truthy(a.ExclusiveAnswer) ? { exclusive: true } : {}) };
   });
-  const rowsFromChoices = (): CanonicalRow[] => order(p.ChoiceOrder, p.Choices).map((cid) => ({ sourceId: cid, code: str(p.ChoiceDataExportTags?.[cid] || cid), label: qsfPiping(str(p.Choices[cid]?.Display)) }));
+  const rowsFromChoices = (): CanonicalRow[] => order(p.ChoiceOrder, p.Choices).map((cid) => ({ sourceId: cid, code: str(p.ChoiceDataExportTags?.[cid] || cid), label: qsfText(str(p.Choices[cid]?.Display)), ...(type === "Matrix" && truthy(p.Choices[cid]?.TextEntry) ? { otherSpecify: true } : {}) }));
   const set = (kind: CanonicalKind) => { q.kind = kind; };
 
   switch (type) {
@@ -524,9 +586,9 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
         const responseType = ct === "TE" ? (str(c.Validation?.Settings?.ContentType) === "ValidNumber" ? "numeric" : "text") : /^(MAVR|MAHR|MACOL|MSB)$/.test(cs) ? "multi" : cs === "DL" ? "dropdown" : "single";
         const ansOrder = arr<unknown>(c.AnswerOrder).map(str).filter((x) => c.Answers && x in c.Answers);
         const ids = ansOrder.length ? ansOrder : Object.keys(c.Answers ?? {});
-        const options: CanonicalOption[] = responseType === "text" || responseType === "numeric" ? [] : ids.map((aid) => { const rv = c.RecodeValues?.[aid]; const code = rv !== undefined && rv !== "" ? rv : aid; return { sourceId: aid, code: /^-?\d+$/.test(str(code)) ? Number(code) : str(code), label: qsfPiping(str(c.Answers?.[aid]?.Display)) }; });
+        const options: CanonicalOption[] = responseType === "text" || responseType === "numeric" ? [] : ids.map((aid) => { const rv = c.RecodeValues?.[aid]; const code = rv !== undefined && rv !== "" ? rv : aid; return { sourceId: aid, code: /^-?\d+$/.test(str(code)) ? Number(code) : str(code), label: qsfText(str(c.Answers?.[aid]?.Display)) }; });
         if (!options.length && responseType !== "text" && responseType !== "numeric") notes.push(`column ${cid} has no answers in the file`);
-        return { sourceId: cid, label: qsfPiping(str(c.QuestionText)) || `Column ${cid}`, responseType, options };
+        return { sourceId: cid, label: qsfText(str(c.QuestionText)) || `Column ${cid}`, responseType, options };
       });
       notes.push(`a side-by-side question with ${aq.length} column${aq.length === 1 ? "" : "s"} — imported as a mixed grid; data columns are <variable>_<column>_<row>`);
       break;
@@ -595,12 +657,27 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
     const mn = Number(val.MinChars), mx = Number(val.MaxChars);
     if (Number.isFinite(mn) && mn > 0) q.validation.push({ kind: "min_length", value: mn });
     if (Number.isFinite(mx) && mx > 0) q.validation.push({ kind: "max_length", value: mx });
+  } else if (vt === "MinChar" || vt === "TotalChar") {
+    /* "at least N characters", and with TotalChar "at most M" as well */
+    const mn = Number(val.MinChars), mx = Number(val.TotalChars);
+    if (Number.isFinite(mn) && mn > 0) q.validation.push({ kind: "min_length", value: mn });
+    if (vt === "TotalChar" && Number.isFinite(mx) && mx > 0) q.validation.push({ kind: "max_length", value: mx });
+    if (!q.validation.some((v) => v.kind === "min_length" || v.kind === "max_length")) inventory.push({ feature: "validation", sourceId: `${qid} ${vt}`, status: "unsupported", note: `validation type ${vt} with no length` });
   } else if (vt === "CustomValidation") {
+    /*
+     * 2026-12-08: a custom validation IS a condition — "accept the answer when this holds" — over the same locators
+     * display logic uses. It was kept as a note and never enforced. It is now a condition rule on the question; the
+     * mapper turns "must hold" into the rule's "fails when".
+     */
     const logic = val.CustomValidation?.Logic;
-    const expr = logic ? readLogic(logic, `${qid} · custom validation`, []) : undefined;
-    custom.push({ language: "qualtrics", code: JSON.stringify(logic ?? val.CustomValidation ?? {}), location: qid, role: "custom validation", refs: [...new Set(JSON.stringify(logic ?? {}).match(/QID\d+/g) ?? [])] });
-    issues.push({ location: `${qid} · validation`, type: "custom_logic", severity: "medium", message: `${q.variable} has Qualtrics custom validation${expr && expr.t !== "raw" ? " — its condition was read" : ""}; it was not converted automatically.`, suggestion: "Recreate it as a Condition validation rule in Studio.", autoAttempted: !!expr, refs: [qid] });
-    inventory.push({ feature: "validation", sourceId: `${qid} CustomValidation`, status: "unsupported", note: "custom validation kept in the question's notes" });
+    const expr = logic ? readLogic(logic, `${qid} · custom validation`, issues) : undefined;
+    const msg = plainText(str(val.CustomValidation?.Message?.description ?? ""));
+    if (expr && !exprHasRaw(expr)) q.validation.push({ kind: "condition", must: expr, ...(msg ? { message: msg } : {}) });
+    else {
+      custom.push({ language: "qualtrics", code: JSON.stringify(logic ?? val.CustomValidation ?? {}), location: qid, role: "custom validation", refs: [...new Set(JSON.stringify(logic ?? {}).match(/QID\d+/g) ?? [])] });
+      issues.push({ location: `${qid} · validation`, type: "custom_logic", severity: "medium", message: `${q.variable} has Qualtrics custom validation that could not be read as a condition; it is kept in the question's notes and is not enforced.`, suggestion: "Recreate it as a Condition validation rule in Studio.", autoAttempted: !!expr, refs: [qid] });
+      inventory.push({ feature: "validation", sourceId: `${qid} CustomValidation`, status: "unsupported", note: "custom validation kept in the question's notes" });
+    }
   } else if (vt === "AllRanks" || vt === "ChoicesTotal" || vt === "ForceResponse") {
     /* carried by the type itself: a required ranking ranks everything, a constant sum reads ChoiceTotal above */
     if (vt === "AllRanks" && !q.required) { notes.push("“all ranks” without force response — imported as optional"); inventory.push({ feature: "validation", sourceId: `${qid} AllRanks`, status: "partial", note: "rank-all is enforced only when the question is required" }); }
@@ -651,9 +728,9 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
     if (!t || typeof t !== "object") continue;
     const lc = code.toLowerCase();
     const table: Record<string, string> = {};
-    if (typeof t.QuestionText === "string" && t.QuestionText.trim()) table.text = qsfPiping(t.QuestionText);
-    for (const [cid, c] of Object.entries<Json>(t.Choices ?? {})) if (c && typeof c.Display === "string" && c.Display.trim()) table[`choice:${cid}`] = qsfPiping(c.Display);
-    for (const [aid, a] of Object.entries<Json>(t.Answers ?? {})) if (a && typeof a.Display === "string" && a.Display.trim()) table[`answer:${aid}`] = qsfPiping(a.Display);
+    if (typeof t.QuestionText === "string" && t.QuestionText.trim()) table.text = qsfText(t.QuestionText);
+    for (const [cid, c] of Object.entries<Json>(t.Choices ?? {})) if (c && typeof c.Display === "string" && c.Display.trim()) table[`choice:${cid}`] = qsfText(c.Display);
+    for (const [aid, a] of Object.entries<Json>(t.Answers ?? {})) if (a && typeof a.Display === "string" && a.Display.trim()) table[`answer:${aid}`] = qsfText(a.Display);
     if (!Object.keys(table).length) continue;
     languages.add(lc);
     q.translations = { ...(q.translations ?? {}), [lc]: table };
@@ -670,7 +747,8 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
 
 /** the `${…}` tokens still in a text after `qsfPiping` */
 export function unconvertedPiping(text: string): string[] {
-  return [...new Set((text.match(/\$\{[^}]*\}/g) ?? []))];
+  /* "$" before a converted token is a price ("${{ed.PRICE}}"), not a pipe; `$e{…}` left over is math that could not be read */
+  return [...new Set((text.match(/\$e?\{(?!\{)[^}]*\}/g) ?? []))];
 }
 
 /** Qualtrics' default JS body: addOnload / addOnReady / addOnUnload with only comments inside */
@@ -695,18 +773,88 @@ function refsIn(code: string): string[] {
 export function qsfPiping(html: string): string {
   return html
     .replace(/\$\{q:\/\/(QID\d+)\/ChoiceGroup\/SelectedChoices(?:TextEntry)?\}/g, "{{@$1}}")
+    .replace(/\$\{q:\/\/(QID\d+)\/SelectedChoices\}/g, "{{@$1}}")
     .replace(/\$\{q:\/\/(QID\d+)\/ChoiceTextEntryValue\}/g, "{{@$1}}")
-    .replace(/\$\{q:\/\/(QID\d+)\/ChoiceNumericEntryValue\/(\w+)\}/g, "{{@$1[$2]}}")
-    .replace(/\$\{q:\/\/(QID\d+)\/ChoiceGroup\/SelectedAnswers\/(\w+)\}/g, "{{@$1[$2].label}}")
+    /* the text typed beside ONE choice: an "other, specify" box, a form's field, a grid row's own box — the mapper knows which */
+    .replace(/\$\{q:\/\/(QID\d+)\/ChoiceTextEntryValue\/(\w+)\}/g, "{{@$1[#$2].typed}}")
+    .replace(/\$\{q:\/\/(QID\d+)\/ChoiceNumericEntryValue\/(\w+)\}/g, "{{@$1[#$2]}}")
+    .replace(/\$\{q:\/\/(QID\d+)\/ChoiceGroup\/SelectedAnswers\/(\w+)\}/g, "{{@$1[#$2].label}}")
+    /* the recode of what was chosen: in one grid row, or in the question */
+    .replace(/\$\{q:\/\/(QID\d+)\/SelectedAnswerRecode\/(\w+)\}/g, "{{@$1[#$2].value}}")
+    .replace(/\$\{q:\/\/(QID\d+)\/(?:ChoiceGroup\/)?SelectedChoicesRecode\}/g, "{{@$1.value}}")
     .replace(/\$\{q:\/\/(QID\d+)\/ChoiceGroup\/SelectedChoicesCount\}/g, "{{@$1.count}}")
     .replace(/\$\{q:\/\/(QID\d+)\/ChoiceGroup\/DisplayedChoices\}/g, "{{@$1.displayed}}")
     .replace(/\$\{q:\/\/(QID\d+)\/ChoiceGroup\/UnselectedChoices\}/g, "{{@$1.unselected}}")
     .replace(/\$\{q:\/\/(QID\d+)\/ChoiceDescription\/(\w+)\}/g, "{{@$1.option.$2}}")
     .replace(/\$\{q:\/\/(QID\d+)\/QuestionText\}/g, "{{@$1.text}}")
-    .replace(/\$\{e:\/\/Field\/([\w.-]+)\}/g, (_, f: string) => `{{ed.${f.replace(/[^\w]/g, "_")}}}`)
+    /* a field's name may hold spaces and punctuation, written as they are or percent-encoded; "Field" in either case */
+    .replace(/\$\{e:\/\/Field\/([^{}]+)\}/gi, (_, f: string) => `{{ed.${embeddedRefName(f)}}}`)
+    .replace(/\$\{qo:\/\/(QO_\w+)\/QuotaCount\}/g, "{{quota.@$1.count}}")
+    .replace(/\$\{gr:\/\/(SC_\w+)\/Score\}/g, "{{score.@$1}}")
+    .replace(/\$\{rand:\/\/int\/(-?\d+):(-?\d+)\}/g, "{{random.int($1,$2)}}")
     .replace(/\$\{lm:\/\/Field\/1\}/g, "{{loop.label}}")
     .replace(/\$\{lm:\/\/Field\/(\d+)\}/g, "{{loop.field$1}}")
     .replace(/\$\{lm:\/\/CurrentLoopNumber\}/g, "{{loop.index}}");
+}
+
+/** an embedded field's name as a pipe writes it → the name the survey's field has */
+export function embeddedRefName(raw: string): string {
+  let f = raw.trim();
+  try { f = decodeURIComponent(f); } catch { /* not percent-encoded */ }
+  return f.replace(/[^\w]/g, "_");
+}
+
+/**
+ * QUALTRICS MATH, `$e{ … }` (2026-12-08). A flow sets a field to `$e{ e://Field/n + 1 }`, a text shows
+ * `$e{ ${e://Field/price} - 10 }`. The reader did not know the form at all: the counter was stored as that text and
+ * every later condition on it compared against a string. Inside the braces a source may be written bare
+ * (`e://Field/x`, `q://QID1/ChoiceTextEntryValue`) or piped (`${…}`); both become the survey's own references.
+ *
+ * Returns the text with each `$e{…}` replaced by `open + expression + close`, or null when a brace never closes.
+ */
+function mathSegments(text: string, wrap: (expr: string) => string): { text: string; count: number; whole: string | null } | null {
+  let out = "", at = 0, count = 0, whole: string | null = null;
+  for (;;) {
+    const i = text.indexOf("$e{", at);
+    if (i < 0) { out += text.slice(at); break; }
+    let depth = 0, j = i + 2;
+    for (; j < text.length; j++) { if (text[j] === "{") depth++; else if (text[j] === "}") { depth--; if (depth === 0) break; } }
+    if (j >= text.length) return null;
+    const inner = text.slice(i + 3, j)
+      .replace(/(^|[^{\w/])((?:e|q|qo|gr|rand|lm):\/\/[^\s+\-*%()<>=!,]+)/g, (_m, pre: string, src: string) => `${pre}\${${src}}`);
+    /* Qualtrics math is arithmetic: an answer typed as text ("10002") is a number in it, not text to be joined on */
+    const expr = qsfPiping(inner).replace(/&nbsp;|\u00a0/g, " ").replace(/\s+/g, " ").trim().replace(/\{\{@[^{}]+\}\}/g, (t) => `number(${t})`);
+    if (i === 0 && j === text.length - 1) whole = expr;
+    out += text.slice(at, i) + wrap(expr);
+    at = j + 1; count++;
+  }
+  return { text: out, count, whole };
+}
+
+/** piping and math in a TEXT the respondent reads: each `$e{…}` becomes an inline expression */
+export function qsfText(html: string): string {
+  if (!html.includes("$e{")) return qsfPiping(html);
+  const m = mathSegments(html, (e) => `{{expr: ${e}}}`);
+  return m ? qsfPiping(m.text) : qsfPiping(html);
+}
+
+/**
+ * The value a flow gives an embedded field. One `$e{…}` and nothing else is an expression; one pipe and nothing
+ * else copies that source; anything else is text with pipes in it, which the survey fills in where the flow sets it.
+ */
+export function qsfFieldValue(value: string): { source: "expression" | "static"; value: string; overAnswers?: boolean } {
+  const v = value.trim();
+  if (v.includes("$e{")) {
+    const m = mathSegments(v, (e) => `{{expr: ${e}}}`);
+    if (m) {
+      /* a quota's count is a pipe, not a name an expression can read: such a value stays text with an inline expression */
+      if (m.whole !== null && !/\{\{(?:quota|random)\./.test(m.whole)) return { source: "expression", value: m.whole, overAnswers: true };
+      return { source: "static", value: qsfPiping(m.text) };
+    }
+  }
+  const converted = qsfPiping(v);
+  if (/^\{\{(?:@\w+|ed\.\w+)\}\}$/.test(converted)) return { source: "expression", value: converted };
+  return { source: "static", value: converted };
 }
 
 /* ------------------------------------------------------------ logic */
@@ -879,7 +1027,22 @@ function joinAndOr(parts: { conj: string; e: CExpr }[]): CExpr {
   return ands.length === 1 ? ands[0] : { t: "group", op: "or", children: ands };
 }
 
+/**
+ * A comparison against a piped value (2026-12-08). `RightOperand: "${q://QID3/ChoiceTextEntryValue}"` was compared
+ * as that literal text, so "the zip list of this state contains the zip typed" was never true and a branch per state
+ * never ran. The right-hand side is now the survey's own pipe, resolved when the condition is read.
+ */
 function readExpression(x: Json, location: string, issues: Issue[]): CExpr {
+  const e = readExpressionPlain(x, location, issues);
+  if (e.t === "cmp" && typeof e.value === "string" && /\$e?\{/.test(e.value)) {
+    const text = qsfText(e.value);
+    if (!unconvertedPiping(text).length) return { ...e, value: text, piped: true };
+    issues.push({ location, type: "converted", severity: "high", message: `A condition compares against “${e.value}”, a piped value that could not be converted; it compares against that text as written.`, suggestion: "Rewrite the comparison in Studio.", autoAttempted: false });
+  }
+  return e;
+}
+
+function readExpressionPlain(x: Json, location: string, issues: Issue[]): CExpr {
   const lt = str(x.LogicType);
   const op = OPS[str(x.Operator)];
   const desc = plainText(x.Description) || `${lt} ${x.Operator ?? ""}`;
@@ -945,7 +1108,7 @@ function readExpression(x: Json, location: string, issues: Issue[]): CExpr {
       case "DisplayableQuestion": return op === "displayed" || op === "notDisplayed" ? { t: "cmp", ref, op } : raw("a question-displayed condition with an unexpected operator");
       case "ChoiceDisplayed": if (a) ref.choice = a; return { t: "cmp", ref, op: op === "selected" || op === "eq" ? "displayed" : op === "notSelected" || op === "ne" ? "notDisplayed" : op };
       case "ChoiceTextEntryValue": if (a) { ref.choice = a; issues.push({ location, type: "converted", severity: "low", message: `A condition reads the text typed into choice ${a} of ${qid}; it was converted to a condition on the question's answer.`, autoAttempted: true, refs: [qid] }); } return { t: "cmp", ref, op, ...(right !== undefined ? { value: right } : {}) };
-      case "ChoiceNumericEntryValue": if (a) ref.row = a; return { t: "cmp", ref, op, ...(right !== undefined ? { value: right } : {}) };
+      case "ChoiceNumericEntryValue": if (a) ref.row = a; if (a && b) ref.col = b; return { t: "cmp", ref, op, ...(right !== undefined ? { value: right } : {}) };
       case "SelectableAnswer": if (a) ref.row = a; if (b) ref.choice = b; return { t: "cmp", ref, op: op === "eq" ? "selected" : op };
       case "SelectedAnswerCount": {
         /* a grid: "answer A was chosen in at least one row" (≥ 1) or "in no row" (= 0) — a statement about each row, written as that */
@@ -1113,6 +1276,19 @@ function readScoring(qsfQ: Map<string, Json>, questions: Map<string, CanonicalQu
   }
 }
 
+/**
+ * `{{score.@SC_x}}` (left by `qsfPiping`) → the category's Score as an expression over the graded answers: inside an
+ * inline expression it is a bracketed term; on its own in a text it is an inline expression. A category the file
+ * does not define is put back as the pipe it was, so it is reported and not silently shown as nothing.
+ */
+function withScores(text: string): string {
+  if (!text.includes("{{score.@")) return text;
+  const term = (sc: string, alone: boolean): string => { const e = scoreExpression(sc); return e === null ? (alone ? `\${gr://${sc}/Score}` : "0") : alone ? `{{expr: ${e}}}` : `(${e})`; };
+  return text
+    .replace(/\{\{expr:((?:[^{}]|\{\{[^{}]*\}\})*)\}\}/g, (_w, body: string) => `{{expr:${body.replace(/\{\{score\.@(\w+)\}\}/g, (_m, sc: string) => term(sc, false))}}}`)
+    .replace(/\{\{score\.@(\w+)\}\}/g, (_m, sc: string) => term(sc, true));
+}
+
 /** the expression for one category's Score, or null when the file declares no such category */
 function scoreExpression(sc: string): string | null {
   const terms = scoreTerms.get(sc);
@@ -1131,11 +1307,13 @@ function embeddedField(e: Json, fid: string, issues: Issue[]): CanonicalEmbedded
   const score = /^\s*\$\{gr:\/\/(SC_\w+)\/Score\}\s*$/.exec(value);
   const expr = score ? scoreExpression(score[1]) : null;
   if (expr !== null) return { name, source: "expression", value: expr, dataType: dataType === "string" ? "decimal" : dataType, sourceType: str(e.Type), expressionOverAnswers: true };
-  if (/\$\{/.test(value)) {
-    // a piped value: an expression over other answers or fields
-    const converted = qsfPiping(value);
-    if (/\$\{/.test(converted)) issues.push({ location: `Flow · ${fid} · ${name}`, type: "converted", severity: "medium", message: `Embedded field ${name} is set from “${value}”, which contains piping that could not be converted.`, suggestion: "Rewrite the value as a Rescript expression.", autoAttempted: true });
-    return { name, source: "expression", value: converted, dataType, sourceType: str(e.Type) };
+  if (/\$e?\{/.test(value)) {
+    /* a value worked out from other answers or fields: math is an expression, text with pipes is filled in by the flow */
+    const fv0 = qsfFieldValue(value);
+    /* scores inside math are bracketed terms of the expression; in a text each is its own inline expression */
+    const fv = { ...fv0, value: fv0.source === "expression" ? fv0.value.replace(/\{\{score\.@(\w+)\}\}/g, (_m, sc: string) => { const e = scoreExpression(sc); return e === null ? "0" : `(${e})`; }) : withScores(fv0.value), ...(fv0.source === "expression" && fv0.value.includes("{{score.@") ? { overAnswers: true } : {}) };
+    if (unconvertedPiping(fv.value).length) issues.push({ location: `Flow · ${fid} · ${name}`, type: "converted", severity: "medium", message: `Embedded field ${name} is set from “${value}”, which contains piping that could not be converted.`, suggestion: "Rewrite the value as a Rescript expression.", autoAttempted: true });
+    return { name, source: fv.source, value: fv.value, dataType: fv.overAnswers && dataType === "string" ? "decimal" : dataType, sourceType: str(e.Type), ...(fv.overAnswers ? { expressionOverAnswers: true } : {}) };
   }
   return { name, source: "static", value, dataType, sourceType: str(e.Type) };
 }

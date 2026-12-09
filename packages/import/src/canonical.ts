@@ -48,7 +48,7 @@ export interface CanonicalOption {
   displayLogic?: CExpr;
 }
 
-export interface CanonicalRow { sourceId: string; code: string; label: string; displayLogic?: CExpr }
+export interface CanonicalRow { sourceId: string; code: string; label: string; displayLogic?: CExpr; /** the row has its own text box (a grid row "Other, specify") */ otherSpecify?: boolean }
 
 /** a column of a mixed grid (a Qualtrics side-by-side): its own answer type and, for a choice column, its own choices */
 export interface CanonicalColumn { sourceId: string; label: string; responseType: "single" | "multi" | "dropdown" | "text" | "numeric"; options: CanonicalOption[] }
@@ -60,6 +60,8 @@ export interface CanonicalCarryForward {
   filter: "selected" | "notSelected" | "displayed" | "all";
   /** where the carried items land in this question */
   into: "options" | "rows";
+  /** a GRID source: carry its rows that were answered with this scale point (its source id) */
+  answer?: string;
 }
 
 /**
@@ -95,12 +97,20 @@ export interface CanonicalSurveyOptions {
   progressBar?: "none" | "text" | "verbose";
   nextLabel?: string;
   backLabel?: string;
+  /** false: one response per respondent (Qualtrics "prevent multiple submissions") */
+  allowRetake?: boolean;
+  /** the link challenges a visitor that looks automated */
+  botChallenge?: boolean;
+  /** where a respondent who completes is sent, when the survey ends by redirect */
+  endRedirect?: string;
 }
 
 export interface CanonicalValidation {
-  kind: "min_value" | "max_value" | "min_length" | "max_length" | "min_selections" | "max_selections" | "integer" | "email" | "phone" | "zip" | "url" | "pattern" | "sum_equals" | "date_min" | "date_max";
+  kind: "min_value" | "max_value" | "min_length" | "max_length" | "min_selections" | "max_selections" | "integer" | "email" | "phone" | "zip" | "url" | "pattern" | "sum_equals" | "date_min" | "date_max" | "condition";
   value?: number | string;
   message?: string;
+  /** `condition`: what must HOLD for the answer to be accepted (the source's own rule, read as a condition) */
+  must?: CExpr;
 }
 
 /**
@@ -116,7 +126,7 @@ export interface CanonicalValidation {
  */
 export type CExpr =
   | { t: "group"; op: "and" | "or" | "not"; children: CExpr[] }
-  | { t: "cmp"; ref: CRef; op: COp; value?: string | number | (string | number)[]; value2?: string | number }
+  | { t: "cmp"; ref: CRef; op: COp; value?: string | number | (string | number)[]; value2?: string | number; /** `value` is text with pipes in it, resolved when the condition is read */ piped?: boolean }
   | { t: "raw"; text: string; language: "qualtrics" | "python" | "javascript" | "text"; refs: string[]; reason: string }
   | { t: "const"; value: boolean };
 
@@ -278,7 +288,7 @@ export interface CanonicalQuota {
 export type InventoryFeature =
   | "question" | "option" | "row" | "validation" | "display_logic" | "option_logic" | "skip_logic" | "branch" | "randomizer"
   | "block_randomizer" | "loop" | "embedded" | "quota" | "quota_logic" | "carry_forward" | "randomization" | "piping" | "translation"
-  | "asset" | "custom_js" | "flow_element" | "survey_option" | "default_value" | "timer";
+  | "asset" | "custom_js" | "custom_css" | "flow_element" | "survey_option" | "default_value" | "timer";
 export type InventoryStatus = "imported" | "partial" | "unsupported";
 export interface InventoryItem {
   feature: InventoryFeature;
@@ -363,6 +373,8 @@ export interface CanonicalSurvey {
     fingerprint: string;
   };
   questions: CanonicalQuestion[];
+  /** the source's survey-wide custom CSS (look and feel), as written against the source's own page */
+  lookCss?: string;
   flow: CFlow[];
   /** survey-level embedded fields not tied to a flow position (Decipher sample sources, a document's hidden list) */
   embedded: CanonicalEmbeddedField[];

@@ -13,6 +13,7 @@ import {
   parsePipeBody,
   formatPipeValues,
   systemPipeProblem,
+  isSystemPipeRef,
   type PipeToken,
 } from "./pipingTokens.js";
 import { embeddedCatalog } from "./embedded.js";
@@ -217,7 +218,18 @@ function renderToken(t: PipeToken, ctx: EvalContext): string {
      * text on the page; the reason is recorded where the test console shows it.
      */
     try {
-      const v = evaluateExpression(t.ref, calcOptionsFor(ctx.def, ctx.state, ctx.loop));
+      /*
+       * A SYSTEM value inside the expression (2026-12-08): `{{expr: 20 - {{quota.Region.count}}}}`. The calc engine
+       * knows answers, fields and calculations, not a quota's count or the date, so that token read as nothing and
+       * the sum was 20 whatever the quota stood at. A system token is resolved first, here, by the same resolver the
+       * page uses, and stands in the expression as the number or the quoted text it resolved to.
+       */
+      const body = t.ref.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (whole, inner: string) => {
+        if (!isSystemPipeRef(inner.split("|")[0])) return whole;
+        const val = resolvePipingText(whole, ctx);
+        return /^-?\d+(\.\d+)?$/.test(val.trim()) ? val.trim() : JSON.stringify(val);
+      });
+      const v = evaluateExpression(body, calcOptionsFor(ctx.def, ctx.state, ctx.loop));
       noteCalcOutcome(ctx.state, `{{expr:${t.ref}}}`);
       return v == null ? "" : escapeHtml(String(v));
     } catch (e) {

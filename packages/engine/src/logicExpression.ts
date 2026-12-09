@@ -685,7 +685,13 @@ export function parseLogicExpression(
       }
     }
     if (ns === "quota") {
-      return { source: { kind: "quota", ref: segments.slice(1).join(".") }, segments };
+      /* quota.<id>.<cell id> reads one cell's count; the cell must exist, so a quota whose id has a dot still reads whole */
+      const whole = segments.slice(1).join(".");
+      if (segments.length >= 3 && !(def.quotas ?? []).some((x) => x.id === whole)) {
+        const qid = segments.slice(1, -1).join("."), cell = segments[segments.length - 1];
+        if ((def.quotas ?? []).some((x) => x.id === qid && (x.cells ?? []).some((c) => c.id === cell))) return { source: { kind: "quota", ref: qid, rowCode: cell }, segments };
+      }
+      return { source: { kind: "quota", ref: whole }, segments };
     }
     if (ns === "@option" || ns === "option") {
       if (!opts.perOption && countWhereDepth === 0) {
@@ -1517,7 +1523,7 @@ function referenceText(def: SurveyDefinition, rule: ConditionRule): string {
   if (source.kind === "calculation") return `calc.${source.ref}`;
   if (source.kind === "embedded") return `ed.${source.ref}`;
   if (source.kind === "loop") return `${source.scope ?? "loop"}.${source.ref || "code"}`;
-  if (source.kind === "quota") return `quota.${source.ref}`;
+  if (source.kind === "quota") return source.rowCode ? `quota.${source.ref}.${source.rowCode}` : `quota.${source.ref}`;
   if (source.kind === "option") return `@option.${source.ref || "code"}`;
   /* S4b: behaviour prints bare (`device`), or `behavior.device` when a question has that code */
   if (source.kind === "behavior") {

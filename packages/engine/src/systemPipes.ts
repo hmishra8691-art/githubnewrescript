@@ -185,12 +185,27 @@ export function findPipeQuota(def: SurveyDefinition, name: string): Quota | unde
 }
 
 /**
+ * `{{quota.<quota>.<cell id>.count}}` (2026-12-08): the numbers of ONE cell. The whole name is tried as a quota
+ * first, so a quota whose name has a dot in it keeps meaning that quota.
+ */
+export function findPipeQuotaCell(def: SurveyDefinition, name: string): { quota: Quota; cellId?: string } | undefined {
+  const whole = findPipeQuota(def, name);
+  if (whole) return { quota: whole };
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return undefined;
+  const quota = findPipeQuota(def, name.slice(0, dot));
+  const wanted = name.slice(dot + 1).toLowerCase();
+  const cell = quota?.cells?.find((c) => c.id.toLowerCase() === wanted);
+  return quota && cell ? { quota, cellId: cell.id } : undefined;
+}
+
+/**
  * A quota's numbers, from the counts the runtime was given when the session
  * started (the same `quotaCounts` every quota check reads). Totals are across
  * the quota's cells; `cell` is the cell(s) this respondent falls in.
  */
-export function quotaPipeValue(def: SurveyDefinition, state: ResponseState, counts: QuotaCounts | undefined, quota: Quota, prop: string): string {
-  const cells = quota.cells ?? [];
+export function quotaPipeValue(def: SurveyDefinition, state: ResponseState, counts: QuotaCounts | undefined, quota: Quota, prop: string, cellId?: string): string {
+  const cells = (quota.cells ?? []).filter((c) => cellId === undefined || c.id === cellId);
   const count = cells.reduce((n, c) => n + (counts?.[quota.id]?.[c.id] ?? 0), 0);
   const limit = cells.reduce((n, c) => n + Math.max(0, effectiveLimit(quota, c.limit, c.limitType)), 0);
   switch (prop) {
@@ -285,8 +300,8 @@ export function resolveSystemPipe(t: PipeToken, ctx: EvalContext): string {
   if (t.ref.startsWith("random.")) return randomPipeValue(t, state, ctx.loop);
   const q = parseQuotaRef(t.ref);
   if (q) {
-    const quota = findPipeQuota(def, q.quota);
-    return quota ? quotaPipeValue(def, state, ctx.quotaCounts, quota, q.prop) : "";
+    const hit = findPipeQuotaCell(def, q.quota);
+    return hit ? quotaPipeValue(def, state, ctx.quotaCounts, hit.quota, q.prop, hit.cellId) : "";
   }
   const dot = t.ref.indexOf(".");
   const ns = t.ref.slice(0, dot);

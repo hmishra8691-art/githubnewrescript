@@ -1460,7 +1460,8 @@ export function lintStructure(def: SurveyDefinition): LogicIssue[] {
         for (const f of n.fields ?? []) {
           if (!isNamedEmbeddedField(f) || !f.dataType) continue;
           const checks: [string, unknown][] = [];
-          if (f.source === "static" && f.value) checks.push(["fixed value", f.value]);
+          /* a fixed value with a pipe in it is filled in where the flow sets the field (embeddedPiping.ts) — the text of the pipe is not the value */
+          if (f.source === "static" && f.value && !/\{\{[^}]*\}\}/.test(String(f.value))) checks.push(["fixed value", f.value]);
           if (f.source !== "static" && f.defaultValue) checks.push(["default value", f.defaultValue]);
           for (const [what, raw] of checks) {
             const r = coerceEmbedded(f.dataType, raw);

@@ -1354,6 +1354,34 @@ Not done:
 - Whether the Studio's behaviour editor keeps `compat` on save was not checked.
 - Header scripts and custom CSS untouched.
 
+### Qualtrics import: settings, pipes, math, validation, logic, quota cells (9 December, patch 0359)
+
+Detail and numbers: `docs/QSF-CORPUS-2026-12-08.md` section 8.
+
+- Qualtrics math (`$e{…}`) is read: a counter counts, text with pipes is filled in where the flow sets the field.
+- Pipes for a choice's typed text, a form field, a grid row's recode, a quota's count, a random number, a score.
+- A comparison against a piped value is resolved when the condition is read.
+- Custom validation is a condition rule; `MinChar` and `TotalChar` are length rules.
+- A quota that became a cell of a group is read as that cell, in a condition and in a pipe (engine).
+- "Was displayed" uses the survey's own operator; conditions on a rank, an allocation, a form field, a typed number.
+- Choices carried from a grid by scale point; a grid's scale carried from another question.
+- Survey options are carried, recognised as defaults, or reported with what they did; custom CSS is translated.
+- Engine faults fixed: a condition rule on a grid judged once per row; a system value inside an inline expression;
+  the publish check judging a piped fixed value against its type.
+- On the 134 files: high findings 1,912 to 1,380; files passing the publish check 95 to 105.
+
+Not done:
+
+- Question JavaScript (316 off), header scripts, web service elements, advanced question types and the
+  script-built conjoint were not touched in this pass.
+- Auto-advance is not carried: nothing in the runtime reads that setting.
+- "Was displayed" does not know whether the flow reached the question's page.
+- A grid carrying both rows and scale; conditions on timing questions and side-by-side columns; question order
+  inside a page.
+- A custom rule's message is not in the file; a general one is shown.
+- No real export was run in a browser; the engine-level walk was not run again.
+- The Studio's visual rule builder was not checked for a quota cell.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1455,3 +1483,4 @@ Tests:
 
 Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 8 December, 0358: engine 3,097, import 228 (`qualtricsRuntime.test.ts` 14), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7.
+- 9 December, 0359: engine 3,101 (`quotaCell.test.ts` 4), import 243 (`qsfPending.test.ts` 15), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-pending-page-test.mjs` 11, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7.

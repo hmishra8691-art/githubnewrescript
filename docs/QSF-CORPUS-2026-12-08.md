@@ -522,3 +522,191 @@ Why the rest do not run (a script can have several reasons):
 - Header scripts and custom CSS remain untouched, as in section 6.
 - The repository's own small QSF fidelity corpus has an `expected.json` that drifted before
   this work; it was not corrected here.
+
+## 8. Settings, pipes, math, validation, logic and quotas (fourth pass, 9 December)
+
+This pass takes the pending list area by area. The rule for each was: find why it does not work,
+fix that cause in the import or the engine, then prove it in the engine and on the page.
+
+### Causes found and fixed
+
+**Qualtrics math, `$e{ … }`, was not known to the reader at all.** A flow that sets
+`n = $e{ e://Field/n + 1 }` stored that text in `n`. About 340 field assignments in the files are
+of this kind (counters, sums, "limit minus quota count"). The reader now takes the form apart:
+a value that is one piece of math becomes an expression; sources written bare (`e://Field/x`,
+`q://QID1/ChoiceTextEntryValue`) or piped are both read; an answer typed as text is a number
+inside math. Math inside a text the respondent reads becomes an inline expression.
+
+**A value that mixes text and pipes was treated as an expression**, which cannot join text, so
+it came to nothing (`${e://Field/id},CRN`, a return link with a piped id). It is now text with
+pipes, which the survey fills in where the flow sets the field.
+
+**Pipes the reader did not know.** The text typed beside one choice
+(`ChoiceTextEntryValue/N`: an "other" box, a form's field, a grid row's own box), the recode
+chosen in a grid row (`SelectedAnswerRecode/N`), `SelectedChoicesRecode`, a quota's count
+(`qo://…/QuotaCount`), a random whole number (`rand://int/a:b`), a scoring category's Score in a
+text or inside math, and field names with spaces, percent-encoding or `field` in lower case.
+The survey had every one of these as a pipe already; only the reading was missing. A dollar sign
+before a piped price (`$${e://Field/price}`) was also being counted as a pipe that failed.
+
+**A comparison against a piped value compared against the pipe's text.** "The zip list of this
+state contains the zip typed in Q3" was never true, so a branch per state never ran (about 240
+conditions). The right-hand side is now a piped value the survey resolves when it reads the
+condition.
+
+**Custom validation was kept as a note and never enforced.** It is a condition over the same
+locators display logic uses, so it is now a condition rule on the question. `MinChar` and
+`TotalChar` are length rules.
+
+**A quota in a group was read as the whole group.** A Qualtrics quota group is imported as one
+quota with a cell per member. A branch on "this member is full", and a pipe of its count, read
+the total of all cells. A condition's quota source and a quota pipe can now name one cell (an
+engine change, `rowCode` on the source and `quota.<quota>.<cell>.count` in a pipe), and the
+import names it.
+
+**"Was displayed" was converted to "was selected"**, which is a different question: the common
+use is "shown but not chosen". The survey has a displayed operator; a choice or a grid row is
+now asked with it. A required question that can be answered was displayed exactly when it was
+answered, and stays that way; a text block or an optional question is asked with the operator.
+
+**Conditions on a rank, an allocated amount, a form field, or a typed number were dropped.**
+`ChoiceNumericEntryValue/N` on a ranking is the rank of item N, on a constant sum the amount
+given to item N. A form field or a text answer compared with "greater than" is read as a number.
+
+**Choices carried from a grid were carried wrongly.** "The rows answered with scale point 3"
+(`SelectedChoicesForAnswer/3`) was carried as "the selected choices". It is now the grid's rows
+filtered by that column, which the survey supports. A condition on such a carried choice names
+the grid's row.
+
+**A grid whose scale comes from another question had no scale.** A grid's scale is its option
+list, and an option list can be carried, so it now carries it. Only a grid that carries both its
+rows and its scale still cannot.
+
+**Survey options.** Seven keys were reported as "no equivalent" whenever they were present, so
+Qualtrics' defaults (`PublicSurvey`, `No`, `None`) made 860 findings. Each key is now carried,
+recognised as a default, or reported with what it did: one response per respondent, the link's
+bot challenge, questions per page, an end-of-survey redirect, and save-and-continue are
+carried.
+
+**Custom CSS was not read.** It is translated to this survey's page rule by rule: Qualtrics'
+names for parts both pages have are translated, the author's own classes are kept, and a rule
+that names only Qualtrics' page is left out and listed.
+
+**The "SC" element is not scoring.** It is the source's screen-out counter (how many
+respondents each end and quota has screened out). It was reported as unsupported scoring in
+55 files. Section 4 above says "55 files carry the element; 12 use it" about scoring; that was
+wrong. Scoring is the `SCO` element and the grades on questions, and 10 files read a score.
+
+Three faults in the engine came out of this and are fixed there, for every survey:
+
+- a condition rule on a grid was checked once for the grid and once more per row, so one
+  failure was shown several times;
+- a system value inside an inline expression (`{{expr: 20 - {{quota.X.count}}}}`) read as
+  nothing;
+- the publish check judged a field's fixed value against its declared type even when the value
+  was a pipe to be filled in later.
+
+### Measured on the 134 files
+
+| | Before this pass | Now |
+| --- | ---: | ---: |
+| High findings, all files | 1,912 | 1,380 |
+| Medium findings | 2,804 | 1,492 |
+| Files passing the publish check | 95 | 105 |
+| Publish-check errors, all files | 130 | 97 |
+| Files with no high finding | 59 | 62 |
+| Files with five or fewer | 94 | 98 |
+| Importer's inventory: items reproduced as they are | 95.0% | 97.2% |
+
+Not reproduced, per feature (items the importer's own inventory marks unsupported or partial):
+
+| Feature | Before | Now |
+| --- | ---: | ---: |
+| Piping | 226 | 9 |
+| Embedded fields set from piping or math (partial) | 89 | 4 |
+| Validation | 154 | 22 |
+| Conditions that read a quota (partial) | 285 | 0 |
+| Choice and row logic | 164 | 37 |
+| Question display logic | 89 | 14 |
+| Flow branches | 31 | 24 |
+| Carry-forward | 14 | 5 |
+| Survey options | 860 | 92, and 91 partly |
+| Custom CSS (18 files have some) | not read | 3 files whole, 6 partly, 9 nothing carried |
+| Question JavaScript | 316, and 36 partly | unchanged |
+| Quotas whose condition cannot be read | 73 | unchanged |
+| Question order randomized inside a page | 63 | unchanged |
+| Web service, reference survey | 11 | unchanged |
+
+Two files have more high findings than before (four and one more). In both the new findings
+are conditions that used to be dropped without a word and are now reported.
+
+### Tested
+
+- `packages/import/src/qsfPending.test.ts`, 15 tests on a file written for it. Each case is
+  judged in the engine: the flow's fields are set in order and the counter reads 2; texts are
+  piped; a branch on a piped comparison turns with the answer; a custom validation refuses the
+  wrong answer and accepts the right one; a quota-cell branch reads its own cell and not the
+  other; a rank, an allocation, a form field and a zip range are compared; carried choices and
+  a carried scale are the right items; survey options land where they act; the CSS translation.
+- `packages/engine/src/quotaCell.test.ts`, 4 tests: a cell in a condition and in a pipe, the
+  text form that the expression editor reads and writes, a system value inside an inline
+  expression, one verdict for a condition rule on a grid.
+- `scripts/qsf-pending-page-test.mjs`, 11 checks **in the real runtime preview**, in a browser:
+  the same name in both form fields is refused with a message; a five-character answer is
+  refused where eight are asked; the next page shows the "other" text, the second form field,
+  the counter at 2, a field built from text and a pipe, `$50` and `40`; the author's class is
+  styled by the imported CSS; the question on "Beta was displayed" appears and the one on
+  "Beta was selected" does not; a grid's columns are the two choices selected earlier.
+- The two earlier browser tests still pass (10 and 7 checks).
+- Six existing tests asserted the old behaviour (a group read as a whole, "displayed" as
+  "selected", save-and-continue as unsupported, SC as scoring, a carried scale as unsupported,
+  a random number as fixed text) and were changed, each with a note of why.
+- Full suites after the change: engine 3,101, import 243, renderer 12, schema 20; Studio and
+  runtime as recorded in the progress document.
+
+### Not done
+
+Against the twelve areas asked for:
+
+1. **JavaScript.** Not touched in this pass: 316 scripts are still off and 36 run partly.
+   Section 7 lists why.
+2. **Survey options.** Auto-advance (8 files) is not carried: the survey's settings have a
+   field of that name and nothing in the runtime reads it. Password, expiry dates, anonymized
+   responses, a response summary, RelevantID and duplicate detection are reported, not set.
+   Expiry dates and library messages are not in the file.
+3. **Piping.** Nine pipes remain (country from location, a response id, one "choice with the
+   lowest value", some with no question behind them).
+4. **Validation.** 22 remain: text analysis by AI, consecutive ranks, group choice ranges, and
+   one custom rule that could not be read. A custom rule's message is in the account's message
+   library, not in the file, so "Please check your answer." is shown.
+5. **Choices.** A grid that carries both its rows and its scale (5). Conditions that name a
+   question or a loop the file no longer has (about 200) cannot be rebuilt from the file.
+6. **Display and branch logic.** "Was displayed" knows the question's own display logic, not
+   whether the flow reached its page. Conditions on a timing question's seconds (44) and on a
+   side-by-side column (30) are not converted. Questions are still not randomized inside a page.
+7. **Quotas.** 73 quotas whose condition cannot be read are unchanged, and the zero-limit
+   question from section 4 is still open. Quota behaviour was tested with counts supplied to
+   the engine, not by filling a quota on a server.
+8. **Advanced question types.** Not touched: captcha, heat map, hot spot, drill down,
+   side-by-side, pick-group-rank order. One thing seen and not fixed: this survey's text grid
+   draws one field per row, so a Qualtrics text matrix with several columns needs checking.
+9. **Web service.** Not built. The nine elements post to panel and quality services, some with
+   keys in the file. Running them needs a server-side request step with an allow list, time
+   limits and a place for the keys that is not the survey definition. That is a decision
+   before it is code.
+10. **Scoring.** A Score read in a field, in a text or inside math is computed. A score nothing
+    reads is not kept as a variable; `WeightedMean` (one use) is not read.
+11. **Header script and CSS.** Header scripts (4 files: three of 66 characters, one analytics
+    tag) are not run. CSS selectors outside the short translated list are left out; in 9 of 18
+    files nothing could be carried because every rule names Qualtrics' own page.
+12. **Conjoint.** Not touched. The four files with a conjoint build it in JavaScript.
+
+And in general:
+
+- **No real export was run in a browser.** The browser tests use files written for them, in
+  the corpus's shapes.
+- The engine-level walk of section 2a was not run again, so "97.2%" is the importer's own
+  inventory, not a behavioural measure.
+- A quota-cell rule was tested through the expression text the editor reads and writes; the
+  visual rule builder in the Studio was not opened to check it shows the cell.
+
