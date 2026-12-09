@@ -18,7 +18,7 @@ test("compatibility: every question in exactly one category, the other elements 
   assert.deepEqual(Object.keys(comp.counts).sort(), Object.keys(COMPAT_LABELS).sort());
   const qs = comp.items.filter((i) => i.feature === "question");
   assert.equal(qs.length, a.canonical!.questions.length, "one line per source question");
-  /* 2026-12-09: the captcha is converted (the link's bot challenge), no longer unsupported */
+  /* 2026-12-10: the captcha is converted (a verification question in place), not unsupported */
   assert.equal(qs.find((i) => i.sourceId === "QID11")!.category, "converted", "the Captcha");
   assert.equal(qs.find((i) => i.sourceId === "QID8")!.category, "configure", "a question carrying custom JavaScript needs configuration");
   assert.ok(comp.items.some((i) => i.category === "configure" && i.feature === "custom_js" && i.sourceId === "QID8"));

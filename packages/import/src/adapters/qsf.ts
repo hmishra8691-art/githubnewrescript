@@ -391,7 +391,6 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
     if (on(so.BallotBoxStuffingPrevention) && behave === "Redirect" && typeof so.BallotBoxStuffingPreventionURL === "string" && so.BallotBoxStuffingPreventionURL) opt("BallotBoxStuffingPrevention", "partial", "a second visit is refused, but is not sent to the source's redirect address");
     else opt("BallotBoxStuffingPrevention", "imported", on(so.BallotBoxStuffingPrevention) ? "one response per respondent" : "retakes allowed");
   }
-  if ([...questions.values()].some((x) => /^Captcha\b/.test(x.sourceType))) options.botChallenge = true;
   if (so.RecaptchaV3 !== undefined) { options.botChallenge = options.botChallenge || on(so.RecaptchaV3); opt("RecaptchaV3", "imported", on(so.RecaptchaV3) ? "the survey link's own bot challenge is switched on (it is not reCAPTCHA)" : undefined); }
   if (str(so.SurveyTermination) === "Redirect" && typeof so.EOSRedirectURL === "string" && so.EOSRedirectURL.trim()) {
     const url = qsfText(so.EOSRedirectURL.trim());
@@ -411,7 +410,7 @@ export function readQsf(text: string, fileName: string, fp: string): CanonicalSu
   if (on(so.PasswordProtection)) opt("PasswordProtection", "unsupported", "a survey password — set the link's access to “password” and choose one");
   if (on(so.ResponseSummary)) opt("ResponseSummary", "unsupported", "a summary of the respondent's answers at the end");
   if (str(so.SurveyExpiration) && !/^none$/i.test(str(so.SurveyExpiration)) && so.SurveyExpiration !== null) opt("SurveyExpiration", "unsupported", "the survey's opening and closing dates are not in the file — set the fieldwork window by hand");
-  if (on(so.RelevantID)) opt("RelevantID", "unsupported", "Qualtrics' own fraud score (RelevantID) — the project's quality checks apply instead");
+  if (on(so.RelevantID)) opt("RelevantID", "unsupported", "Qualtrics' own fraud score (RelevantID) is not available — conditions on its fields read the survey's own fraud and duplicate measures, and the project's quality checks apply");
   if (on(so.DetectDuplicateRespondents)) opt("DetectDuplicateRespondents", "unsupported", "Qualtrics' duplicate-respondent detection across surveys");
 
   /* the look and feel's own CSS, and any <style> the header carries: read by the mapper against this survey's page (qualtricsCss.ts) */
@@ -613,13 +612,16 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
     }
     case "Captcha":
       /*
-       * 2026-12-09: a captcha question asks nothing of the respondent that is data — it is there to stop automated
-       * visits. The survey's link has its own challenge for that (deployment.access.botChallenge), which does the job
-       * before the first page instead of on one. So the question becomes that setting, and a hidden variable keeps
-       * its place in the data map.
+       * 2026-12-10: a captcha question is a check at a place the author chose. It becomes the survey's own
+       * verification question there (engine verification.ts): a word drawn as a picture that the respondent types,
+       * and the page does not move on until it matches. (2026-12-09 had made it a hidden variable and switched on
+       * the link's challenge, which runs somewhere else and needs keys the project may not have.)
        */
-      set("hidden"); notes.push("a captcha — the survey link's own bot challenge is switched on instead");
-      issues.push({ location: qid, type: "converted", severity: "low", message: `${q.variable} is a Qualtrics captcha. The survey link's own bot challenge is switched on instead; it runs before the first page, not on this one (it is not reCAPTCHA).`, suggestion: "Check the link's access settings.", autoAttempted: true, refs: [qid] });
+      set("text"); q.required = true;
+      q.settings = { ...(q.settings ?? {}), verification: { kind: "typed", onFail: "block" } };
+      if (!plainText(q.text)) q.text = "Please confirm you are a person.";
+      notes.push("a captcha — imported as a verification question (a word to type from a picture)");
+      issues.push({ location: qid, type: "converted", severity: "low", message: `${q.variable} is a Qualtrics captcha. It is now a verification question in the same place: the respondent types a word shown as a picture, and cannot continue until it matches. It is the survey's own check, not reCAPTCHA.`, suggestion: "Preview the page. The link's bot challenge can be switched on as well, in the deployment's access settings.", autoAttempted: true, refs: [qid] });
       break;
     case "DD": case "HL":
       set("unknown"); confidence = "unsupported";
@@ -709,9 +711,41 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
   } else if (vt === "AllRanks" || vt === "ChoicesTotal" || vt === "ForceResponse") {
     /* carried by the type itself: a required ranking ranks everything, a constant sum reads ChoiceTotal above */
     if (vt === "AllRanks" && !q.required) { notes.push("“all ranks” without force response — imported as optional"); inventory.push({ feature: "validation", sourceId: `${qid} AllRanks`, status: "partial", note: "rank-all is enforced only when the question is required" }); }
+  } else if (vt === "AITextAnalysis") {
+    /* carried below, with the same setting on any other validation type */
   } else if (vt && vt !== "None") {
     notes.push(`validation type ${vt} was not carried`);
     inventory.push({ feature: "validation", sourceId: `${qid} ${vt}`, status: "unsupported", note: `validation type ${vt}` });
+  }
+
+  /*
+   * 2026-12-10 — "AI TEXT ANALYSIS" on a text answer: Qualtrics reads the answer for nonsense. The counterpart here is
+   * the quality engine's open-end checks (gibberish, generic, too short, pasted, machine-like); the mapper switches
+   * them on for the survey. They flag the response for the reviewer — they do not stop the respondent on the page.
+   * On a number, an e-mail address or a postcode the setting has nothing to read and is dropped.
+   */
+  const ai = str(val.AITextAnalysis);
+  if (ai && !/^(off|none|false|0)$/i.test(ai)) {
+    const texty = (q.kind === "text" || q.kind === "textarea") && !(vt === "ContentType" && str(val.ContentType));
+    if (texty) {
+      q.settings = { ...(q.settings ?? {}), openEndChecks: true };
+      notes.push("Qualtrics AI text analysis — the survey's open-end quality checks read this answer");
+      inventory.push({ feature: "validation", sourceId: `${qid} AITextAnalysis`, status: "partial", note: "the open-end quality checks flag the answer for review; they do not stop the respondent on the page" });
+    } else inventory.push({ feature: "validation", sourceId: `${qid} AITextAnalysis`, status: "imported", note: "nothing for it to read on this answer type; the content validation applies" });
+  }
+
+  /*
+   * 2026-12-10 — AN INSTRUCTED-RESPONSE ATTENTION CHECK: a single-choice question whose text is an instruction naming
+   * exactly one of its own answers ("For this question, please select “Blue”"). Deliberately narrow: a question that
+   * asks something (it has a question mark) with an "if none apply, select None" hint is not one.
+   */
+  if ((q.kind === "single" || q.kind === "dropdown") && q.options.length >= 2) {
+    const want = instructedAnswer(plainText(q.text), q.options.map((o) => ({ id: o.sourceId, label: plainText(o.label) })));
+    if (want) {
+      q.attentionCheck = { kind: "instruction", expected: [want] };
+      notes.push("recognised as an attention check (an instructed response)");
+      issues.push({ location: qid, type: "converted", severity: "low", message: `${q.variable} reads as an attention check: its text tells the respondent which answer to select. It is marked as one, so the quality checks count a wrong answer against the response.`, suggestion: "Confirm it is an attention check; remove the mark in the question's quality settings if it is not.", autoAttempted: true, refs: [qid] });
+    }
   }
 
   /* option randomization: a plain shuffle, or the advanced scheme — fixed positions, a random subset, undisplayed choices */
@@ -887,6 +921,47 @@ export function qsfFieldValue(value: string): { source: "expression" | "static";
 }
 
 /* ------------------------------------------------------------ logic */
+
+/**
+ * QUALTRICS' OWN RESPONDENT FIELDS, READ AS THE SURVEY'S OWN MEASURES (2026-12-10).
+ *
+ * A Qualtrics survey branches on fields its platform fills: a reCAPTCHA score, the RelevantID fraud and duplicate
+ * scores, the ballot-box flag, the time since the start, the channel, the language. Imported as plain embedded
+ * fields nothing ever filled them, so every such branch — "screen out when the fraud score is 30 or more" — read an
+ * empty value and never acted. Each is a behaviour value here (schema timer.ts BEHAVIOR_SOURCES), filled during the
+ * interview from what this platform itself observes. They are NOT the Qualtrics numbers: the scale is matched
+ * (0–1, 0–130, 0–100) so the file's thresholds keep their meaning, and the report says what stands behind each.
+ * A comparison the measure cannot answer (a channel other than preview, "is empty") is left as the field it was.
+ */
+function ownMeasure(field: string, op: COp, right: string | number | undefined): { expr: CExpr; what: string; limit: string } | null {
+  const cmp = (id: string, o: COp, value: string | number): CExpr => ({ t: "cmp", ref: { kind: "behavior", id }, op: o, value });
+  const numeric = typeof right === "number" && (op === "eq" || op === "ne" || op === "gt" || op === "gte" || op === "lt" || op === "lte");
+  const truth = (): boolean | null => {
+    if (op !== "eq" && op !== "ne") return null;
+    const v = String(right ?? "").trim().toLowerCase();
+    const yes = v === "true" || v === "1" || v === "yes" ? true : v === "false" || v === "0" || v === "no" ? false : null;
+    return yes === null ? null : op === "eq" ? yes : !yes;
+  };
+  switch (field) {
+    case "Q_TotalDuration":
+      return numeric ? { expr: cmp("elapsed", op, right as number), what: "the seconds since the interview started", limit: "It counts while the page is open, as the Qualtrics field does." } : null;
+    case "Q_RecaptchaScore":
+      return numeric ? { expr: cmp("human_score", op, right as number), what: "the survey's own human score (1 = no doubt, 0 = automated)", limit: "It is this platform's session-doubt measure, not Google's reCAPTCHA score, and it has little evidence on the first pages of an interview." } : null;
+    case "Q_RelevantIDFraudScore":
+      return numeric ? { expr: cmp("fraud_score", op, right as number), what: "the survey's own fraud score (0–130, higher is worse)", limit: "It is built from this platform's doubt measure and its duplicate signal, not from RelevantID." } : null;
+    case "Q_RelevantIDDuplicateScore":
+      return numeric ? { expr: cmp("duplicate_score", op, right as number), what: "the survey's own duplicate score (100 when this browser has finished the survey before, else 0)", limit: "It recognises the same browser only; the quality checks look for other duplicates after the interview." } : null;
+    case "Q_RelevantIDDuplicate": case "Q_BallotBoxStuffing": {
+      const t = truth();
+      return t === null ? null : { expr: cmp("duplicate", t ? "eq" : "ne", "true"), what: "whether this browser has finished the survey before", limit: "It recognises the same browser only; the quality checks look for other duplicates after the interview." };
+    }
+    case "Q_CHL":
+      return (op === "eq" || op === "ne") && String(right ?? "").trim().toLowerCase() === "preview" ? { expr: cmp("channel", op, "preview"), what: "whether the survey is open in preview", limit: "Other Qualtrics channels (email, anonymous link, QR) have no counterpart and stay as the field." } : null;
+    case "Q_Language":
+      return (op === "eq" || op === "ne") && typeof right === "string" && right.trim() ? { expr: cmp("language", op, right.trim().toLowerCase()), what: "the language the interview is shown in", limit: "Language codes are compared in lower case; check the code matches the survey's languages." } : null;
+    default: return null;
+  }
+}
 
 const OPS: Record<string, COp> = {
   Selected: "selected", NotSelected: "notSelected", Displayed: "displayed", NotDisplayed: "notDisplayed",
@@ -1190,6 +1265,11 @@ function readExpressionPlain(x: Json, location: string, issues: Issue[]): CExpr 
   if (lt === "EmbeddedField") {
     const field = str(x.LeftOperand).replace(/^e:\/\/Field\//, "");
     if (!field) return raw("no embedded field named");
+    const own = ownMeasure(field, op, right);
+    if (own) {
+      issues.push({ location, type: "converted", severity: "low", message: `A condition on the Qualtrics field ${field} now reads ${own.what}. ${own.limit}`, suggestion: "Check the threshold suits the survey's own measure.", autoAttempted: true });
+      return own.expr;
+    }
     return { t: "cmp", ref: { kind: "embedded", id: field }, op, ...(right !== undefined ? { value: right } : {}) };
   }
   if (lt === "LoopAndMerge") {
@@ -1330,6 +1410,22 @@ function scoreExpression(sc: string): string | null {
   if (!terms) return null;
   if (!terms.length) return "0";
   return terms.map((t) => `if({{@${t.qid}${t.row !== undefined ? `[${t.row}]` : ""}}} == "${String(t.code).replace(/["\\]/g, "\\$&")}", ${t.grade}, 0)`).join(" + ");
+}
+
+/** the answer an instruction names, when the text is an instruction and names exactly one of the answers; else null */
+export function instructedAnswer(text: string, options: { id: string; label: string }[]): string | null {
+  if (!text || text.includes("?") || text.length > 400) return null;
+  const norm = (x: string) => x.toLowerCase().replace(/[“”"'‘’.,!]/g, "").replace(/\s+/g, " ").trim();
+  const re = /\b(?:select|choose|pick|mark|click(?:\s+on)?|answer|check)\s+(?:the\s+(?:option|answer|response|word|box|number)\s+)?(?:that says\s+|labell?ed\s+)?[“"'‘]?(.{1,60}?)[”"'’]?(?=\s+(?:for|in|on|as|to|here|from|below|so)\b|[.,;!]|$)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    /* "if you …, select X" is a hint, not an instruction */
+    if (/\bif\b[^.!;]*$/i.test(text.slice(0, m.index))) continue;
+    const want = norm(m[1]);
+    const hits = options.filter((o) => norm(o.label) === want);
+    if (want && hits.length === 1) return hits[0].id;
+  }
+  return null;
 }
 
 function embeddedField(e: Json, fid: string, issues: Issue[]): CanonicalEmbeddedField | null {

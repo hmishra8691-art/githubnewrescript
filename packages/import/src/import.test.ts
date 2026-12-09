@@ -129,9 +129,9 @@ test("QSF: risks are explicit — JavaScript, unsupported types and flow element
   assert.ok(!rep.risks.high.some((i) => /QID8 · JavaScript/.test(i.location)), "a script that runs here is not a high risk");
   assert.ok([...rep.risks.medium, ...rep.risks.low].some((i) => /QID8 · JavaScript/.test(i.location)), "but it is said, on the question");
   assert.ok(!rep.risks.high.some((i) => /QID5 · JavaScript/.test(i.location)), "the empty template on QID5 is not flagged");
-  /* 2026-12-09: the fixture's captcha is the link's bot challenge now, with a hidden variable in its place — not a high risk, and no placeholder */
+  /* 2026-12-10: the fixture's captcha is a verification question in its place — not a high risk, and no placeholder */
   assert.ok(!rep.risks.high.some((i) => /captcha/i.test(i.message)));
-  assert.equal(a.result!.def!.deployment.access.botChallenge, true);
+  assert.deepEqual((find(a.result!.def!, "QID11").settings as { verification?: unknown }).verification, { kind: "typed", onFail: "block" });
   assert.ok(!find(a.result!.def!, "QID11").text.includes("Not migrated"));
   assert.equal(find(a.result!.def!, "QID10").variant, "upload.signature", "a Qualtrics signature is a signature here");
   assert.ok(rep.risks.high.some((i) => /WebService/.test(i.message)));

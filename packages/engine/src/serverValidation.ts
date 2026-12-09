@@ -202,7 +202,8 @@ export function checkSubmission(input: SubmissionInput): SubmissionCheck {
    */
   const device = deviceClass(prior.device);
   setBehavior(state, { asserted: true, ...(device ? { device } : {}) });
-  const unknownBehavior = new Set(["time_on_page", "elapsed", ...(device ? [] : ["device"])]);
+  /* 2026-12-10: the respondent-verification values are the browser's measurement too */
+  const unknownBehavior = new Set(["time_on_page", "elapsed", "human_score", "fraud_score", "duplicate", "duplicate_score", "verified", "channel", "language", ...(device ? [] : ["device"])]);
   if (readsBehavior(def.questions, unknownBehavior) || readsBehavior(def.flow, unknownBehavior) || readsBehavior((def as { displayRules?: unknown }).displayRules, unknownBehavior)) {
     soft.push({ severity: "soft", code: "client_asserted", message: `the survey has conditions on ${[...unknownBehavior].join(" / ")} — measured in the browser; the replay takes the answers they decide as posted` });
   }

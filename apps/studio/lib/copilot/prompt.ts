@@ -9,6 +9,7 @@ import { COPILOT_QUAL_SYNTHESIS_GUIDE, qualSynthesisIntent } from "./qualSynthes
 import { COPILOT_INTEGRATIONS_GUIDE, integrationsIntent } from "./integrationsGuide.ts";
 import { COPILOT_AUDIENCE_GUIDE, audienceIntent } from "./audienceGuide.ts";
 import { COPILOT_QUALITY_GUIDE, qualityIntent } from "./qualityGuide.ts";
+import { COPILOT_VERIFICATION_GUIDE, verificationIntent } from "./verificationGuide.ts";
 import { COPILOT_FLOW_LOGIC_GUIDE, flowLogicIntent } from "./flowLogicGuide.ts";
 import { COPILOT_ASSESSMENT_GUIDE, assessmentIntent } from "./assessmentGuide.ts";
 import { REPORTING_GUIDE } from "./reportingGuide.ts";
@@ -576,6 +577,8 @@ export function copilotUserPrompt(input: {
   assessment?: boolean;
   /** documents and reports — sent when the request names one (reportingIntent) */
   reporting?: boolean;
+  /** verification questions, attention checks and the survey's respondent signals — sent when the request names one (verificationIntent) */
+  verification?: boolean;
   /** 2026-10-22 (#11): the qualitative-synthesis guide — absent = read from the message (a staged item sets every switch itself) */
   qualSynthesis?: boolean;
   /** the plan stage: no action guides (the items carry them) */
@@ -625,6 +628,8 @@ export function copilotUserPrompt(input: {
     if (input.audience ?? audienceIntent(input.message)) parts.push(COPILOT_AUDIENCE_GUIDE);
     /* S5b (TE-12/13): the quality checks, the telemetry switches and read-only script timing (set_quality_settings) */
     if (input.quality ?? qualityIntent(input.message)) parts.push(COPILOT_QUALITY_GUIDE);
+    /* 2026-12-10: verification questions, attention checks, branching on the survey's own respondent signals */
+    if (input.verification ?? verificationIntent(input.message)) parts.push(COPILOT_VERIFICATION_GUIDE);
     /* 2026-11-07: branches that name themselves, existing blocks into paths, ternary text / options */
     if (input.flowLogic ?? flowLogicIntent(input.message)) parts.push(COPILOT_FLOW_LOGIC_GUIDE);
     /* 2026-10-25 (K4, ported 2026-10-29): scored tests — the answer key and the paper's marking; results are computed, never written */

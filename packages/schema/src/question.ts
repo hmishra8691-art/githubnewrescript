@@ -1075,6 +1075,14 @@ const QuestionObject = z.object({
        */
       autoNext: z.boolean().optional(),
       /**
+       * A VERIFICATION QUESTION (2026-12-10): an open-text question that asks the respondent to do something a
+       * person does without thinking and a form-filling script does not — type a word that is shown, or count the
+       * shapes in a small picture. The task is drawn per respondent from the response seed (engine verification.ts).
+       * `onFail: "block"` keeps the page until it is done right (what a captcha does); `"flag"` lets the interview
+       * continue and records the failure for the quality review and for conditions (`verified`).
+       */
+      verification: z.object({ kind: z.enum(["typed", "count"]).default("typed"), onFail: z.enum(["block", "flag"]).default("block") }).optional(),
+      /**
        * TASK PAGING (2026-11-12) for a design-driven question (CBC, MaxDiff, menu-based, rating-based conjoint):
        * absent / "one" = one task on screen at a time, stepped with the page's own Next and Back; "all" = every task
        * stacked on the page. Presentation only — the stored answer is the same object keyed by task either way.

@@ -1,6 +1,7 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
 import type { CanonicalSurvey, CExpr, CFlow } from "./canonical.js";
 import type { MapResult } from "./map.js";
+import type { BehaviorSnapshot } from "@rescript/engine";
 import { walkSurvey, readByOthers } from "./verify.js";
 import { exprText } from "./review.js";
 
@@ -52,9 +53,38 @@ export interface BehaviourReport {
   error?: string;
 }
 
-type Force = { values: Record<string, unknown>; embedded: Record<string, string>; given: string[] };
+type Force = { values: Record<string, unknown>; embedded: Record<string, string>; given: string[]; behavior?: BehaviorSnapshot };
 /** how many draws a scenario inside a randomizer tries before it is called not testable */
 const DRAWS = 16;
+
+/** the measured value that makes a behaviour comparison come out `met`; null when it cannot be chosen */
+function driveBehavior(id: string, op: string, value: unknown, met: boolean): BehaviorSnapshot | null {
+  const n = Number(value);
+  if (id === "channel" || id === "language") {
+    if ((op !== "eq" && op !== "ne") || typeof value !== "string") return null;
+    const v = (op === "eq") === met ? value : id === "channel" ? (value === "live" ? "preview" : "live") : `${value}-x`;
+    return id === "channel" ? { channel: v } : { language: v };
+  }
+  if (id === "duplicate" || id === "verified") {
+    if (op !== "eq" && op !== "ne") return null;
+    const v = ((op === "eq") === met) === (String(value) === "true");
+    return id === "duplicate" ? { duplicate: v } : { verified: v };
+  }
+  if (!Number.isFinite(n) || !["eq", "ne", "gt", "gte", "lt", "lte"].includes(op)) return null;
+  const holds = (v: number) => (op === "eq" ? v === n : op === "ne" ? v !== n : op === "gt" ? v > n : op === "gte" ? v >= n : op === "lt" ? v < n : v <= n) === met;
+  /* each candidate is a snapshot and the value the engine will read from it (timers.ts behaviorValue) */
+  const hundredths = Array.from({ length: 101 }, (_, k) => k / 100);
+  const candidates: [BehaviorSnapshot, number][] =
+    id === "elapsed" ? [n - 1, n, n + 1].filter((v) => v >= 0).map((v) => [{ elapsed: v }, v])
+    : id === "time_on_page" ? [n - 1, n, n + 1].filter((v) => v >= 0).map((v) => [{ timeOnPage: v }, v])
+    : id === "human_score" ? hundredths.map((h) => [{ humanScore: h }, h])
+    : id === "fraud_score" ? hundredths.map((h) => [{ humanScore: h, duplicate: false }, Math.round((1 - h) * 100)])
+    : id === "duplicate_score" ? [[{ duplicate: false }, 0], [{ duplicate: true }, 100]]
+    : [];
+  /* the mildest snapshot that does it: a clean respondent when a clean one will do */
+  const ordered = id === "human_score" || id === "fraud_score" ? [...candidates].reverse() : candidates;
+  return ordered.find(([, v]) => holds(v))?.[0] ?? null;
+}
 
 export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: number; budgetMs?: number; replay?: boolean } = {}): BehaviourReport {
   const def = m.def as SurveyDefinition | null;
@@ -105,7 +135,7 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
       const bad = parts.find((p) => typeof p === "string");
       if (bad) return bad as string;
       const f: Force = { values: {}, embedded: {}, given: [] };
-      for (const p of parts as Force[]) { for (const [k, v] of Object.entries(p.values)) { if (k in f.values && JSON.stringify(f.values[k]) !== JSON.stringify(v)) return "two parts need different answers to one question"; f.values[k] = v; } Object.assign(f.embedded, p.embedded); f.given.push(...p.given); }
+      for (const p of parts as Force[]) { for (const [k, v] of Object.entries(p.values)) { if (k in f.values && JSON.stringify(f.values[k]) !== JSON.stringify(v)) return "two parts need different answers to one question"; f.values[k] = v; } Object.assign(f.embedded, p.embedded); if (p.behavior) f.behavior = { ...(f.behavior ?? {}), ...p.behavior }; f.given.push(...p.given); }
       return f;
     }
     const r = e.ref;
@@ -126,6 +156,11 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
         return { values: {}, embedded: { [r.id]: String(v) }, given: [`ED.${r.id} = ${v}`] };
       }
       return "an embedded-data comparison the scenario builder cannot drive";
+    }
+    if (r.kind === "behavior") {
+      /* 2026-12-10: a value the interview measures (the channel, the human score, a repeat visit): the scenario holds it for the walk */
+      const b = driveBehavior(r.id, e.op, e.value, met);
+      return b ? { values: {}, embedded: {}, given: [`${r.id} = ${String(Object.values(b)[0])}`], behavior: b } : `a ${r.id} condition the scenario builder cannot drive`;
     }
     if (r.kind !== "question") return `a ${r.kind} condition`;
     const src = byId.get(r.id); const q = qOf(r.id);
@@ -187,6 +222,7 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
   const merge = (f: Force, p: Force): Force | string => {
     for (const [k, v] of Object.entries(p.values)) { if (k in f.values && JSON.stringify(f.values[k]) !== JSON.stringify(v)) return "two parts need different answers to one question"; f.values[k] = v; }
     for (const [k, v] of Object.entries(p.embedded)) { if (k in f.embedded && f.embedded[k] !== v) return "two parts need different values of one field"; f.embedded[k] = v; }
+    if (p.behavior) f.behavior = { ...(f.behavior ?? {}), ...p.behavior };
     f.given.push(...p.given);
     return f;
   };
@@ -265,7 +301,7 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
      * testable, never a pass by absence.
      */
     const group = target && rid.get(target) ? drawGroup.get(rid.get(target)!) : undefined;
-    const walkOnce = (seed: number, wide = false) => walkSurvey(def, "deepest", seed, { force: f.values, embedded: f.embedded, readBy, wide, ...(target && rid.get(target) ? { stopAfter: rid.get(target) } : {}) });
+    const walkOnce = (seed: number, wide = false) => walkSurvey(def, "deepest", seed, { force: f.values, embedded: f.embedded, ...(f.behavior ? { behavior: f.behavior } : {}), readBy, wide, ...(target && rid.get(target) ? { stopAfter: rid.get(target) } : {}) });
     let w = walkOnce(7);
     let seedUsed = 7, wideUsed = false;
     if (group) {
@@ -283,7 +319,7 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
       const f2 = drive({ t: "group", op: "and", children: [...anc, e] }, true);
       if (typeof f2 !== "string") {
         for (const wide of [false, true]) {
-          const w2 = walkSurvey(def, "deepest", 7, { force: f2.values, embedded: f2.embedded, readBy, wide, stopAfter: rid.get(s.expect.shown) });
+          const w2 = walkSurvey(def, "deepest", 7, { force: f2.values, embedded: f2.embedded, ...(f2.behavior ? { behavior: f2.behavior } : {}), readBy, wide, stopAfter: rid.get(s.expect.shown) });
           if (w2.seen.has(rid.get(s.expect.shown) ?? "")) { w = w2; f = f2; seedUsed = 7; wideUsed = wide; break; }
         }
       }
@@ -309,10 +345,11 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
     if (s.expect.end) { const ok = s.expect.end.startsWith("not ") ? w.end !== s.expect.end.slice(4) : w.end === s.expect.end; pass &&= ok; obs.push(`ended ${w.end}`); }
     if (w.error) { pass = false; obs.push(`engine error: ${w.error}`); }
     let replay: ScenarioReplay | undefined;
-    if (pass && opts.replay) {
+    /* a scenario that holds a measured value has no replay: the server measures that itself */
+    if (pass && opts.replay && !f.behavior) {
       /* the same walk, carried to the end of the interview, so a test has every answer and not only the first pages' */
       try {
-        const full = walkSurvey(def, "deepest", seedUsed, { force: f.values, embedded: f.embedded, readBy, wide: wideUsed, keepState: true });
+        const full = walkSurvey(def, "deepest", seedUsed, { force: f.values, embedded: f.embedded, ...(f.behavior ? { behavior: f.behavior } : {}), readBy, wide: wideUsed, keepState: true });
         if (full.state && !full.error) replay = {
           answers: JSON.parse(JSON.stringify(full.state.answers)) as Record<string, unknown>, embedded: { ...f.embedded }, seed: seedUsed,
           ...(s.expect.shown && rid.get(s.expect.shown) ? { shown: rid.get(s.expect.shown) } : {}), ...(s.expect.hidden && rid.get(s.expect.hidden) ? { hidden: rid.get(s.expect.hidden) } : {}),

@@ -823,3 +823,118 @@ question, and is now accepted for all.
 - Auto-advance and "was displayed" were tested in the engine and through the import; neither has a browser check
   of its own in this pass.
 
+## 10. Respondent verification: fraud fields, a verification question, AI text analysis, attention checks (sixth pass, 10 December)
+
+### What Qualtrics has and what stands for it here
+
+| Qualtrics | Here, before this pass | Here, now |
+|---|---|---|
+| Captcha question | a hidden variable, and the link's bot challenge switched on (needs keys) | a verification question in the same place: a word drawn as a picture that the respondent types; the page holds until it matches |
+| reCAPTCHA v3 score (`Q_RecaptchaScore`) | an empty field; the branch never acted | the behaviour value `human_score` (0–1), from the session-doubt measure |
+| RelevantID fraud score (`Q_RelevantIDFraudScore`) | empty | `fraud_score` (0–130): the doubt measure, plus 30 when the browser is a repeat |
+| RelevantID duplicate (`Q_RelevantIDDuplicate`, `…DuplicateScore`) | empty | `duplicate` (true/false), `duplicate_score` (0 or 100) |
+| Ballot-box stuffing (`Q_BallotBoxStuffing`) | empty | `duplicate` |
+| `Q_TotalDuration` in a condition | empty | `elapsed`, the seconds since the start |
+| `Q_CHL` = preview | empty | `channel` (live, test, preview) |
+| `Q_Language` in a condition | empty | `language` |
+| "AI text analysis" validation on a text answer | reported as not carried | the open-end quality checks are switched on for the survey |
+| Instructed-response attention check | an ordinary question | marked as an attention check with the answer that passes |
+
+None of these is the Qualtrics number. The scale of each is matched so that a threshold written in the file
+(`< 0.5`, `>= 30`, `>= 75`) keeps its meaning, and every converted condition is reported with what stands behind it.
+
+### The behaviour values
+
+`human_score`, `fraud_score`, `duplicate`, `duplicate_score`, `verified`, `channel` and `language` are new
+behaviour sources (schema `timer.ts`), beside `elapsed`, `time_on_page` and `device`. Any condition can read them:
+display logic, a branch, a skip, a quota. The Runner fills them at every page:
+
+- `human_score` is 1 minus the session's doubt (quality `sessionDoubt`, 0–100) as a fraction; 0 in a live
+  interview when the browser reports it is driven by automation (`navigator.webdriver`).
+- `duplicate` is a marker in the browser's storage, written when a live interview of this survey ends and read at
+  the start of the next. Never in preview or test.
+- `verified` is true once a verification question was answered right, false when one was answered wrong.
+
+The server accepts the browser's word for these, as it does for `elapsed` and `device`: it cannot measure them
+itself.
+
+### The verification question
+
+An open-text question with `settings.verification {kind: typed | count, onFail: block | flag}` (engine
+`verification.ts`). `typed` draws one of twenty words letter by letter; `count` draws three to seven shapes. The
+task comes from the response seed and the question id, so a reload, a resume and the server's own validation all
+see the same one. `block` holds the page (empty: "Please type the word to continue."; wrong: "That does not match
+the word in the picture."), on the page and again on the server. `flag` lets the interview go on; the result is
+recorded with the adaptive challenges, where the rule `challenge.failed` reads it. Studio has a "Verification
+question" switch on text questions, with the task and what a wrong answer does.
+
+### Import
+
+- A condition on an embedded field named above becomes a behaviour condition. A comparison the measure cannot
+  answer (a channel other than preview, "is empty") stays the field it was.
+- A Captcha question becomes a verification question (`typed`, `block`, required). It no longer switches on the
+  link's challenge; the reCAPTCHA v3 survey option still does.
+- `AITextAnalysis` on a text or essay question switches on six open-end rules for the survey
+  (`openend.gibberish`, `generic`, `too_short`, `repeated`, `pasted`, `machine`). On a number, an e-mail address or
+  a postcode there is nothing for it to read and the content validation stands alone.
+- A single-choice question with no question mark in its text, whose text tells the respondent to select exactly
+  one of its own answers and is not an "if …, select …" hint, is marked `attentionCheck {kind: instruction}`.
+
+### Intelligent Mode
+
+Two actions, `set_verification` and `set_attention_check` (engine `securityActions.ts`), `botChallenge` on
+`set_deployment`, and a guide sent when a request names a captcha, bots, fraud, duplicates or an attention check.
+The guide says what the values are and that this is not reCAPTCHA.
+
+### Measured on the 134 files
+
+| | files | items |
+|---|---|---|
+| Conditions on Qualtrics' fraud, duration, channel and language fields, now behaviour conditions | 72 | 372 |
+| Captcha questions, now verification questions | 5 | 5 |
+| Text questions with AI text analysis, now under the open-end checks | 9 | 27 |
+| Instructed-response questions marked as attention checks | 3 | 4 |
+
+By field: `Q_CHL` 119, `Q_TotalDuration` 58, `Q_RecaptchaScore` 52, `Q_BallotBoxStuffing` 45,
+`Q_RelevantIDDuplicate` 30, `Q_RelevantIDDuplicateScore` 30, `Q_RelevantIDFraudScore` 30, `Q_Language` 8.
+
+High findings stay at 1,029 and medium at 1,690; 106 files pass the publish check, as before. These conversions
+were never high findings: the fields were imported as ordinary embedded data and reported as nothing at all, which
+is why the branches were silently dead.
+
+### What changes for a respondent
+
+These branches now act. In 72 of the files a live respondent whose session the survey doubts, or whose browser has
+finished the survey before, is sent where the file sends a Qualtrics-flagged respondent, usually to a screen-out.
+Before this pass nobody was. Preview and test runs are never marked as duplicates.
+
+### Limits
+
+- `human_score` has little to go on during the first pages: a session starts at 1 and loses score as evidence
+  arrives. A reCAPTCHA branch placed before the first question, which is where most of the 52 are, will pass
+  nearly everyone. Qualtrics has the score at that point; this survey does not.
+- `duplicate` knows one browser. A cleared storage, a private window or another device is a new respondent to it.
+  The quality checks look for duplicate devices, networks and answers after the interview, not during it.
+- `fraud_score` is two measures added together to fit a scale. It has not been compared with RelevantID on real
+  respondents, and cannot be without them.
+- The verification question stops a script that fills fields by position. It does not stop a person, and it does
+  not stop a language-model agent in a real browser; the word is also given to screen readers so that every
+  respondent can pass. Nothing drawn on a page does more.
+- The open-end checks flag a response for review after the interview. Qualtrics asks the respondent to rewrite the
+  answer on the page; nothing here does that.
+- An attention-check row inside a grid ("select Disagree for this row") is not recognised: the mark is per
+  question. Four such rows were seen in the corpus.
+- `Q_TotalDuration` piped into text or a field value (103 uses in 3 files) is still an empty field; only
+  conditions were converted.
+- `Q_CHL` values other than preview (5 conditions) stay embedded fields with nothing filling them.
+- The link's bot challenge is Cloudflare Turnstile and needs the project's keys. It is not reCAPTCHA.
+
+### Tests
+
+Engine `verification.test.ts` (6): the task is stable per respondent, grading, block and flag, each behaviour
+value in a condition, both actions. Import `qsfPending.test.ts` (19, three new): the eight field conversions judged
+in the engine for a clean and a doubtful respondent, the captcha, AI text analysis and attention checks. Studio
+`verificationGuide.test.ts` (3). Browser `qsf-verification-page-test.mjs` (9): the picture and its prompt, empty
+and wrong refused, right accepted, the fraud branches let a first-time person through, a duration branch the
+respondent meets ends the survey, the channel condition. The duplicate marker is live-only and is covered in the
+engine test, not in the browser.

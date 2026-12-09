@@ -7,6 +7,7 @@ import { COPILOT_AI_INTERVIEW_GUIDE } from "./copilot/aiInterviewGuide.ts";
 import { COPILOT_INTEGRATIONS_GUIDE } from "./copilot/integrationsGuide.ts";
 import { COPILOT_AUDIENCE_GUIDE } from "./copilot/audienceGuide.ts";
 import { COPILOT_QUALITY_GUIDE } from "./copilot/qualityGuide.ts";
+import { COPILOT_VERIFICATION_GUIDE } from "./copilot/verificationGuide.ts";
 import { COPILOT_ASSESSMENT_GUIDE } from "./copilot/assessmentGuide.ts";
 import { REPORTING_GUIDE } from "./copilot/reportingGuide.ts";
 
@@ -31,7 +32,7 @@ import { REPORTING_GUIDE } from "./copilot/reportingGuide.ts";
  */
 
 /** the guides, in the order `copilotUserPrompt` adds them */
-export const COPILOT_STABLE_GUIDES: readonly string[] = [COPILOT_UX_GUIDE, COPILOT_ANALYSIS_GUIDE, COPILOT_TRANSLATION_GUIDE, COPILOT_QUOTA_GUIDE, COPILOT_LIST_FILL_GUIDE, COPILOT_METHODS_GUIDE, COPILOT_FINDINGS_GUIDE, COPILOT_RESEARCH_GUIDE, COPILOT_QUAL_GUIDE, COPILOT_AI_INTERVIEW_GUIDE, COPILOT_INTEGRATIONS_GUIDE, COPILOT_AUDIENCE_GUIDE, COPILOT_QUALITY_GUIDE, COPILOT_FLOW_LOGIC_GUIDE, COPILOT_ASSESSMENT_GUIDE, REPORTING_GUIDE];
+export const COPILOT_STABLE_GUIDES: readonly string[] = [COPILOT_UX_GUIDE, COPILOT_ANALYSIS_GUIDE, COPILOT_TRANSLATION_GUIDE, COPILOT_QUOTA_GUIDE, COPILOT_LIST_FILL_GUIDE, COPILOT_METHODS_GUIDE, COPILOT_FINDINGS_GUIDE, COPILOT_RESEARCH_GUIDE, COPILOT_QUAL_GUIDE, COPILOT_AI_INTERVIEW_GUIDE, COPILOT_INTEGRATIONS_GUIDE, COPILOT_AUDIENCE_GUIDE, COPILOT_QUALITY_GUIDE, COPILOT_FLOW_LOGIC_GUIDE, COPILOT_ASSESSMENT_GUIDE, REPORTING_GUIDE, COPILOT_VERIFICATION_GUIDE];
 
 /** Lift each of `guides` found verbatim in `text` out of it: the guides found (in the list's order) and what is left. */
 export function splitStable(text: string, guides: readonly string[]): { stable: string[]; variable: string } {

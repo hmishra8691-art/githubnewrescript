@@ -2,7 +2,7 @@
 import React from "react";
 import type { Question, Option, SurveyDefinition, QuestionColumn, QuestionRow } from "@rescript/schema";
 import { resolveVariant, questionTypeRegistry } from "@rescript/schema";
-import { resolveMediaUrl, zoomModeFor, questionZooms, zoomParadataKey } from "@rescript/engine";
+import { resolveMediaUrl, zoomModeFor, questionZooms, zoomParadataKey, verificationTask } from "@rescript/engine";
 import {
   effectiveQuestion,
   groupSegments,
@@ -71,6 +71,48 @@ import { useTaskPager } from "./taskPager";
 import { GroupedItems, useGroupOpen } from "./OptionGroups";
 // side-effect: every family registers its renderers
 import "./variants";
+
+/**
+ * A VERIFICATION QUESTION'S PICTURE (2026-12-10, engine verification.ts): the word to type, drawn letter by letter,
+ * or the shapes to count. Drawn here as inline SVG — nothing is fetched. The task comes from the response seed, so a
+ * reload shows the same one. A respondent who cannot see the picture is told what it holds (`aria-label`): being
+ * usable by everyone matters more here than being unreadable to a program, which no picture on a page is.
+ */
+function VerificationPicture(p: QRProps) {
+  const task = verificationTask(p.q, p.state.seed);
+  if (!task) return null;
+  let a = (p.state.seed ^ 0x5bd1e995) >>> 0;
+  for (let i = 0; i < p.q.id.length; i++) { a ^= p.q.id.charCodeAt(i); a = Math.imul(a, 0x01000193) >>> 0; }
+  const r = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const W = 260, H = 76;
+  let marks: React.ReactNode;
+  if (task.kind === "typed") {
+    const letters = (task.word ?? "").split("");
+    const step = (W - 40) / Math.max(1, letters.length);
+    marks = letters.map((ch, i) => {
+      const x = 20 + step * i + step / 2, y = 46 + (r() - 0.5) * 12, rot = (r() - 0.5) * 24;
+      return <text key={i} x={x} y={y} textAnchor="middle" fontSize={30} fontFamily="Georgia, serif" fontWeight={700} fill="currentColor" transform={`rotate(${rot.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})`}>{ch}</text>;
+    });
+  } else {
+    const n = task.count ?? 0, step = (W - 30) / Math.max(1, n);
+    marks = Array.from({ length: n }, (_, i) => {
+      const cx = 15 + step * i + step / 2 + (r() - 0.5) * 6, cy = 38 + (r() - 0.5) * 22, s = 10 + r() * 4;
+      if (task.shape === "square") return <rect key={i} x={cx - s} y={cy - s} width={s * 2} height={s * 2} fill="currentColor" />;
+      if (task.shape === "triangle") return <polygon key={i} points={`${cx},${cy - s} ${cx - s},${cy + s} ${cx + s},${cy + s}`} fill="currentColor" />;
+      return <circle key={i} cx={cx} cy={cy} r={s} fill="currentColor" />;
+    });
+  }
+  return (
+    <div className="rs-verify" data-testid="rs-verification" data-rs-verification={task.kind}>
+      <svg role="img" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-label={task.kind === "typed" ? `A picture of the word ${task.word}` : `A picture of ${task.count} ${task.shape}s`}
+        style={{ display: "block", maxWidth: "100%", border: "1px solid currentColor", borderRadius: 8, opacity: 0.9, margin: "4px 0 8px" }}>
+        <line x1={8} y1={18 + r() * 40} x2={W - 8} y2={18 + r() * 40} stroke="currentColor" strokeOpacity={0.25} strokeWidth={2} />
+        {marks}
+      </svg>
+      <p className="rs-verify-prompt" style={{ margin: "0 0 6px" }}>{task.prompt}</p>
+    </div>
+  );
+}
 
 export interface QRProps {
   def: SurveyDefinition;
@@ -3226,8 +3268,8 @@ function QuestionRendererCard(props: QRProps) {
     case "dropdown": body = <Dropdown {...p} />; break;
     case "multi_dropdown": body = <MultiDropdown {...p} />; break;
     case "numeric": body = <NumericInput {...p} />; break;
-    case "open_text": body = <TextInput {...p} />; break;
-    case "long_text": body = <LongText {...p} />; break;
+    case "open_text": body = <><VerificationPicture {...p} /><TextInput {...p} /></>; break;
+    case "long_text": body = <><VerificationPicture {...p} /><LongText {...p} /></>; break;
     case "numeric_list": body = <ListInput {...p} numeric />; break;
     case "text_list": body = <ListInput {...p} numeric={false} />; break;
     case "date": body = <DateInput {...p} />; break;

@@ -26,6 +26,8 @@ export type DeploymentAction = {
   access?: "open" | "password" | "unique_links" | "invitation";
   password?: string | null;
   allowRetake?: boolean;
+  /** 2026-12-10: the challenge at the link, before the first page (runtime botChallenge.ts) */
+  botChallenge?: boolean;
   activeFrom?: string | null;
   activeUntil?: string | null;
   speechInput?: boolean;
@@ -58,7 +60,7 @@ export function coerceDeploymentAction(o: Record<string, unknown>): DeploymentAc
   }
   if (o.password === null || o.password === "") a.password = null;
   else if (typeof o.password === "string") { const p = o.password.trim(); if (p.length < 4 || p.length > 100) return "set_deployment password is 4–100 characters"; a.password = p; }
-  for (const k of ["allowRetake", "speechInput", "speechServer", "anonymous"] as const) {
+  for (const k of ["allowRetake", "botChallenge", "speechInput", "speechServer", "anonymous"] as const) {
     if (o[k] === undefined) continue;
     if (typeof o[k] !== "boolean") return `set_deployment ${k} must be true or false`;
     a[k] = o[k] as boolean;
@@ -69,7 +71,7 @@ export function coerceDeploymentAction(o: Record<string, unknown>): DeploymentAc
     if (d === undefined) return `set_deployment ${k} is a date (YYYY-MM-DD) or an ISO date-time, or null to remove it`;
     a[k] = d;
   }
-  return Object.keys(a).length > 1 ? a : "set_deployment changes nothing — give access, password, allowRetake, activeFrom, activeUntil, speechInput, speechServer or anonymous";
+  return Object.keys(a).length > 1 ? a : "set_deployment changes nothing — give access, password, allowRetake, botChallenge, activeFrom, activeUntil, speechInput, speechServer or anonymous";
 }
 
 class DeploymentActionError extends Error {}
@@ -105,6 +107,11 @@ export function applyDeploymentAction(def: SurveyDefinition, a: DeploymentAction
     next.access.allowRetake = a.allowRetake;
     done.push(a.allowRetake ? "retakes allowed" : "one response per respondent");
     if (a.allowRetake) warnings.push("a respondent can now answer more than once — counts, quotas and incentives see each response separately");
+  }
+  if (a.botChallenge !== undefined && a.botChallenge !== !!cur.access.botChallenge) {
+    next.access.botChallenge = a.botChallenge;
+    done.push(a.botChallenge ? "a bot challenge at the open link, before the first page" : "no bot challenge at the link");
+    if (a.botChallenge) warnings.push("the challenge runs only on an open link, and only when this installation has its challenge keys set — without them the switch does nothing");
   }
   if (a.activeFrom !== undefined) { if (a.activeFrom === null) { delete next.activeFrom; done.push("no opening date"); } else { next.activeFrom = a.activeFrom; done.push(`opens ${a.activeFrom.slice(0, 16).replace("T", " ")} UTC`); } }
   if (a.activeUntil !== undefined) { if (a.activeUntil === null) { delete next.activeUntil; done.push("no closing date"); } else { next.activeUntil = a.activeUntil; done.push(`closes ${a.activeUntil.slice(0, 16).replace("T", " ")} UTC`); } }

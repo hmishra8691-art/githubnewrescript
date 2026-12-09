@@ -40,7 +40,25 @@ export type TimerInput = z.input<typeof Timer>;
  *   device        "mobile" | "tablet" | "desktop" — the runtime's device detection (replayed from the stored class)
  *   timed_out     a timer has run out: `scope` names one timer (question code or page id), absent = any so far
  */
-export const BEHAVIOR_SOURCES = ["time_on_page", "elapsed", "device", "timed_out"] as const;
+/*
+ * RESPONDENT VERIFICATION VALUES (2026-12-10) — what the survey's own checks know about this respondent WHILE the
+ * interview runs, so a branch can act on it ("if the session looks automated, end"). All measured in the browser
+ * (client-asserted on the server, like time_on_page), all the survey's own measures — not a third party's score:
+ *
+ *   human_score      0–1, 1 = nothing in the session so far gives reason to doubt a person is answering. From the
+ *                    session's doubt (quality adaptiveChallenge `sessionDoubt`: pages faster than reading allows, no
+ *                    pointer or key event, machine-speed typing, large pastes, time out of focus) and automation
+ *                    the browser itself reports. At the very start of an interview there is little to go on.
+ *   fraud_score      0–130, the same evidence on the scale a Qualtrics RelevantID fraud score uses (30 and up is
+ *                    "likely fraudulent" there), plus 30 when this browser has already finished this survey
+ *   duplicate        true when this browser has already finished this survey
+ *   duplicate_score  100 when duplicate, else 0
+ *   verified         true once every verification question shown so far was passed, false after one was failed,
+ *                    empty when none has been shown
+ *   channel          "live" | "test" | "preview"
+ *   language         the language the interview is in ("en", "fr" …)
+ */
+export const BEHAVIOR_SOURCES = ["time_on_page", "elapsed", "device", "timed_out", "human_score", "fraud_score", "duplicate", "duplicate_score", "verified", "channel", "language"] as const;
 export type BehaviorSource = typeof BEHAVIOR_SOURCES[number];
 export const DEVICE_CLASSES = ["mobile", "tablet", "desktop"] as const;
 export type DeviceClass = typeof DEVICE_CLASSES[number];

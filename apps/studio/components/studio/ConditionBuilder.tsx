@@ -509,6 +509,13 @@ function RuleEditor({ rule: storedRule, onChange, onRemove, perOption }: {
           <option value="behavior:elapsed">time since the survey started (seconds)</option>
           <option value="behavior:device">device (mobile / tablet / desktop)</option>
           <option value="behavior:timed_out">a timer has run out</option>
+          <option value="behavior:human_score">human score (0–1; 1 = no reason to doubt)</option>
+          <option value="behavior:fraud_score">fraud score (0–130; 30+ is doubtful)</option>
+          <option value="behavior:duplicate">already finished this survey on this browser (true / false)</option>
+          <option value="behavior:duplicate_score">duplicate score (0 or 100)</option>
+          <option value="behavior:verified">passed the verification questions (true / false)</option>
+          <option value="behavior:channel">channel (live / test / preview)</option>
+          <option value="behavior:language">interview language</option>
         </optgroup>
         {/* D15 / TE-11 (S4b): computed only after the interview, for custom quality rules — offered only there */}
         {systemVars && (

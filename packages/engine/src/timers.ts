@@ -216,6 +216,14 @@ export interface BehaviorSnapshot {
   device?: "mobile" | "tablet" | "desktop";
   /** the server replay: time values are not known (client-asserted) */
   asserted?: boolean;
+  /** 2026-12-10, respondent verification (schema timer.ts): 0–1, 1 = no reason to doubt a person is answering */
+  humanScore?: number;
+  /** this browser has already finished this survey */
+  duplicate?: boolean;
+  /** every verification question shown so far was passed (false: one was failed; absent: none shown) */
+  verified?: boolean;
+  channel?: string;
+  language?: string;
 }
 
 export function behaviorOf(state: Pick<ResponseState, "meta">): BehaviorSnapshot {
@@ -241,6 +249,13 @@ export function behaviorValue(ref: string, scope: string | undefined, state: Pic
     case "time_on_page": return typeof b.timeOnPage === "number" ? b.timeOnPage : null;
     case "elapsed": return typeof b.elapsed === "number" ? b.elapsed : null;
     case "device": return b.device ?? null;
+    case "human_score": return typeof b.humanScore === "number" ? Math.round(Math.max(0, Math.min(1, b.humanScore)) * 100) / 100 : null;
+    case "fraud_score": return typeof b.humanScore === "number" ? Math.min(130, Math.round((1 - Math.max(0, Math.min(1, b.humanScore))) * 100) + (b.duplicate ? 30 : 0)) : null;
+    case "duplicate": return typeof b.duplicate === "boolean" ? b.duplicate : null;
+    case "duplicate_score": return typeof b.duplicate === "boolean" ? (b.duplicate ? 100 : 0) : null;
+    case "verified": return typeof b.verified === "boolean" ? b.verified : null;
+    case "channel": return b.channel ?? null;
+    case "language": return b.language ?? null;
     case "timed_out": {
       if (scope) return Number(state.embedded[`${timerKey(scope)}_TIMED_OUT`]) === 1;
       return Object.entries(state.embedded).some(([k, v]) => /^TIMER_.*_TIMED_OUT$/.test(k) && Number(v) === 1);

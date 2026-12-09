@@ -83,6 +83,9 @@ export interface MapResult {
 
 /* ------------------------------------------------------------ kind → Rescript type */
 
+/** the quality engine's open-end checks a source "AI text analysis" validation stands for (2026-12-10) */
+export const OPEN_END_CHECKS = ["openend.gibberish", "openend.generic", "openend.too_short", "openend.repeated", "openend.pasted", "openend.machine"] as const;
+
 const KIND: Record<CanonicalKind, { type: string; variant?: string }> = {
   single: { type: "single_select", variant: "single_select.radio" },
   multi: { type: "multi_select", variant: "multi_select.checkbox" },
@@ -332,7 +335,8 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
         ...(cs.headerRepeat === "auto" || cs.headerRepeat === "off" || typeof cs.headerRepeat === "number" ? { headerRepeat: cs.headerRepeat } : {}),
         ...(cs.fieldLabelPosition === "left" || cs.fieldLabelPosition === "above" || cs.fieldLabelPosition === "right" ? { fieldLabelPosition: cs.fieldLabelPosition } : {}),
         /* "I don't know" (engine dontKnow.ts): only where the source asked for it, and only on a type that can carry it */
-        ...(cs.dontKnow === true && (k.type === "open_text" || k.type === "long_text" || k.type === "numeric") ? { dontKnow: true, ...(typeof cs.dontKnowLabel === "string" && cs.dontKnowLabel ? { dontKnowLabel: cs.dontKnowLabel } : {}) } : {}),
+        ...(cs.dontKnow === true && (k.type === "open_text" || k.type === "long_text" || k.type === "numeric") ? { dontKnow: true, ...(typeof cs.dontKnowLabel === "string" && cs.dontKnowLabel ? { dontKnowLabel: cs.dontKnowLabel } : {}) } : {}),        /* a verification question (engine verification.ts) — what a source captcha becomes */
+        ...(cs.verification && (k.type === "open_text" || k.type === "long_text") ? { verification: cs.verification } : {}),
       },
     };
     if (cq.instruction) q.instruction = cq.instruction;
@@ -372,6 +376,11 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       q.type = "matrix_numeric"; delete q.variant;
       q.columns = opts.map((o) => ({ id: safeIdent(`c_${o.code}`), label: o.label, responseType: "numeric", variableStem: safeIdent(`${variableName}_${o.code}`), options: [], validation: [], readOnly: false, flags: [] }));
     } else q.options = opts;
+    /* an attention check the adapter recognised: the answers that pass, as this question's own codes */
+    if (cq.attentionCheck && Array.isArray(q.options)) {
+      const expected = cq.attentionCheck.expected.map((sid) => opts[cq.options.findIndex((o) => o.sourceId === sid)]?.code).filter((x): x is string | number => x !== undefined);
+      if (expected.length) q.attentionCheck = { kind: cq.attentionCheck.kind, expected, severity: "high", riskPoints: 25, qualityPenalty: 20 };
+    }
     q.rows = cq.rows.map((r) => ({ code: r.code, label: r.label, flags: r.otherSpecify ? ["other_specify"] : [], validation: [], required: false }));
     if (cq.kind === "text" && cq.rows.length) { q.type = "text_list"; q.variant = "list.text_list"; }
     if (cq.kind === "numeric" && cq.rows.length) { q.type = "numeric_list"; q.variant = "list.numeric_list"; }
@@ -1031,6 +1040,9 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
       }
     }
   }
+  const openEndAsked = c.questions.filter((x) => x.settings?.openEndChecks === true);
+  const openEndChecked = openEndAsked.length > 0;
+  if (openEndChecked) issues.push({ location: "survey · quality", type: "converted", severity: "low", message: `${openEndAsked.length} text question${openEndAsked.length === 1 ? " uses" : "s use"} Qualtrics AI text analysis. The survey's open-end quality checks (gibberish, generic, too short, repeated, pasted, machine-like) are switched on for that. They flag a response for review after the interview; they do not ask the respondent to rewrite the answer on the page.`, suggestion: "Review the flagged answers in the quality report.", autoAttempted: true, refs: openEndAsked.slice(0, 20).map((x) => x.sourceId) });
   let raw: unknown;
   if (existing) {
     const ex = structuredClone(existing) as SurveyDefinition;
@@ -1041,6 +1053,8 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     ex.quotas = [...ex.quotas, ...quotas];
     ex.imports = [...(ex.imports ?? []), record as never];
     ex.scripts = [...(ex.scripts ?? []), ...scripts] as never;
+    /* a merge switches the open-end checks on only where the survey has not said otherwise about a rule */
+    if (openEndChecked) { const eq = ((ex as { quality?: { rules?: Record<string, unknown> } }).quality ??= {} as never) as { rules?: Record<string, unknown> }; eq.rules = { ...Object.fromEntries(OPEN_END_CHECKS.map((id) => [id, { enabled: true }])), ...(eq.rules ?? {}) }; }
     raw = ex;
   } else {
     const so = c.options ?? {};
@@ -1051,6 +1065,7 @@ export function mapCanonical(c: CanonicalSurvey, opts: MapOptions): MapResult {
     /* survey options that are deployment settings here: one response per respondent, the link's bot challenge */
     const access: Record<string, unknown> = { ...(so.allowRetake !== undefined ? { allowRetake: so.allowRetake } : {}), ...(so.botChallenge ? { botChallenge: true } : {}) };
     raw = {
+      ...(openEndChecked ? { quality: { enabled: true, rules: Object.fromEntries(OPEN_END_CHECKS.map((id) => [id, { enabled: true }])) } } : {}),
       ...(Object.keys(access).length ? { deployment: { access } } : {}),
       meta: { id: opts.surveyId, code: safeIdent(c.source.title ?? c.source.fileName.replace(/\.[^.]+$/, "")).slice(0, 40).toUpperCase(), title: c.source.title || c.source.fileName.replace(/\.[^.]+$/, ""), version: "1.0" },
       questions: built, flow, quotas, imports: [record], scripts, ...(Object.keys(branding).length ? { branding } : {}),

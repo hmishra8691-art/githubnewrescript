@@ -20,9 +20,9 @@ test("classifyMapping: native, converted, unknown, guided types and custom JS ea
   assert.equal(classifyMapping(cq({ confidence: "review", notes: ["selector X imported as a single choice"] })).decision, "components");
   assert.match(classifyMapping(cq({ confidence: "review", notes: ["why"] })).note, /why/);
   assert.equal(classifyMapping(cq({ kind: "unknown", sourceType: "Weird/X" })).decision, "unsupported");
-  /* 2026-12-09: a captcha is the link's bot challenge here, not an unsupported question */
-  const cap = classifyMapping(cq({ kind: "hidden", sourceType: "Captcha/V2" }));
-  assert.equal(cap.decision, "components"); assert.match(cap.note, /bot challenge/);
+  /* 2026-12-10: a captcha is a verification question in place (2026-12-09 had it as the link's bot challenge) */
+  const cap = classifyMapping(cq({ kind: "text", sourceType: "Captcha/V2" }));
+  assert.equal(cap.decision, "components"); assert.match(cap.note, /verification question/);
   assert.equal(classifyMapping(cq({ kind: "unknown", sourceType: "DD/DL" })).decision, "needs_runtime");
   /* a guided type that WAS converted keeps its guided class; one that came out unknown is unsupported, never "components" */
   assert.equal(classifyMapping(cq({ kind: "bucket", sourceType: "PGR/DragAndDrop", confidence: "review" })).decision, "components");
@@ -40,8 +40,11 @@ test("report.mapping: one decision per source question, the fixture's Captcha na
   const cap = r.mapping.decisions.find((d) => d.sourceId === "QID11")!;
   assert.equal(cap.decision, "components");
   const issue = a.result!.issues.find((i) => i.refs?.includes("QID11") && i.type === "converted");
-  assert.ok(issue && /bot challenge is switched on/.test(issue.message), "the issue says what it became, not only that it changed");
-  assert.equal(a.result!.def!.deployment.access.botChallenge, true);
+  assert.ok(issue && /now a verification question in the same place/.test(issue.message), "the issue says what it became, not only that it changed");
+  /* 2026-12-10: the question itself does the checking; the link's challenge (which needs keys) is no longer switched on by a captcha question */
+  const vq = a.result!.def!.questions.find((x) => (x.settings as { verification?: unknown }).verification);
+  assert.ok(vq && vq.type === "open_text" && vq.required, "an open-text question, required, with the verification setting");
+  assert.notEqual(a.result!.def!.deployment.access.botChallenge, true);
   const total = Object.values(r.mapping.summary).reduce((x, y) => x + y, 0);
   assert.equal(total, r.mapping.decisions.length);
   assert.ok(r.summary.some((s) => /Question types: \d+ native/.test(s)), "the summary states the classes");

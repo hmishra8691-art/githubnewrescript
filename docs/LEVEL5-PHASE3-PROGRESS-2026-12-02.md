@@ -1405,6 +1405,36 @@ Not done:
 - The bot challenge needs the runtime's challenge keys and is not reCAPTCHA.
 - No browser check of auto-advance or "was displayed" in this pass.
 
+### Respondent verification: fraud fields, a verification question, AI text analysis, attention checks (10 December, patch 0361)
+
+Detail and numbers: `docs/QSF-CORPUS-2026-12-08.md` section 10.
+
+- Conditions on Qualtrics' own respondent fields (`Q_RecaptchaScore`, `Q_RelevantIDFraudScore`,
+  `Q_RelevantIDDuplicate`, `Q_RelevantIDDuplicateScore`, `Q_BallotBoxStuffing`, `Q_TotalDuration`, `Q_CHL`,
+  `Q_Language`) read new behaviour values the Runner fills during the interview: `human_score`, `fraud_score`,
+  `duplicate`, `duplicate_score`, `elapsed`, `channel`, `language`. 372 conditions in 72 of the 134 files; before,
+  every one compared an empty field and never acted.
+- A verification question: an open-text question that shows a word (or shapes) as a picture and, when set to,
+  holds the page until the answer is right. Checked on the page and on the server. A switch in Studio. A Qualtrics
+  captcha question imports as one, in place.
+- "AI text analysis" on a text answer switches on the survey's open-end quality rules (27 questions, 9 files).
+- An instructed-response question is marked as an attention check on import (4 questions, 3 files).
+- Intelligent Mode: `set_verification`, `set_attention_check`, `botChallenge` on `set_deployment`, and a guide.
+- The scenario walker can hold a measured value for a walk and answers a verification question as a person would.
+
+Not done:
+
+- None of the values is the Qualtrics number, and none was compared with it on real respondents.
+- `human_score` has little evidence on the first pages, where most reCAPTCHA branches sit: nearly everyone passes.
+- `duplicate` recognises one browser only; storage cleared, a private window or another device is not seen.
+- The duplicate marker was not exercised in a browser (it is live-only); it is covered in the engine test.
+- The verification question does not stop a person or an AI agent in a real browser. In "hold the page" mode
+  only the passing answer is recorded with the challenges; wrong attempts before it are not counted.
+- The open-end checks flag after the interview; they do not ask the respondent to rewrite an answer on the page.
+- Attention-check rows inside a grid are not recognised.
+- `Q_TotalDuration` piped into text (103 uses, 3 files) and `Q_CHL` values other than preview are still empty.
+- No recorded run of a real bot against any of this.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1508,3 +1538,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 8 December, 0358: engine 3,097, import 228 (`qualtricsRuntime.test.ts` 14), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7.
 - 9 December, 0359: engine 3,101 (`quotaCell.test.ts` 4), import 243 (`qsfPending.test.ts` 15), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-pending-page-test.mjs` 11, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7.
 - 9 December, 0360: engine 3,104 (`displayedReached.test.ts` 3), import 244 (`qsfPending.test.ts` 16), renderer 12, schema 20, Studio 1,393, runtime 183; browser `qsf-script-skin-test.mjs` 15, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7, `qsf-pending-page-test.mjs` 11.
+- 10 December, 0361: engine 3,110 (`verification.test.ts` 6), import 247 (`qsfPending.test.ts` 19), renderer 12, schema 20, Studio 1,396 (`verificationGuide.test.ts` 3), runtime 183; browser `qsf-verification-page-test.mjs` 9, `qsf-script-skin-test.mjs` 15, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7, `qsf-pending-page-test.mjs` 11.

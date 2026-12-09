@@ -2395,6 +2395,38 @@ export function QuestionEditor({ q }: { q: Question }) {
       )}
 
       {/*
+        * A VERIFICATION QUESTION (2026-12-10, engine verification.ts) — a text question that asks the respondent to
+        * type a word drawn as a picture, or count the shapes in one. Off unless switched on here.
+        */}
+      {(q.type === "open_text" || q.type === "long_text") && (
+        <div className="row" style={{ gap: 12, alignItems: "flex-end", flexWrap: "wrap" }} data-testid="verification-setting">
+          <label className="row" style={{ gap: 8, fontSize: 13.5 }}>
+            <input type="checkbox" data-testid="verification-toggle"
+              checked={!!q.settings.verification}
+              onChange={(e) => patchSettings({ verification: e.target.checked ? { kind: "typed", onFail: "block" } : undefined })} />
+            <span>
+              Verification question —{" "}
+              <span className="muted">shows a picture and asks the respondent to type what is in it; stops form-filling scripts, not a determined person or an AI agent</span>
+            </span>
+          </label>
+          {q.settings.verification && (<>
+            <label className="f" style={{ width: 200 }}><span>The task</span>
+              <select className="input" data-testid="verification-kind" value={q.settings.verification.kind}
+                onChange={(e) => patchSettings({ verification: { ...q.settings.verification!, kind: e.target.value === "count" ? "count" : "typed" } })}>
+                <option value="typed">Type the word shown</option>
+                <option value="count">Count the shapes</option>
+              </select></label>
+            <label className="f" style={{ width: 260 }}><span>A wrong answer</span>
+              <select className="input" data-testid="verification-onfail" value={q.settings.verification.onFail}
+                onChange={(e) => patchSettings({ verification: { ...q.settings.verification!, onFail: e.target.value === "flag" ? "flag" : "block" } })}>
+                <option value="block">holds the page until it is right</option>
+                <option value="flag">is let through and flagged for review</option>
+              </select></label>
+          </>)}
+        </div>
+      )}
+
+      {/*
         * SCALE END LABELS.
         *
         * `scale_labels` has been a declared capability on fifteen variants

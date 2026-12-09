@@ -3,6 +3,7 @@ import { maxdiffTaskOptOut } from "./maxdiffOptOut.js";
 import { uiText } from "./localization.js";
 import type { Question, ValidationRule, SurveyDefinition } from "@rescript/schema";
 import { resolveVariant } from "@rescript/schema";
+import { verificationOf, verificationTask, gradeVerification } from "./verification.js";
 import type { EvalContext } from "./evaluate.js";
 import { evaluateCondition, conditionFires } from "./evaluate.js";
 import { effectiveQuestion } from "./carryforward.js";
@@ -518,6 +519,18 @@ export function validateQuestion(
       ...extra,
     });
   };
+
+  /*
+   * A VERIFICATION QUESTION (verification.ts) set to hold the page: it must be answered, and answered right — that
+   * is the whole of what it is for. One set to "flag" never stops anyone here; its result is read elsewhere.
+   */
+  {
+    const vo = verificationOf(q), task = vo && ctx.state ? verificationTask(q, ctx.state.seed) : null;
+    if (vo?.onFail === "block" && task) {
+      if (isEmpty(value)) { push(task.kind === "count" ? "Please type the number to continue." : "Please type the word to continue."); return errors; }
+      if (!gradeVerification(task, value)) { push(task.kind === "count" ? "That is not the number of shapes in the picture. Please look again." : "That does not match the word in the picture. Please try again."); return errors; }
+    }
+  }
 
   /*
    * "I DON'T KNOW" (dontKnow.ts). Chosen with no answer, it IS the answer: required is met, and the value checks

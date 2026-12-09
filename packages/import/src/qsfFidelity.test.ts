@@ -137,16 +137,17 @@ test("side by side becomes a mixed grid with every column and its own answers", 
   assert.ok(!a.m.issues.some((i) => /side-by-side/.test(i.message) && i.severity === "high"), "no longer a high risk");
 });
 
-test("signature, pick-group-rank, bipolar and profile matrices have homes; a captcha is the link's bot challenge", async () => {
+test("signature, pick-group-rank, bipolar and profile matrices have homes; a captcha is a verification question", async () => {
   const a = await load("03-brand-tracker-complex.qsf");
   assert.equal(q(a.def, "QID22").variant, "upload.signature");
   const pgr = q(a.def, "QID19");
   assert.equal(pgr.variant, "dragdrop.buckets"); assert.equal(pgr.rows.length, 4); assert.deepEqual(pgr.options.map((o) => o.label), ["Alpha", "Beta"]);
   assert.equal(q(a.def, "QID17").variant, "matrix.semantic");
   assert.equal(q(a.def, "QID6").variant, "matrix.likert");
-  /* 2026-12-09: no placeholder — the captcha became the survey link's own bot challenge */
+  /* 2026-12-10: no placeholder — the captcha is a verification question in the same place */
   assert.ok(!q(a.def, "QID28").text.includes("Not migrated"));
-  assert.equal(a.def.deployment.access.botChallenge, true);
+  assert.equal(q(a.def, "QID28").type, "open_text");
+  assert.deepEqual((q(a.def, "QID28").settings as { verification?: unknown }).verification, { kind: "typed", onFail: "block" });
   assert.notEqual(item(a, "question", "QID28")?.status, "unsupported");
 });
 
@@ -238,7 +239,7 @@ test("the fidelity report counts items per feature, with examples and reasons, a
   const f = Object.fromEntries(a.rep.fidelity.features.map((x) => [x.feature, x]));
   assert.equal(f.question.detected, 29, "QID1–QID29 — the trashed QID98 is not an element of the survey");
   assert.ok(!a.m.inventory.some((i) => i.sourceId.startsWith("QID98")));
-  assert.equal(f.question.unsupported, 0, "the captcha (QID28) is the link's bot challenge now");
+  assert.equal(f.question.unsupported, 0, "the captcha (QID28) is a verification question now");
   assert.ok(f.question.partial >= 5 && f.question.reasons.length >= 2);
   assert.equal(f.loop.imported, 2); assert.equal(f.block_randomizer.imported, 1);
   /* 2026-12-08: QID5's script (jQuery on its own text box, an embedded write, Next) runs through the Qualtrics script layer; the look-and-feel header script does not */

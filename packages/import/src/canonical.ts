@@ -206,6 +206,8 @@ export interface CanonicalQuestion {
   /** translations of this question's text, options and rows: language → key ("text", "instruction", "opt:<sourceId>", "row:<sourceId>") → text */
   translations?: Record<string, Record<string, string>>;
   settings?: Record<string, unknown>;
+  /** the question is an attention check: `expected` are the SOURCE ids of the answers that pass */
+  attentionCheck?: { kind: "instruction"; expected: string[] };
   /** a calculated / hidden question's expression, in the source language */
   expression?: string;
   /**

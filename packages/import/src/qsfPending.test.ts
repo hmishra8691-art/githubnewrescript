@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Condition, FlowNode, Question, SurveyDefinition } from "@rescript/schema";
-import { applyEmbeddedFieldInFlow, compileStyle, createResponseState, effectiveQuestion, evaluateCondition, resolvePipingText, rowOtherCode, setOtherTextFor, validateQuestion, type ResponseState } from "@rescript/engine";
+import { applyEmbeddedFieldInFlow, compileStyle, createResponseState, effectiveQuestion, evaluateCondition, resolvePipingText, rowOtherCode, setBehavior, setOtherTextFor, validateQuestion, type ResponseState } from "@rescript/engine";
 import { analyzeImport } from "./index.js";
 import { qsfFieldValue, qsfText, unconvertedPiping } from "./adapters/qsf.js";
 import { translateQualtricsCss, translateSelector } from "./qualtricsCss.js";
@@ -420,3 +420,96 @@ test("custom CSS: Qualtrics' page names are translated, the author's own classes
 });
 
 void (0 as unknown as FlowNode);
+
+/* ---- 2026-12-10: respondent verification — fraud fields, the captcha question, AI text analysis, attention checks ---- */
+
+function securityFile(): Record<string, unknown> {
+  const mc = (id: string, tag: string, text: string, labels: string[], Selector = "SAVR") => q(id, { QuestionText: text, DataExportTag: tag, QuestionType: "MC", Selector, SubSelector: "TX", Choices: Object.fromEntries(labels.map((l, i) => [i + 1, { Display: l }])), ChoiceOrder: labels.map((_, i) => i + 1) });
+  const te = (id: string, tag: string, text: string, Settings: Record<string, unknown>, Selector = "ESTB") => q(id, { QuestionText: text, DataExportTag: tag, QuestionType: "TE", Selector, Validation: { Settings: { ForceResponse: "ON", ...Settings } } });
+  const ef = (Field: string, Operator: string, RightOperand: string) => leaf({ LogicType: "EmbeddedField", LeftOperand: Field, Operator, RightOperand });
+  const br = (FlowID: string, cond: Record<string, unknown>) => ({ Type: "Branch", FlowID, BranchLogic: when(cond), Flow: [{ Type: "EndSurvey", FlowID: `${FlowID}_e` }] });
+  return {
+    SurveyEntry: { SurveyID: "SV_t", SurveyName: "Security", SurveyLanguage: "EN" },
+    SurveyElements: [
+      { SurveyID: "SV_t", Element: "BL", PrimaryAttribute: "Survey Blocks", Payload: [{ Type: "Default", Description: "Main", ID: "BL_main", BlockElements: ["QID1", "QID2", "QID3", "QID4", "QID5", "QID6", "QID7"].map((QuestionID) => ({ Type: "Question", QuestionID })) }] },
+      { SurveyID: "SV_t", Element: "FL", PrimaryAttribute: "Survey Flow", Payload: { Type: "Root", FlowID: "FL_1", Flow: [
+        br("FL_30", ef("Q_RecaptchaScore", "LessThan", "0.5")),
+        br("FL_31", ef("Q_RelevantIDFraudScore", "GreaterThanOrEqual", "30")),
+        br("FL_32", ef("Q_RelevantIDDuplicateScore", "GreaterThanOrEqual", "75")),
+        br("FL_33", ef("Q_RelevantIDDuplicate", "EqualTo", "True")),
+        br("FL_34", ef("Q_BallotBoxStuffing", "EqualTo", "true")),
+        br("FL_35", ef("Q_TotalDuration", "LessThan", "120")),
+        br("FL_36", ef("Q_CHL", "EqualTo", "preview")),
+        br("FL_37", ef("Q_Language", "EqualTo", "ES")),
+        br("FL_38", ef("Q_CHL", "EqualTo", "email")),
+        { Type: "Block", ID: "BL_main", FlowID: "FL_2" },
+      ] } },
+      { SurveyID: "SV_t", Element: "SO", PrimaryAttribute: "Survey Options", Payload: { BackButton: "false" } },
+      q("QID1", { QuestionText: "", DataExportTag: "CAP", QuestionType: "Captcha", Selector: "V2" }),
+      mc("QID2", "ATT", "For this question, please select “Blue” from the options below.", ["Red", "Blue", "Green"]),
+      mc("QID3", "COUNTY", "Which county do you live in? If you do not live in any of these, please select 'None of the above'.", ["North", "South", "None of the above"], "DL"),
+      mc("QID4", "MULTI", "Please select “Blue” here.", ["Red", "Blue"], "MAVR"),
+      te("QID5", "WHY", "Why do you say that?", { Type: "MinChar", MinChars: "3", AITextAnalysis: "Checks" }),
+      te("QID6", "AGE", "Your age", { Type: "ContentType", ContentType: "ValidNumber", ValidNumber: { Min: "18", Max: "99", NumDecimals: "0" }, AITextAnalysis: "Checks" }, "SL"),
+      te("QID7", "MORE", "Anything else?", { Type: "AITextAnalysis", AITextAnalysis: "Checks" }),
+    ],
+  };
+}
+
+test("conditions on Qualtrics' fraud fields read the survey's own measures, and act", async () => {
+  const a = await analyzeImport(enc(securityFile()), "security.qsf", { surveyId: "s", uid: (() => { let n = 0; return (p: string) => `${p}_${++n}`; })() });
+  const def = a.result!.def!;
+  const rules: { ref: string; operator: string; value: unknown; kind: string }[] = [];
+  const walk = (c: unknown) => { const x = c as { type?: string; source?: { kind: string; ref: string }; operator?: string; value?: unknown; children?: unknown[] }; if (x?.type === "rule" && x.source) rules.push({ kind: x.source.kind, ref: x.source.ref, operator: x.operator!, value: x.value }); for (const k of x?.children ?? []) walk(k); };
+  const conds = ["FL_30", "FL_31", "FL_32", "FL_33", "FL_34", "FL_35", "FL_36", "FL_37", "FL_38"].map((id) => branch(def, id));
+  for (const c of conds) walk(c);
+  const got = rules.map((r) => `${r.kind}:${r.ref} ${r.operator} ${String(r.value)}`);
+  assert.deepEqual(got, [
+    "behavior:human_score lt 0.5", "behavior:fraud_score gte 30", "behavior:duplicate_score gte 75", "behavior:duplicate eq true", "behavior:duplicate eq true",
+    "behavior:elapsed lt 120", "behavior:channel eq preview", "behavior:language eq es", got[8],
+  ]);
+  assert.match(got[8], /^embedded:Q_CHL eq email$/, "a channel with no counterpart stays the field it was");
+  /* judged in the engine: a clean first-time respondent passes every branch; a doubtful repeat one is caught */
+  const state = createResponseState(def, { seed: 7 });
+  const fires = () => conds.slice(0, 7).map((c) => evaluateCondition(c, { def, state }));
+  assert.deepEqual(fires(), [false, false, false, false, false, false, false], "nothing known: nothing acts");
+  setBehavior(state, { humanScore: 0.95, duplicate: false, elapsed: 300, channel: "live", language: "en" });
+  assert.deepEqual(fires(), [false, false, false, false, false, false, false]);
+  setBehavior(state, { humanScore: 0.2, duplicate: true, elapsed: 40, channel: "preview", language: "es" });
+  assert.deepEqual(fires(), [true, true, true, true, true, true, true]);
+  const said = a.result!.issues.filter((i) => i.type === "converted" && /Qualtrics field Q_/.test(i.message));
+  assert.equal(said.length, 8, "each conversion is said, with what stands behind the number");
+  assert.ok(said.some((i) => /not Google's reCAPTCHA score/.test(i.message)));
+});
+
+test("a captcha question is a verification question in the same place, and holds the page", async () => {
+  const a = await analyzeImport(enc(securityFile()), "security.qsf", { surveyId: "s", uid: (() => { let n = 0; return (p: string) => `${p}_${++n}`; })() });
+  const def = a.result!.def!;
+  const cap = def.questions.find((x) => x.variableName === "CAP")!;
+  assert.equal(cap.type, "open_text"); assert.equal(cap.required, true);
+  assert.deepEqual((cap.settings as { verification?: unknown }).verification, { kind: "typed", onFail: "block" });
+  assert.ok(cap.text.trim(), "it has words to show even when the source had none");
+  assert.equal(def.questions[0].id, cap.id, "in the source's position");
+  const state = createResponseState(def, { seed: 11 });
+  assert.match(validateQuestion(def, cap, "nope", { def, state }).map((e) => e.message).join(" "), /does not match/);
+  assert.notEqual(def.deployment.access.botChallenge, true, "the link's challenge, which needs keys, is not switched on by it");
+});
+
+test("AI text analysis switches on the open-end checks for text answers only; an instructed response is an attention check", async () => {
+  const a = await analyzeImport(enc(securityFile()), "security.qsf", { surveyId: "s", uid: (() => { let n = 0; return (p: string) => `${p}_${++n}`; })() });
+  const def = a.result!.def!;
+  assert.equal(def.quality.enabled, true);
+  for (const id of ["openend.gibberish", "openend.generic", "openend.too_short"]) assert.equal(def.quality.rules[id]?.enabled, true, id);
+  const why = def.questions.find((x) => x.variableName === "WHY")!;
+  assert.ok(why.validation.some((v) => v.kind === "min_length" && v.value === 3), "the length rule beside it is kept");
+  const said = a.result!.issues.find((i) => /AI text analysis/.test(i.message))!;
+  assert.match(said.message, /^2 text questions/); assert.match(said.message, /do not ask the respondent to rewrite/);
+  assert.ok(!a.result!.inventory.some((i) => /AITextAnalysis/.test(i.sourceId) && i.status === "unsupported"), "no longer reported as not carried");
+  assert.ok(!def.questions.find((x) => x.variableName === "MORE")!.notes?.includes("was not carried"));
+
+  const att = def.questions.find((x) => x.variableName === "ATT")!;
+  assert.equal(att.attentionCheck?.kind, "instruction");
+  assert.deepEqual(att.attentionCheck?.expected.map(String), [String(att.options.find((o) => o.label === "Blue")!.code)]);
+  assert.equal(def.questions.find((x) => x.variableName === "COUNTY")!.attentionCheck, undefined, "a real question with an “if none, select …” hint is not one");
+  assert.equal(def.questions.find((x) => x.variableName === "MULTI")!.attentionCheck, undefined, "single-choice only");
+});

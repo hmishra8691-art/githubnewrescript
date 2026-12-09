@@ -28,6 +28,7 @@ import { applyGamificationAction, coerceGamificationAction, describeGamification
 import { applyFieldworkAction, coerceFieldworkAction, describeFieldworkAction, FIELDWORK_ACTION_OPS, type FieldworkAction } from "./fieldworkPlan.js";
 import { applyDeploymentAction, coerceDeploymentAction, describeDeploymentAction, DEPLOYMENT_ACTION_OPS, type DeploymentAction } from "./deploymentActions.js";
 import { applyQualityAction, coerceQualityAction, describeQualityAction, QUALITY_ACTION_OPS, type QualitySettingsAction } from "./qualityActions.js";
+import { applySecurityAction, coerceSecurityAction, describeSecurityAction, SECURITY_ACTION_OPS, type SecurityAction } from "./securityActions.js";
 import { applyMethodTemplateAction, coerceMethodTemplateAction, describeMethodTemplateAction, METHOD_TEMPLATE_ACTION_OPS, type MethodTemplateAction } from "./methodTemplates.js";
 
 /**
@@ -97,6 +98,7 @@ export type OptionAction =
   | ReviewAction
   /* S5b TE-13: response-quality settings (telemetry switches, strictness, rule thresholds) — see qualityActions.ts */
   | QualitySettingsAction
+  | SecurityAction
   /* IM2: how the survey is reached and what it records about who answers — see deploymentActions.ts */
   | DeploymentAction
   /* IM5: the fieldwork plan of record — see fieldworkPlan.ts */
@@ -108,7 +110,7 @@ export const OPTION_ACTION_OPS = [
   "update_option", "reorder_options", "set_option_randomization", "set_mask", "clear_mask", "duplicate_question",
   "set_survey_settings", "update_embedded", "remove_embedded", "add_hypothesis", "remove_hypothesis", "set_hypothesis", "set_custom_code",
   ...MEDIA_ACTION_OPS, ...LOGIC_SCRIPT_ACTION_OPS, ...OPTION_GROUP_ACTION_OPS, ...TIMER_ACTION_OPS, ...GAMIFICATION_ACTION_OPS, ...REVIEW_ACTION_OPS,
-  ...QUALITY_ACTION_OPS, ...DEPLOYMENT_ACTION_OPS, ...FIELDWORK_ACTION_OPS, ...METHOD_TEMPLATE_ACTION_OPS,
+  ...QUALITY_ACTION_OPS, ...SECURITY_ACTION_OPS, ...DEPLOYMENT_ACTION_OPS, ...FIELDWORK_ACTION_OPS, ...METHOD_TEMPLATE_ACTION_OPS,
 ] as const;
 const OPS = new Set<string>(OPTION_ACTION_OPS);
 export const isOptionOp = (op: string): boolean => OPS.has(op);
@@ -149,6 +151,7 @@ export function coerceOptionAction(op: string, o: Record<string, unknown>): Opti
   if ((GAMIFICATION_ACTION_OPS as readonly string[]).includes(op)) return coerceGamificationAction(o);
   if ((REVIEW_ACTION_OPS as readonly string[]).includes(op)) return coerceReviewAction(o);
   if ((QUALITY_ACTION_OPS as readonly string[]).includes(op)) return coerceQualityAction(o);
+  if ((SECURITY_ACTION_OPS as readonly string[]).includes(op)) return coerceSecurityAction(op, o);
   if ((DEPLOYMENT_ACTION_OPS as readonly string[]).includes(op)) return coerceDeploymentAction(o);
   if ((FIELDWORK_ACTION_OPS as readonly string[]).includes(op)) return coerceFieldworkAction(o);
   if ((METHOD_TEMPLATE_ACTION_OPS as readonly string[]).includes(op)) return coerceMethodTemplateAction(o);
@@ -571,6 +574,7 @@ export function applyOptionAction(def: SurveyDefinition, a: OptionAction, env: O
     case "set_gamification": return applyGamificationAction(def, a);
     case "set_review_page": return applyReviewAction(def, a, { question: env.question, ids: env.ids });
     case "set_quality_settings": return applyQualityAction(def, a);
+    case "set_verification": case "set_attention_check": return applySecurityAction(def, a, { question: env.question });
     case "set_deployment": return applyDeploymentAction(def, a);
     case "set_fieldwork_plan": return applyFieldworkAction(def, a);
     case "add_method_template": return applyMethodTemplateAction(def, a, { ids: env.ids });
@@ -961,6 +965,7 @@ export function describeOptionAction(a: OptionAction): string {
     case "set_gamification": return describeGamificationAction(a);
     case "set_review_page": return describeReviewAction(a);
     case "set_quality_settings": return describeQualityAction(a);
+    case "set_verification": case "set_attention_check": return describeSecurityAction(a);
     case "set_deployment": return describeDeploymentAction(a);
     case "set_fieldwork_plan": return describeFieldworkAction(a);
     case "add_method_template": return describeMethodTemplateAction(a);

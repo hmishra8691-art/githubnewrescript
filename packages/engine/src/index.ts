@@ -290,6 +290,7 @@ export * from "./dynamicLogic.js";
 export * from "./flowLogicActions.js";
 export * from "./numbering.js";
 export * from "./autoNext.js";
+export * from "./verification.js";
 export * from "./consent.js";
 export * from "./structureLint.js";
 export * from "./blockPlacement.js";

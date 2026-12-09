@@ -1,5 +1,5 @@
 import type { SurveyDefinition, Question } from "@rescript/schema";
-import { createResponseState, start, advance, setAnswer, settleForcedAnswers, visibleQuestions, effectiveQuestion, validatePage, runQualityCheck, constantCondition, type ResponseState, type RuntimeStep } from "@rescript/engine";
+import { createResponseState, setBehavior, verificationTask, type BehaviorSnapshot, start, advance, setAnswer, settleForcedAnswers, visibleQuestions, effectiveQuestion, validatePage, runQualityCheck, constantCondition, type ResponseState, type RuntimeStep } from "@rescript/engine";
 import type { CanonicalSurvey } from "./canonical.js";
 import type { MapResult } from "./map.js";
 import { runScenarios, type BehaviourReport } from "./equivalence.js";
@@ -254,6 +254,8 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
    * a score over the ranks — which no look-ahead from this page can see.
    */
   wide?: boolean;
+  /** 2026-12-10: what the interview measures about the respondent (engine timers.ts BehaviorSnapshot), held for the whole walk */
+  behavior?: BehaviorSnapshot;
 } = {}): RuntimeWalk & { seen: Set<string>; state?: ResponseState; forceLost?: string[] } {
   const rnd = mulberry(seed);
   const readBy = strategy === "deepest" ? (opts.readBy ?? readByOthers(def)) : null;
@@ -264,6 +266,7 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
   const fixedHidden = new Map<string, unknown>();
   const checkFixed = () => { for (const [id, v] of fixedHidden) if (JSON.stringify(state.answers[id]) !== JSON.stringify(v) && !(walk.forceLost ??= []).includes(id)) walk.forceLost.push(id); };
   const state: ResponseState = createResponseState(def, { seed, embedded: opts.embedded ?? {} });
+  if (opts.behavior) setBehavior(state, opts.behavior);
   const plainCodes = (q: Question) => (q.options ?? []).filter((o) => !o.flags?.includes("exclusive") && !o.flags?.includes("other_specify") && o.logic?.visibility !== "always_hide").map((o) => o.code);
   const wideOf = (q: Question): unknown => {
     if (!opts.wide || (q.type !== "multi_select" && q.type !== "multi_dropdown")) return undefined;
@@ -271,7 +274,7 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
     const max = q.validation.find((v) => v.kind === "max_selections")?.value;
     return codes.length ? (typeof max === "number" ? codes.slice(0, max) : codes) : undefined;
   };
-  const answer = (q: Question, step: RuntimeStep & { kind: "page" }) => { const shown = shownAs(def, q, state, step.loop); return wideOf(shown) ?? answerFor(shown, strategy, rnd); };
+  const answer = (q: Question, step: RuntimeStep & { kind: "page" }) => { const shown = shownAs(def, q, state, step.loop); /* a verification question (engine verification.ts) has one right answer for this respondent: the walker is a person who can read the picture */ const task = verificationTask(shown, state.seed); return task ? task.expect : wideOf(shown) ?? answerFor(shown, strategy, rnd); };
   try {
     /* I2: a hidden question the scenario fixes holds from the start — a flag the source's script sets before it is read, on no page the walk visits first */
     for (const [id, v] of Object.entries(opts.force ?? {})) {

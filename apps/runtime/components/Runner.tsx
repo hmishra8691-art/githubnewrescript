@@ -100,6 +100,9 @@ import {
   sectionNavMode,
   submitGate,
   visitedPages,
+  verificationStatus,
+  verificationTask,
+  gradeVerification,
   seenPages,
   setVisitedPages,
   markSeen,
@@ -159,7 +162,7 @@ import { runScriptLifecycle, LIFECYCLE_TIMEOUT_MS, type AskFrames } from "@/lib/
 import { runLogicEvent, runCustomScriptRules, logicAsk, onChangeScheduler, LOGIC_RUN_TIMEOUT_MS, type LogicEventOutcome, type SkippedRule } from "@/lib/logicScripts";
 import { claimBalance, endPreviewBalance } from "@/lib/balanceClient";
 import type { ResponseTelemetry } from "@rescript/quality";
-import { chooseChallenge, gradeChallenge, challengeRecord } from "@rescript/quality/challenge";
+import { chooseChallenge, gradeChallenge, challengeRecord, sessionDoubt } from "@rescript/quality/challenge";
 import { showChallenge } from "@/lib/challengeDialog";
 
 export interface RunnerProps {
@@ -812,6 +815,23 @@ function RunnerInner({ definition: loadedDef, mode, session: initialSession, ses
   /** the latest jumpTo (a jump clicked while Next is still settling is replayed, not dropped) */
   const jumpRef = React.useRef<((target: string, as: "page" | "section" | "auto", source: "nav" | "script" | "gate" | "review", attempt?: number) => { ok: boolean; reason?: string }) | null>(null);
   const [ended, setEnded] = React.useState<{ status: string; message?: string; redirectUrl?: string } | null>(null);
+  /*
+   * 2026-12-10: has this browser finished this survey before? A marker in its storage, written when a live interview
+   * ends and read once at the start — the survey's own "ballot box" signal (the `duplicate` behaviour value). A
+   * browser that clears its storage, or another device, is not recognised: the quality engine's duplicate rules
+   * (device, network, answers) look at that after the interview. Never in preview or test.
+   */
+  const finishedKey = `rs_finished_${def.meta.id}`;
+  const finishedBeforeRef = React.useRef<boolean>(false);
+  const finishedReadRef = React.useRef(false);
+  if (!finishedReadRef.current && typeof window !== "undefined") {
+    finishedReadRef.current = true;
+    try { finishedBeforeRef.current = mode === "live" && window.localStorage.getItem(finishedKey) != null; } catch { /* storage blocked: not known */ }
+  }
+  React.useEffect(() => {
+    if (!ended || mode !== "live") return;
+    try { window.localStorage.setItem(finishedKey, new Date().toISOString()); } catch { /* storage blocked */ }
+  }, [ended, mode, finishedKey]);
   const [logs, setLogs] = React.useState<string[]>([]);
   /** the warning set the respondent has already been shown on this page */
   const ackWarnRef = React.useRef<string | null>(null);
@@ -1622,10 +1642,24 @@ function RunnerInner({ definition: loadedDef, mode, session: initialSession, ses
   const behaviorDevice = effectiveDevice(detectedDeviceRef.current ?? undefined, device, mode === "preview");
   if (pageStep) {
     const started = Date.parse(state.startedAt);
+    /*
+     * 2026-12-10 — RESPONDENT VERIFICATION VALUES (schema timer.ts): what the survey's own checks know so far, for a
+     * condition to read. The human score is the session's doubt (quality adaptiveChallenge `sessionDoubt`) turned
+     * round, and nothing at all when the browser says it is being driven by automation. "Duplicate" is this browser
+     * having finished this survey before (a marker kept in its storage — what a ballot-box cookie is).
+     */
+    const doubt = sessionDoubt(telemetryRef.current?.data ?? null).doubt;
+    const automated = typeof navigator !== "undefined" && (navigator as { webdriver?: boolean }).webdriver === true && mode === "live";
+    const verify = verificationStatus(def, state);
     setBehavior(state, {
       timeOnPage: Math.floor(clockRef.current.elapsed(clockNow)),
       elapsed: Number.isFinite(started) ? Math.max(0, Math.floor((clockNow - started) / 1000)) : 0,
       ...(behaviorDevice ? { device: behaviorDevice } : {}),
+      humanScore: automated ? 0 : Math.max(0, 1 - doubt / 100),
+      duplicate: finishedBeforeRef.current,
+      ...(verify.verified !== undefined ? { verified: verify.verified } : {}),
+      channel: mode,
+      ...(locale ? { language: String(locale).toLowerCase() } : {}),
     });
   }
   const questions = pageStep ? visibleQuestions(def, pageStep, state, counts) : [];
@@ -1952,6 +1986,16 @@ function RunnerInner({ definition: loadedDef, mode, session: initialSession, ses
      */
     const challengeCfg = def.quality?.challenges;
     const tel = telemetryRef.current;
+    /* 2026-12-10: a verification question on this page (engine verification.ts) is recorded with the challenges, so a reviewer sees it and the `challenge.failed` rule reads it */
+    if (tel) for (const vq of visibleQuestions(def, pageStep, state, counts)) {
+      const task = verificationTask(vq, state.seed);
+      const given = lookupAnswer(state.answers, vq.id, pageStep.loop ?? null);
+      if (!task || given === undefined || given === null || given === "") continue;
+      const vid = `verify:${vq.code}`;
+      if ((tel.data.challenges ?? []).some((c) => c.id === vid && c.passed)) continue;
+      const now = Date.now();
+      tel.recordChallenge(challengeRecord(task.kind === "typed" ? { id: vid, kind: "typed", prompt: task.prompt, expect: task.expect } : { id: vid, kind: "image", prompt: task.prompt, pictures: [], expect: task.expect }, { doubt: sessionDoubt(tel.data).doubt, reasons: [] }, gradeVerification(task, given), { at: now - tel.data.startedAt, ms: 0, pageId: pageStep.pageId }));
+    }
     if (challengeCfg?.enabled && tel && !pageStep.loop) {
       let seed = 0x811c9dc5;
       for (const ch of String(session?.sessionId ?? def.meta.id)) { seed ^= ch.charCodeAt(0); seed = Math.imul(seed, 0x01000193); }
