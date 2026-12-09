@@ -2,7 +2,7 @@
 
 Scope: the brief "Voice Input, Live Qualitative Sessions, Transcription & AI Analysis Enhancements". This pass covers
 voice input on every text field, the live session's video stage, the transcript while a session runs, and the audit
-of how transcripts are stored. The automatic analysis after a session (part 6 of the brief) is not in this pass.
+of how transcripts are stored, and (second pass) the analysis written after a session.
 
 ## 1. What was there before
 
@@ -125,11 +125,76 @@ AI design generators and every "describe" box, without each needing its own code
   for those 30 seconds. Each line says which source it is.
 - An observer is never captioned. A participant who did not agree to the recording is never captioned.
 
-## 5. Not done
+## 5. The analysis of a session (second pass, patch 0364)
 
-- **Part 6 of the brief, the automatic analysis after a session** (participant-wise analysis, themes, summary,
-  findings, quotes, recommendations), is not built. Auto-coding is queued at Finalize as before; the Synthesis tab
-  works on coded transcripts as before.
+When a live session is finalized, the Qualitative panel opens **Session analysis** and the analysis of that
+session is written without being asked for. For any other transcript (an imported one, a transcribed recording, an
+AI interview, a text group) it is written on request from the same tab.
+
+### What is written
+
+| Part of the brief | On the page |
+|---|---|
+| Participant-wise analysis | each participant: opinions and perceptions, experiences, concerns, their own words quoted, how many turns and what share of the talk was theirs |
+| Theme identification | themes with their kind (shared view, difference, pain point, unmet need, behaviour …), whether people agreed, who is in the theme, the points and quotes |
+| Discussion summary | main points, where people differed, what was unexpected |
+| Research insights | key findings, conclusions, recommendations (each naming the findings it rests on), verbatim quotes with speaker and time |
+| Original beside interpretation | every statement has chips "speaker · time"; pressing one shows that turn's own words |
+
+A download gives the whole analysis as a document, each statement with who said it and when.
+
+### Nothing is kept unless the transcript carries it
+
+The model is given the transcript as numbered turns and must cite turns for every statement. What comes back is
+checked in code (`packages/analytics/src/qual/sessionAnalysis.ts`), and a statement is **held back** when:
+
+- it cites no turn, or a turn that does not exist;
+- it rests only on the moderator's words;
+- it is about one participant but cites someone else's turns;
+- a quote's words are not in the turn it names (compared letter by letter; never repaired);
+- a quote is given as one person's and the turn is another's, or it quotes the moderator;
+- it states a number of people that its own evidence does not bear out;
+- a theme has no point left, or a recommendation rests on no finding that was kept.
+
+What is held back is listed at the end of the page with the reason, and is in neither the analysis nor the
+download. Who is in a theme, how many people a finding rests on, and how much each person spoke are counted from
+the transcript, never taken from the model. "Sentiment" and the kind of a theme are the model's reading, and the
+page says so.
+
+### Privacy, cost, storage
+
+- The transcript is redacted before it is sent (the study's names list, e-mail addresses, phone numbers) and fenced
+  as data. A quote is stored as a position in the original turn, so someone without the right to contact details
+  sees it redacted.
+- One metered call for a session of up to about an hour of talk; a longer one is read in parts with one more call
+  to combine them. The final result is checked against the whole transcript. An estimate is available without
+  calling the model.
+- Kept with the transcript itself (`qual_transcripts.meta.sessionAnalysis`), so there is **no migration**, and an
+  analysis cannot be separated from the transcript it was written from. A current analysis is returned as it is;
+  asking again does not pay again unless "Write again" is pressed. When the transcript is corrected the page says
+  the analysis is out of date.
+- Needs Data view to read and Analytics edit to write, like the Synthesis tab.
+
+### Found on the way
+
+Phone numbers written as five digits and six ("07700 900123", "+44 7700 900123") were not being redacted anywhere
+— not here, not in synthesis, not in AI interviews. Fixed in both places the rule lives
+(`analytics/qual/redact.ts`, `engine/aiInterviewSafety.ts`).
+
+Migration 0124 as first delivered did not record itself in `schema_marks` and its table was not classified for
+tenancy; the tenancy audit caught both. Corrected in this patch — use the 0124 file from this patch.
+
+## 6. Not done
+
+- **The session analysis has not been run with a real AI model.** No provider is configured in this environment.
+  Every check on the model's output is tested with written replies, including wrong ones, and the page was tested
+  in a browser with such a reply; how good a real model's analysis is has not been seen.
+- **The saved-project path of the analysis was not run against a database** (reading and writing
+  `qual_transcripts.meta`); it was run in the Studio's sandbox, which keeps it in the page.
+- The analysis is written automatically only when a live session is finalized with the Qualitative panel open. A
+  text group that closes, or a transcript that arrives while nobody is there, is analysed on request.
+- A researcher cannot edit the analysis on the page (the Synthesis tab's records can be edited; this cannot yet).
+- It is not included in the report builder or the highlight reel.
 - **Migration 0124 is not applied anywhere.** Applying it to staging needed an approval that was not given in
   time. Without it nothing breaks: no captions are kept, and the transcript comes from the recordings as before.
 - **The full live-session browser test was not completed in this environment**; see the test section of the

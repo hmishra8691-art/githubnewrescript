@@ -44,3 +44,6 @@ revoke all on public.live_room_captions from anon;
 revoke insert, update, delete, truncate on public.live_room_captions from authenticated;
 
 comment on table public.live_room_captions is 'Live captions of a live session (0124): phrases each person''s own browser heard them say. The first draft of the transcript; the recording''s transcription replaces it.';
+
+insert into public.schema_marks (migration, note) values ('0124', 'live_room_captions: live captions of a live session, the first draft of its transcript')
+on conflict (migration) do update set applied_at = now(), note = excluded.note;

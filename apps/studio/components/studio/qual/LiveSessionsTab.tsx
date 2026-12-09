@@ -17,7 +17,7 @@ type Run = <T>(label: string, fn: () => Promise<T>, done?: (v: T) => void) => Pr
 const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } })();
 const ZONES = [...new Set([TZ, "Asia/Kolkata", "UTC", "Europe/London", "Europe/Paris", "America/New_York", "America/Chicago", "America/Los_Angeles", "Asia/Singapore", "Asia/Dubai", "Australia/Sydney"])];
 
-export function LiveSessionsTab({ ws, api, run, setWs, setNote }: { ws: WorkspaceView; api: QualApi; run: Run; setWs: (w: WorkspaceView) => void; setNote: (n: string | null) => void }) {
+export function LiveSessionsTab({ ws, api, run, setWs, setNote, onTranscript }: { ws: WorkspaceView; api: QualApi; run: Run; setWs: (w: WorkspaceView) => void; setNote: (n: string | null) => void; /** 2026-12-10: a session became a transcript — its analysis is written next (null: the newest transcript) */ onTranscript?: (transcriptId: string | null) => void }) {
   const s = useStudio();
   const lapi = React.useMemo(() => liveApi(s.surveyDbId), [s.surveyDbId]);
   const [list, setList] = React.useState<LiveList | null>(null);
@@ -54,11 +54,14 @@ export function LiveSessionsTab({ ws, api, run, setWs, setNote }: { ws: Workspac
       const h = api.sandboxHandle;
       const sid = h.addSession({ ...sess, scheduled_at: sess.scheduledAt, title: String(sess.title) });
       h.addTranscript({ ok: true, value: { title: tr.title, source: "stt", format: "stt", segments: tr.segments, speakers: tr.speakers, char_count: tr.segments.reduce((n, x) => n + x.text.length, 0), meta: { ...tr.meta, warnings: (tr.meta.warnings as string[]) ?? [] }, session_id: sid } });
-      setWs(h.view());
-      setNote(`The live session is now a source: “${tr.title}” (${tr.segments.length} turns, speakers from separate recordings). Code it in the Coding tab.`);
+      const w = h.view();
+      setWs(w);
+      setNote(`The live session is now a source: “${tr.title}” (${tr.segments.length} turns, speakers from separate recordings). Its analysis is being written in Session analysis.`);
+      onTranscript?.(w.transcripts.find((t) => t.title === tr.title)?.id ?? null);
     } else {
-      setNote(`Finalized: one transcript of ${r.turns ?? "?"} turns${r.already ? " (already done)" : ""}. It is in Transcripts, and the session record is completed.`);
-      void api.load().then(setWs).catch(() => null);
+      setNote(`Finalized: one transcript of ${r.turns ?? "?"} turns${r.already ? " (already done)" : ""}. It is in Transcripts, and the session record is completed.${r.already ? "" : " Its analysis is being written in Session analysis."}`);
+      /* the analysis is written without being asked for, once the workspace has the new transcript */
+      void api.load().then((w) => { setWs(w); if (!r.already && typeof r.transcriptId === "string") onTranscript?.(r.transcriptId); }).catch(() => null);
     }
     setConsoleRole(null);
     /* not through run(): it clears the note just set */

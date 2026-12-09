@@ -1484,6 +1484,26 @@ Not done:
 - No server speech-to-text fallback for the microphone on participant pages; no microphone on rich-text editors.
 - Sessions are still finalized by hand.
 
+### Session analysis: participant by participant, themes, summary, findings, quotes, recommendations (10 December, patch 0364)
+
+Detail: `docs/VOICE-LIVE-QUAL-2026-12-10.md` section 5.
+
+- Qualitative → Session analysis. Written by AI from one session's transcript and checked against it in code: a
+  statement with no participant turn behind it, a quote whose words are not in the turn, one person's opinion
+  resting on another's turn, a head-count the evidence does not bear out — each is held back and listed with the
+  reason. Every kept statement shows the turns it rests on; pressing one shows the words.
+- Written automatically when a live session is finalized; on request for any other transcript. Kept with the
+  transcript (no migration). Redacted before it is sent; metered; a long session is read in parts.
+- Phone numbers such as "07700 900123" were not redacted anywhere; fixed in both redaction rules.
+- Migration 0124 now records itself and its table is classified for tenancy (the audit caught both).
+
+Not done:
+
+- Not run with a real AI model (none is configured here): the quality of a real analysis is unseen.
+- The saved-project path (stored in the transcript's row) was not run against a database; the sandbox path was.
+- Automatic only on Finalize with the panel open; not for closed text groups or unattended transcripts.
+- The analysis cannot be edited on the page, and is not in the report builder.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1590,3 +1610,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 10 December, 0361: engine 3,110 (`verification.test.ts` 6), import 247 (`qsfPending.test.ts` 19), renderer 12, schema 20, Studio 1,396 (`verificationGuide.test.ts` 3), runtime 183; browser `qsf-verification-page-test.mjs` 9, `qsf-script-skin-test.mjs` 15, `qsf-script-page-test.mjs` 10, `qsf-script-runtime-test.mjs` 7, `qsf-pending-page-test.mjs` 11.
 - 10 December, 0362: engine 3,113 (`carryNotColumns.test.ts` 3), import 249 (`qsfPending.test.ts` 21), renderer 12, schema 20, Studio 1,396, runtime 183; browser scripts unchanged (9, 15, 10, 7, 11).
 - 10 December, 0363: engine 3,113, import 249, renderer 24 (`voiceDockCore.test.ts` 6, `liveStageCore.test.ts` 6), schema 20, Studio 1,396, runtime 183, analytics live + qual 108 (`liveCaptions.test.ts` 6); browser `voice-dock-browser-test.mjs` 7 (the real group page), `live-room-page-test.mjs` 10 (the real participant room, its API answered by the test). `live-session-test.mjs` not run (memory).
+- 10 December, 0364: engine 3,113, import 249, renderer 24, schema 20, Studio 1,396, runtime 183, analytics live + qual 119 (`sessionAnalysis.test.ts` 11); browser `session-analysis-browser-test.mjs` 9 (the Studio sandbox, a written model reply with seven statements the transcript does not carry); tenancy audit 0 problems, auth guard audit 374 handlers 0 problems, migration audit in sequence.

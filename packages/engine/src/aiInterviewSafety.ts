@@ -101,7 +101,7 @@ export function looksMachineWritten(text: string, meta: EntryMeta = {}): boolean
 
 /* the same two patterns as @rescript/analytics qual/redact.ts (pinned by its moderatorRedact.test.ts) */
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
-const PHONE = /(?<![\w£$€])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,5}\)[\s.-]?)?\d{2,5}(?:[\s.-]\d{2,5}){1,4}(?![\w%])/g;
+const PHONE = /(?<![\w£$€])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,5}\)[\s.-]?)?\d{2,5}(?:[\s.-]\d{2,8}){1,4}(?![\w%])/g;
 const digits = (s: string) => s.replace(/\D/g, "").length;
 
 /**

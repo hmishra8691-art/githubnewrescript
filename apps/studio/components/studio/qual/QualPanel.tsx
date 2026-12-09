@@ -14,6 +14,7 @@ import { PlanTab } from "./PlanTab";
 /* F2 2026-10-22: AI synthesis, blind double-coding, highlight reels, text group sessions, transcript correction, auto-coding */
 import { httpSynthesisApi, sandboxSynthesisApi, type SynthesisApi } from "./synthesisApi";
 import { SynthesisTab } from "./SynthesisTab";
+import { SessionAnalysisTab } from "./SessionAnalysisTab";
 import { DoubleCodingTab } from "./DoubleCodingTab";
 import { HighlightsTab } from "./HighlightsTab";
 import { GroupsTab } from "./GroupsTab";
@@ -54,10 +55,10 @@ import { ClipPlayer } from "./ClipPlayer";
  * by link, a back room of observers, recording per speaker → one transcript.
  */
 
-type Tab = "plan" | "guide" | "ai" | "booking" | "sessions" | "transcripts" | "coding" | "themes" | "report" | "synthesis" | "board" | "fromsurvey" | "diary" | "double" | "highlights" | "groups" | "live" | "alerts";
+type Tab = "plan" | "guide" | "ai" | "booking" | "sessions" | "transcripts" | "coding" | "themes" | "report" | "synthesis" | "board" | "fromsurvey" | "diary" | "double" | "highlights" | "groups" | "live" | "alerts" | "analysis";
 const TABS: { key: Tab; label: string }[] = [
   { key: "plan", label: "Plan" }, { key: "guide", label: "Guide" }, { key: "ai", label: "AI interviews" }, { key: "booking", label: "Booking" }, { key: "sessions", label: "Sessions" }, { key: "transcripts", label: "Transcripts" },
-  { key: "coding", label: "Coding" }, { key: "themes", label: "Themes" }, { key: "synthesis", label: "Synthesis" }, { key: "board", label: "Board" }, { key: "fromsurvey", label: "From the survey" }, { key: "diary", label: "Diary" }, { key: "double", label: "Double coding" }, { key: "highlights", label: "Highlights" }, { key: "groups", label: "Group sessions" }, { key: "live", label: "Live sessions" }, { key: "alerts", label: "Alerts & panels" }, { key: "report", label: "Report" },
+  { key: "coding", label: "Coding" }, { key: "themes", label: "Themes" }, { key: "analysis", label: "Session analysis" }, { key: "synthesis", label: "Synthesis" }, { key: "board", label: "Board" }, { key: "fromsurvey", label: "From the survey" }, { key: "diary", label: "Diary" }, { key: "double", label: "Double coding" }, { key: "highlights", label: "Highlights" }, { key: "groups", label: "Group sessions" }, { key: "live", label: "Live sessions" }, { key: "alerts", label: "Alerts & panels" }, { key: "report", label: "Report" },
 ];
 const STATUS_BADGE: Record<string, string> = { ai_suggested: "warning", human_reviewed: "success", rejected: "error" };
 const STATUS_WORD: Record<string, string> = { ai_suggested: "AI-suggested", human_reviewed: "Reviewed", rejected: "Rejected" };
@@ -78,6 +79,8 @@ export function QualPanel() {
   /* G3: a deep link (an alert's "open the live view") names the tab: ?qual=ai|alerts|… */
   const [tab, setTab] = React.useState<Tab>(() => { if (typeof window === "undefined") return "guide"; const q = new URLSearchParams(window.location.search).get("qual"); return (TABS.some((t) => t.key === q) ? q : s.def.qualStudy ? "guide" : "plan") as Tab; });
   const [ws, setWs] = React.useState<WorkspaceView | null>(null);
+  /* 2026-12-10: a session just finalized opens its analysis, which is then written without being asked for */
+  const [analysisFocus, setAnalysisFocus] = React.useState<{ transcriptId: string | null; auto: boolean } | null>(null);
   const syn = React.useMemo<SynthesisApi>(() => (api.sandbox ? sandboxSynthesisApi(api, () => defRef.current, setWs) : httpSynthesisApi(s.surveyDbId, setWs, () => api.load())), [api, s.surveyDbId]);
   const [error, setError] = React.useState<{ text: string; status?: number } | null>(null);
   const [note, setNote] = React.useState<string | null>(null);
@@ -120,6 +123,7 @@ export function QualPanel() {
         : !ws.available ? <div className="alert warning" data-testid="qual-unavailable">{ws.note}</div>
         : tab === "sessions" ? <SessionsTab ws={ws} api={api} run={run} setWs={setWs} setNote={setNote} />
         : tab === "transcripts" ? <SynApiContext.Provider value={syn}><AutoCodePanel ws={ws} api={syn} run={run} setWs={setWs} /><TranscriptsTab ws={ws} api={api} run={run} setWs={setWs} setNote={setNote} /></SynApiContext.Provider>
+        : tab === "analysis" ? <SessionAnalysisTab ws={ws} surveyId={s.surveyDbId} sandbox={api.sandbox} run={run} focus={analysisFocus} />
         : tab === "synthesis" ? <SynthesisTab ws={ws} api={syn} run={run} />
         : tab === "fromsurvey" ? <FromSurveyTab surveyId={s.surveyDbId} canInvite={ws.can.manage && ws.pii} />
         : tab === "diary" ? <DiaryTab surveyId={s.surveyDbId === "sandbox" ? null : s.surveyDbId} canEdit={ws.can.manage} />
@@ -127,7 +131,7 @@ export function QualPanel() {
         : tab === "double" ? <DoubleCodingTab ws={ws} api={syn} run={run} setWs={setWs} />
         : tab === "highlights" ? <HighlightsTab ws={ws} api={syn} run={run} />
         : tab === "groups" ? <GroupsTab ws={ws} api={syn} run={run} setWs={setWs} />
-        : tab === "live" ? <LiveSessionsTab ws={ws} api={api} run={run} setWs={setWs} setNote={setNote} />
+        : tab === "live" ? <LiveSessionsTab ws={ws} api={api} run={run} setWs={setWs} setNote={setNote} onTranscript={(id) => { setAnalysisFocus({ transcriptId: id, auto: true }); setTab("analysis"); }} />
         : tab === "coding" ? <CodingTab ws={ws} api={api} run={run} setWs={setWs} />
         : tab === "themes" ? <ThemesTab ws={ws} />
         : <ReportTab ws={ws} api={api} run={run} />}

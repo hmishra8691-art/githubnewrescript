@@ -21,8 +21,9 @@ export interface Redacted { text: string; replacements: Replacement[] }
 export interface RedactOptions { names?: readonly string[]; emails?: boolean; phones?: boolean }
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
-/* a phone number: 7–15 digits with the usual separators, optionally +country and (area); not a year, a time or a price */
-const PHONE = /(?<![\w£$€])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,5}\)[\s.-]?)?\d{2,5}(?:[\s.-]\d{2,5}){1,4}(?![\w%])/g;
+/* a phone number: 7–15 digits with the usual separators, optionally +country and (area); not a year, a time or a price.
+   2026-12-10: a group after the first may be up to 8 digits — "07700 900123" (5 + 6) was not caught. */
+const PHONE = /(?<![\w£$€])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{1,5}\)[\s.-]?)?\d{2,5}(?:[\s.-]\d{2,8}){1,4}(?![\w%])/g;
 const digits = (s: string) => s.replace(/\D/g, "").length;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
