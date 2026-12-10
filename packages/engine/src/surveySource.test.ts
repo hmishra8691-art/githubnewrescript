@@ -73,3 +73,24 @@ test("a condition that would not come back the same from text is written as JSON
   assert.match(src, /^  show if json \{"type":"group"/m);
   same(def, fromSource(src).def);
 });
+
+test("a branch on one cell of a quota comes back as that cell, not as a quota with a dot in its id", () => {
+  const def = SurveyDefinition.parse({
+    meta: { id: "qc", code: "QC", title: "Quota cell", version: "1.0" },
+    questions: [{ id: "g", code: "G", variableName: "G", type: "single_select", text: "Gender", options: [{ code: 1, label: "Male" }, { code: 2, label: "Female" }] }, { id: "x", code: "X", variableName: "X", type: "open_text", text: "Why?" }],
+    quotas: [{ id: "QG_1", name: "Gender", cells: [{ id: "QG_1_QO_m", label: "Male", limit: 110, when: { type: "rule", source: { kind: "question", ref: "G" }, operator: "eq", value: 1 } }, { id: "QG_1_QO_f", label: "Female", limit: 110, when: { type: "rule", source: { kind: "question", ref: "G" }, operator: "eq", value: 2 } }] }],
+    flow: [
+      { type: "page", id: "p1", questionIds: ["g"] },
+      { type: "branch", id: "b1", branches: [
+        { id: "full", label: "Male cell full", when: { type: "group", op: "and", children: [{ type: "rule", source: { kind: "quota", ref: "QG_1", rowCode: "QG_1_QO_m" }, operator: "gte", value: 110 }, { type: "rule", source: { kind: "quota", ref: "QG_1" }, operator: "lt", value: 500 }] }, children: [{ type: "page", id: "p2", questionIds: ["x"] }] },
+      ] },
+    ],
+  });
+  const src = toSource(def);
+  assert.match(src, /quota\.QG_1\.QG_1_QO_m >= 110/, "the cell is written readably");
+  const back = fromSource(src);
+  assert.deepEqual(back.problems, []);
+  assert.equal(JSON.stringify(back.def), JSON.stringify(def));
+  const text = JSON.stringify(back.def!.flow);
+  assert.ok(text.includes('"rowCode":"QG_1_QO_m"') && !text.includes('"ref":"QG_1.QG_1_QO_m"'));
+});

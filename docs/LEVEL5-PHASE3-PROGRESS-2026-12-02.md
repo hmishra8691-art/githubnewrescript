@@ -1525,6 +1525,23 @@ Not done:
 - A long session may not finish inside one scheduler run. Not in the PowerPoint deck or the highlight reel.
 - Evidence for an added statement cannot be picked on the page.
 
+## Quota-cell condition in the survey source text (10 December, 0366)
+
+Found by the platform audit of 10 December (benchmark `source_round_trip`, 100% to 89.7%). A branch on one cell of
+a quota (`quota.<quota>.<cell> >= n`, added in 0359) was written to the survey source text correctly and read back
+as a quota whose id contains a dot. The engine finds no such quota, so the branch never fired after a survey had
+passed through source text. The reader parsed conditions against a draft with no quotas, so it could not see that
+the cell exists. It now gets the quota and cell ids read from the same text.
+
+Not done:
+
+- Surveys already saved after passing through source text are not repaired. A condition whose quota reference
+  holds a dot and names no quota has to be re-entered, or the survey re-imported. No stored survey was inspected.
+- The benchmark is still the only check that runs the imported corpus through the round trip; the unit test added
+  here covers the cell form on a hand-written survey.
+- Not opened in a browser (the Studio's code view was not driven).
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1633,3 +1650,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 10 December, 0363: engine 3,113, import 249, renderer 24 (`voiceDockCore.test.ts` 6, `liveStageCore.test.ts` 6), schema 20, Studio 1,396, runtime 183, analytics live + qual 108 (`liveCaptions.test.ts` 6); browser `voice-dock-browser-test.mjs` 7 (the real group page), `live-room-page-test.mjs` 10 (the real participant room, its API answered by the test). `live-session-test.mjs` not run (memory).
 - 10 December, 0364: engine 3,113, import 249, renderer 24, schema 20, Studio 1,396, runtime 183, analytics live + qual 119 (`sessionAnalysis.test.ts` 11); browser `session-analysis-browser-test.mjs` 9 (the Studio sandbox, a written model reply with seven statements the transcript does not carry); tenancy audit 0 problems, auth guard audit 374 handlers 0 problems, migration audit in sequence.
 - 10 December, 0365: engine 3,113, import 249, renderer 24, schema 20, Studio 1,399 (`sessionAnalysisMark.test.ts` 3), runtime 183, analytics live + qual + qualitative export 135 (`sessionAnalysis.test.ts` 15, `qualDocx.test.ts` 5); browser `session-analysis-browser-test.mjs` 15 (the Studio sandbox: writing, the checks, editing, the download); tenancy audit 0 problems, auth guard audit 374 handlers 0 problems.
+- 10 December, 0366: engine 3,114 (`surveySource.test.ts` 5, one new), import 249, renderer 24, schema 20, Studio 1,399, runtime 183; benchmark `source_round_trip` 39 of 39 fixtures identical (35 of 39 before); the five Qualtrics fixtures compared one by one.

@@ -294,7 +294,10 @@ export function fromSource(text: string): SourceReading {
   /* conditions written as text need the survey to read them: parse with the questions known, then fill them in */
   /* the expression reader needs the questions (and named expressions, calculations, variables), not a valid survey: the survey cannot be validated until its conditions exist */
   const defaults = safeParse(() => SurveyDefinitionSchema.parse({ meta, questions: [], flow: [] }) as unknown as O) ?? {};
-  const draft = { ...defaults, ...rest, meta, questions: questions.map((q) => { const { displayLogic: _d, skipLogic: _s, ...bare } = q; const r = QuestionSchema.safeParse(bare); return r.success ? r.data : q; }), flow: [], quotas: [] } as unknown as SurveyDefinition;
+  const draft = { ...defaults, ...rest, meta, questions: questions.map((q) => { const { displayLogic: _d, skipLogic: _s, ...bare } = q; const r = QuestionSchema.safeParse(bare); return r.success ? r.data : q; }), flow: [],
+    /* the quota and cell ids only (2026-12-10): `quota.<id>.<cell id>` reads one cell, and the reader takes it for a cell only when that cell exists. With no quotas here it
+       read the whole text as one quota id, the engine then found no such quota, and a branch on a full cell never fired. The cells' own conditions are still pending. */
+    quotas: quotas.map((q) => ({ id: q.id, cells: ((q.cells as O[] | undefined) ?? []).map((c) => ({ id: c.id })) })) } as unknown as SurveyDefinition;
   for (const pc of pendingConds) {
     let res: { condition?: unknown; errors?: { message: string }[] };
     try { res = parseLogicExpression(draft, pc.text) as typeof res; } catch (e) { res = { errors: [{ message: (e as Error).message }] }; }
