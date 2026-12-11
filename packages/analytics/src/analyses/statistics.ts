@@ -646,7 +646,7 @@ export function quality(def: AnalysisDefinition, ds: Dataset, totalCases: number
   const rs = describe(ds.cases.map((c) => c.quality?.riskScore ?? null));
   // missingness per variable (non-derived, non-complex)
   const vars = ds.variables.filter((v) => !v.derived && v.role !== "complex" && v.role !== "system" && v.optionCode == null);
-  const missing = vars.map((v) => ({ v: v.label, name: v.name, missing: n ? (ds.cases.filter((c) => c.vars[v.name] == null || c.vars[v.name] === "" || (Array.isArray(c.vars[v.name]) && !(c.vars[v.name] as unknown[]).length)).length / n) * 100 : 0 })).sort((a, b) => b.missing - a.missing);
+  const missing = vars.map((v) => ({ v: v.label, name: v.name, missing: n ? (ds.cases.filter((c) => c.vars[v.name] == null || c.vars[v.name] === "").length / n) * 100 : 0 })).sort((a, b) => b.missing - a.missing);
   // straight-lining on matrix batteries: identical answers across all rows
   const batteries = new Map<string, string[]>();
   for (const v of ds.variables) if (v.rowCode != null && !v.derived && (v.role === "scale" || v.role === "categorical") && v.questionId) batteries.set(v.questionId, [...(batteries.get(v.questionId) ?? []), v.name]);

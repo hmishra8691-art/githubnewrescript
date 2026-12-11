@@ -309,18 +309,18 @@ test("data questions answered on the dataset: share and count with a CI, the ave
   const female = { condition: { type: "rule", source: { kind: "question", ref: "q_gender" }, operator: "eq", value: 2 }, expression: "Q1 = 2", words: "Q1 (GENDER) = “Female”" } as DataQuery["population"];
   const Q = (q: Partial<DataQuery> & { kind: DataQuery["kind"]; variable: string }): DataQuery => ({ question: "Q", words: "", ...q });
   const share = answerDataQuery(def, ds, Q({ kind: "share", variable: "CONSIDER", question: "Q7", option: { code: "1", label: "Alpha" } }));
-  assert.match(share.text, /^78% of respondents chose “Alpha” \(Q7 — Brands considered, 242 of 311\), 95% CI 7\d%–8\d%\.$/);
+  assert.match(share.text, /^61% of respondents chose “Alpha” \(Q7 — Brands considered, 242 of 400\), 95% CI 5\d%–6\d%\.$/);
   assert.equal(share.n, 400);
   const count = answerDataQuery(def, ds, Q({ kind: "count", variable: "CONSIDER", question: "Q7", option: { code: "1", label: "Alpha" }, population: female }));
-  assert.match(count.text, /^127 of 166 respondents among Q1 \(GENDER\) = “Female” chose “Alpha” \(Q7 — Brands considered\) — 77%, 95% CI/);
+  assert.match(count.text, /^127 of 208 respondents among Q1 \(GENDER\) = “Female” chose “Alpha” \(Q7 — Brands considered\) — 61%, 95% CI/);
   assert.equal(count.n, 208, "the base is the population");
   const byG = answerDataQuery(def, ds, Q({ kind: "share", variable: "CONSIDER", question: "Q7", option: { code: "1", label: "Alpha" }, by: ["GENDER"] }));
   assert.match(byG.text, /By Gender: highest (?:Male|Female) \(\d\d%\), lowest (?:Male|Female) \(\d\d%\) — the share does not differ significantly by Gender \(chi-square, p = \.\d{3}\)\.$/);
   assert.equal(byG.sections[0].title, "“Alpha” by Gender");
   assert.equal(byG.evidence?.test, "chi_square");
-  // the groups' bases are those who considered anything, as the overall base is — 311, not every respondent
+  // the groups' bases are everyone the question was put to, as the overall base is — 400, including the 89 who ticked nothing (STAT-1)
   const bases = byG.sections[0].items.map((i) => Number(/of (\d+)\)/.exec(i.detail ?? "")?.[1]));
-  assert.equal(bases.reduce((a, b) => a + b, 0), 311, JSON.stringify(byG.sections[0].items));
+  assert.equal(bases.reduce((a, b) => a + b, 0), 400, JSON.stringify(byG.sections[0].items));
   const mean = answerDataQuery(def, ds, Q({ kind: "mean", variable: "SAT", question: "Q4", by: ["GENDER"] }));
   assert.match(mean.text, /^The average Q4 — Overall satisfaction is 3\.48 \(median 4\.0, SD 0\.88, n = 400, 95% CI 3\.39–3\.57\)\. By Gender: Female 3\.86, Male 3\.07 — differs significantly \(Welch's t-test, p < \.001\)\.$/);
   assert.equal(mean.chart?.categories?.join(","), "Female,Male");
@@ -335,7 +335,7 @@ test("data questions answered on the dataset: share and count with a CI, the ave
   const cat = answerDataQuery(def, ds, Q({ kind: "compare", variable: "GENDER", question: "Q1", by: ["REGION"] }));
   assert.match(cat.text, /^No — Q1 — Gender does not differ significantly by Region \(chi-square, p = \.680, Cramér's V = 0\.04\)\. The answer that moves most is “Female”: 54% of South vs 49% of East\.$/);
   const prefer = answerDataQuery(def, ds, Q({ kind: "prefer", variable: "CONSIDER", question: "Q7", option: { code: "1", label: "Alpha" } }));
-  assert.match(prefer.text, /^78% of respondents chose “Alpha” \(Q7 — Brands considered, 242 of 311\)\. No group chooses it significantly more than the rest \(13 groups across 3 demographics, each against the rest, Holm-adjusted\)\.$/);
+  assert.match(prefer.text, /^61% of respondents chose “Alpha” \(Q7 — Brands considered, 242 of 400\)\. No group chooses it significantly more than the rest \(13 groups across 3 demographics, each against the rest, Holm-adjusted\)\.$/);
   assert.deepEqual(prefer.sections.map((s) => s.title), ["“Alpha” by Gender", "“Alpha” by Region", "“Alpha” by Country"]);
   // a planted preference: women consider Gamma far more
   const rows: AnalyticsRow[] = synthRows(400).map((r) => ({ ...r, answers: { ...r.answers, q_consider: r.answers!.q_gender === 2 ? [...new Set([...(r.answers!.q_consider as number[]), 3])] : (r.answers!.q_consider as number[]).filter((x) => x !== 3) } }));
@@ -348,7 +348,7 @@ test("data questions answered on the dataset: share and count with a CI, the ave
   assert.match(sl.text, /No group chooses it significantly more than the rest/);
   assert.equal(sl.evidence, undefined);
   const top = answerDataQuery(def, ds, Q({ kind: "top", variable: "CONSIDER", question: "Q7", by: ["GENDER"] }));
-  assert.match(top.text, /^The most chosen answer to Q7 — Brands considered is “Alpha”: 78% \(242 of 311\), ahead of “Beta” at 47%\.$/);
+  assert.match(top.text, /^The most chosen answer to Q7 — Brands considered is “Alpha”: 61% \(242 of 400\), ahead of “Beta” at 36%\.$/);
   assert.equal(top.sections[1].title, "Most chosen by Gender");
   const small = answerDataQuery(def, synthDataset(12), Q({ kind: "mean", variable: "SAT", question: "Q4" }));
   assert.deepEqual(small.caveats, ["Base 12 is below 30: read with caution."]);

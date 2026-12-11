@@ -5,6 +5,7 @@ import { parseIdentifier } from "@rescript/access";
 import { findAccount, ipHashOf, recordAttempt, supabaseService } from "@/lib/authServer";
 import { sendMail } from "@/lib/mail";
 import { passwordResetEmail } from "@rescript/mail";
+import { passwordTooShort, STAFF_PASSWORD_MIN } from "@/lib/passwordRule";
 
 export const dynamic = "force-dynamic";
 
@@ -159,8 +160,8 @@ export async function PUT(req: NextRequest) {
   const token = String(body?.token ?? "");
   const password = String(body?.password ?? "");
   if (!token) return NextResponse.json({ error: "That link is missing its token. Request a new one." }, { status: 400 });
-  if (password.length < 8) {
-    return NextResponse.json({ error: "Choose a password of at least 8 characters." }, { status: 400 });
+  if (passwordTooShort(password)) {
+    return NextResponse.json({ error: `Choose a password of at least ${STAFF_PASSWORD_MIN} characters.` }, { status: 400 });
   }
 
   /*

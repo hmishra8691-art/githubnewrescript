@@ -464,7 +464,8 @@ export function textColumn(ds: Dataset, name: string): (string | null)[] {
 
 /**
  * Which cases answered at least one of `vars` — the respondents an analysis of those variables can actually use.
- * A skipped question, an empty multi-select and a non-finite number are not answers. Returns null when none of the
+ * A skipped question and a non-finite number are not answers; a multi-select that was shown and left with nothing
+ * ticked (an empty list) is in the base, as it is in a table's. Returns null when none of the
  * names is a variable of this dataset (the analysis is not about dataset variables, so no valid base is knowable).
  */
 export function answeredCases(ds: Dataset, vars: string[]): boolean[] | null {
@@ -474,7 +475,8 @@ export function answeredCases(ds: Dataset, vars: string[]): boolean[] | null {
   for (const v of known) {
     const numeric = ds.byName.get(v)?.role === "numeric";
     const col = numeric ? numericColumn(ds, v) : categoricalColumn(ds, v);
-    col.forEach((x, i) => { if (x != null && !(Array.isArray(x) && !x.length)) answered[i] = true; });
+    /* an empty list is a multi-select shown and left with nothing ticked: that respondent is in the base (STAT-1) */
+    col.forEach((x, i) => { if (x != null) answered[i] = true; });
   }
   /* a zero-weight respondent is not part of the weighted sample, so is not in any base (S-13) */
   if (ds.weighted) ds.cases.forEach((c, i) => { if (!(c.weight > 0)) answered[i] = false; });

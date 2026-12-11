@@ -608,7 +608,7 @@ export function advance(
   const leavingPageId = opts.fromPageId ?? (leaving?.kind === "page" ? leaving.pageId : null);
   /* a question on this page whose list became one answer long while the respondent was on it (singleOption.ts) */
   { const page = leavingPageId ? compileFlow(def, state, quotaCounts).find((x) => x.kind === "page" && x.pageId === leavingPageId) : leaving;
-    if (page?.kind === "page") settleForcedAnswers(def, state, page, quotaCounts); }
+    if (page?.kind === "page") { settleForcedAnswers(def, state, page, quotaCounts); recordEmptySelections(def, state, page, quotaCounts); } }
   runCalculations(def, state, "on_page_submit");
   let steps = compileFlow(def, state, quotaCounts);
   const relocated = leavingPageId ? steps.findIndex((s) => s.kind === "page" && s.pageId === leavingPageId) : -1;
@@ -784,6 +784,32 @@ export function settleForcedAnswers(def: SurveyDefinition, state: ResponseState,
     applyForcedAnswers(def, visibleQuestions(def, page, state, quotaCounts, { keepForced: true }), { def, state, loop: page.loop, quotaCounts });
     if (JSON.stringify(page.questionIds.map((id) => state.answers[answerKey(id, page.loop ?? null)] ?? null)) === before) break;
     changed = true;
+  }
+  return changed;
+}
+
+/**
+ * SHOWN, AND NOTHING TICKED (2026-12-11; platform audit STAT-1). A multi-select the respondent was shown and left
+ * empty used to leave no trace in the answers, so the data could not tell "asked, chose none" from "never asked",
+ * and tables had to base an optional multi-select on the people who ticked something. When a page is left, each
+ * multi-select on it that is in view and has no answer gets an empty list. An empty list is not an answer —
+ * `answered`, required and the selection operators read it as they read no answer — it is the record that the
+ * question was put to this respondent, which is what a table's base and an export's 0/1 columns need.
+ *
+ * Only question types whose whole answer is a list of codes: a multi-select, a multi-select dropdown, and an image
+ * select that allows more than one. A grid is not touched (its answer is a record per row). A question hidden by
+ * its logic is not in view and gets nothing.
+ */
+const LIST_ANSWER_TYPES = new Set(["multi_select", "multi_dropdown"]);
+export function answersWithAList(q: Question): boolean {
+  return LIST_ANSWER_TYPES.has(q.type) || (q.type === "image_select" && Number((q.settings as { maxSelections?: number } | undefined)?.maxSelections ?? 1) > 1);
+}
+export function recordEmptySelections(def: SurveyDefinition, state: ResponseState, page: Extract<RuntimeStep, { kind: "page" }>, quotaCounts: QuotaCounts = {}): boolean {
+  let changed = false;
+  for (const q of visibleQuestions(def, page, state, quotaCounts)) {
+    if (!answersWithAList(q)) continue;
+    const key = answerKey(q.id, page.loop ?? null);
+    if (state.answers[key] === undefined || state.answers[key] === null) { state.answers[key] = []; changed = true; }
   }
   return changed;
 }

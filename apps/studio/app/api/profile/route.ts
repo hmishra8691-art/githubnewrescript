@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { countAcross, platformDb } from "@/lib/db";
 import { setPassword, verifyPassword } from "@/lib/authServer";
 import { audit, isFailure, requireUser } from "@/lib/guard";
+import { passwordTooShort, PASSWORD_LENGTH_MESSAGE } from "@/lib/passwordRule";
 
 export const dynamic = "force-dynamic";
 
@@ -124,7 +125,7 @@ export async function PUT(req: NextRequest) {
   const next = String(body?.newPassword ?? "");
   const confirm = String(body?.confirmPassword ?? "");
 
-  if (next.length < 10) return NextResponse.json({ error: "Use at least 10 characters.", problems: { newPassword: "Use at least 10 characters." } }, { status: 400 });
+  if (passwordTooShort(next)) return NextResponse.json({ error: PASSWORD_LENGTH_MESSAGE, problems: { newPassword: PASSWORD_LENGTH_MESSAGE } }, { status: 400 });
   if (next !== confirm) return NextResponse.json({ error: "The two passwords do not match.", problems: { confirmPassword: "The two passwords do not match." } }, { status: 400 });
 
   const verified = await verifyPassword(user.email, current);

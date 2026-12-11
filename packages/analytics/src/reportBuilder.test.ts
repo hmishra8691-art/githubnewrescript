@@ -99,7 +99,7 @@ test("the story is ordered title → objective → sample → findings → summa
 });
 
 test("interpretation from a model passes the number gate or is dropped with the reason", () => {
-  const g = gateInterpretation(all, { implications: ["Satisfaction may differ by gender (Cohen's d = -1.01), which suggests gender-specific follow-up.", "Satisfaction rose by 37% last quarter.", "Brand Alpha may be the strongest in consideration, at 77.8%."], recommendations: ["Follow up with the 400 respondents on the drivers of the gap."] });
+  const g = gateInterpretation(all, { implications: ["Satisfaction may differ by gender (Cohen's d = -1.01), which suggests gender-specific follow-up.", "Satisfaction rose by 37% last quarter.", "Brand Alpha may be the strongest in consideration, at 60.5%."], recommendations: ["Follow up with the 400 respondents on the drivers of the gap."] });
   assert.equal(g.implications.length, 2);
   assert.equal(g.rejected.length, 1);
   assert.match(g.rejected[0].reason, /37%.*not in the run/);

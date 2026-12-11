@@ -78,7 +78,7 @@ interface Counted { colKeys: string[]; dict: string[]; K: number; colBase: Tally
 export const preAggregateStats = { hits: 0, misses: 0 };
 
 function countTyped(layer: Dataset, rv: string, cvs: string[], colKeys: string[], keyOf: (cv: string, code: string) => string,
-  colNets: { key: string; index: number; codes: Set<string> }[], rowNets: { k: number; codes: Set<string> }[], keep: ((i: number) => boolean) | null, baseMode: "answered" | "all"): Counted {
+  colNets: { key: string; index: number; codes: Set<string> }[], rowNets: { k: number; codes: Set<string> }[], keep: ((i: number) => boolean) | null, baseMode: "answered" | "all", emptyInBase = false): Counted {
   const n = layer.cases.length;
   const K = colKeys.length;
   const colIndex = new Map(colKeys.map((k, j) => [k, j]));
@@ -119,7 +119,8 @@ function countTyped(layer: Dataset, rv: string, cvs: string[], colKeys: string[]
       for (let p = nc.col.offsets[i], e = nc.col.offsets[i + 1]; p < e; p++) if (nc.hit[nc.col.values[p]]) { if (m === cks.length) room(); cks[m++] = nc.j; break; }
     }
     const from = rOff[i], to = rOff[i + 1];
-    if (rState[i] === NO_ANSWER || (rState[i] === LIST && from === to)) {
+    /* an empty list is a multi-select shown and left with nothing ticked (engine recordEmptySelections): in the base, in no row */
+    if (rState[i] === NO_ANSWER || (rState[i] === LIST && from === to && !emptyInBase)) {
       if (baseMode === "all") for (let q = 0; q < m; q++) {
         const j = cks[q];
         if (colBase.c[j] === 0) colBase.order.push(j);
@@ -163,13 +164,13 @@ function blockMaps(t: Counted): CountedBlock {
 }
 
 function countBlock(layer: Dataset, rv: string, cvs: string[], colKeys: string[], keyOf: (cv: string, code: string) => string,
-  colNets: { key: string; index: number; codes: Set<string> }[], rowNets: { k: number; codes: Set<string> }[], keep: ((i: number) => boolean) | null, baseMode: "answered" | "all"): CountedBlock {
-  if (keep) return blockMaps(countTyped(layer, rv, cvs, colKeys, keyOf, colNets, rowNets, keep, baseMode));
+  colNets: { key: string; index: number; codes: Set<string> }[], rowNets: { k: number; codes: Set<string> }[], keep: ((i: number) => boolean) | null, baseMode: "answered" | "all", emptyInBase = false): CountedBlock {
+  if (keep) return blockMaps(countTyped(layer, rv, cvs, colKeys, keyOf, colNets, rowNets, keep, baseMode, emptyInBase));
   const kept = preAggregates(layer) as Map<string, Counted>;
-  const key = JSON.stringify([rv, cvs, colKeys, colNets.map((x) => [x.key, x.index, [...x.codes]]), rowNets.map((x) => [x.k, [...x.codes]]), baseMode, layer.weighted]);
+  const key = JSON.stringify([rv, cvs, colKeys, colNets.map((x) => [x.key, x.index, [...x.codes]]), rowNets.map((x) => [x.k, [...x.codes]]), baseMode, emptyInBase, layer.weighted]);
   let t = kept.get(key);
   if (t) preAggregateStats.hits++;
-  else { preAggregateStats.misses++; t = countTyped(layer, rv, cvs, colKeys, keyOf, colNets, rowNets, null, baseMode); kept.set(key, t); }
+  else { preAggregateStats.misses++; t = countTyped(layer, rv, cvs, colKeys, keyOf, colNets, rowNets, null, baseMode, emptyInBase); kept.set(key, t); }
   return blockMaps(t);
 }
 
@@ -333,6 +334,15 @@ export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
   const stackRows = layout === "banner" && (opt(def, "stackRows", false) as boolean);
   const nestRows = (opt(def, "nestRows", false) as boolean) && rowVars.length >= 2;
   const baseMode = opt(def, "base", "answered") as "answered" | "all";
+  /*
+   * THE BASE OF A MULTI-SELECT (2026-12-11; platform audit STAT-1). "shown" (the default) counts everyone the question
+   * was put to, including those who ticked nothing — the usual tab-specification base. "answered" is the earlier
+   * rule: only those who ticked something. The record of "shown, nothing ticked" is an empty list in the answers,
+   * which the interview writes when the page is left; a response collected before that has no such record, so for
+   * it the two bases are the same.
+   */
+  const multiBase = opt(def, "multiBase", "shown") as "shown" | "answered";
+  const emptyInBase = multiBase !== "answered";
   const minBase = Math.max(0, Number(opt(def, "minBase", 0)) || 0);
   /*
    * THE BASE BELOW WHICH NO LETTER IS PRINTED (platform audit 2026-11-05, calculation defect 2). `minBase`
@@ -416,7 +426,7 @@ export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     const colNets = nets.map((n, k) => ({ key: `${n.variable}::net${k}`, index: cvs.indexOf(n.variable), codes: new Set(n.codes) })).filter((x) => x.index >= 0);
     /* category cells: the column store and the counting kernel (M1); a mean keeps the loop below, which also keeps each value */
     if (!meanMode && COLUMNAR.on) {
-      const counted = countBlock(layer, rv, cvs, cols.map((c) => c.key), keyOf, colNets, myNets.map((x) => ({ k: x.k, codes: x.codes })), keep === KEEP_ALL ? null : keep, baseMode);
+      const counted = countBlock(layer, rv, cvs, cols.map((c) => c.key), keyOf, colNets, myNets.map((x) => ({ k: x.k, codes: x.codes })), keep === KEEP_ALL ? null : keep, baseMode, emptyInBase);
       return { rv, label, level, groupKey, rowsIsNumeric, meanMode, nums, ...counted };
     }
     const rVals = categoricalColumn(layer, rv);
@@ -425,7 +435,7 @@ export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     layer.cases.forEach((_, i) => {
       if (!keep(i)) return;
       const wt = lw?.[i] ?? 1;
-      /* ONE BASE (S-13): a zero-weight respondent is not a case here, as in every other runner; and a multi-select left empty is no answer, not an answer with nothing ticked */
+      /* ONE BASE (S-13): a zero-weight respondent is not a case here, as in every other runner; and a multi-select never put to the respondent is no answer (one shown and left empty is in the base: `multiBase`) */
       if (!(wt > 0)) return;
       // the columns this respondent falls in: Total when any column variable was answered
       const cks: string[] = [];
@@ -443,7 +453,7 @@ export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
         return;
       }
       const rc = rVals[i];
-      if (rc == null || (Array.isArray(rc) && !rc.length)) { if (baseMode === "all") for (const ck of cks) { inc(colBase, ck, wt); inc(noAnswer, ck, wt); } return; }
+      if (rc == null || (Array.isArray(rc) && !rc.length && !emptyInBase)) { if (baseMode === "all") for (const ck of cks) { inc(colBase, ck, wt); inc(noAnswer, ck, wt); } return; }
       const rcs = Array.isArray(rc) ? rc : [rc];
       for (const ck of cks) inc(colBase, ck, wt);
       for (const r of rcs) {
@@ -799,6 +809,13 @@ export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     const notes = [
       measure === "pct_col" ? "Column percentages." : measure === "pct_row" ? "Row percentages." : measure === "pct_total" ? "Percent of total." : measure === "mean" ? "Column means." : ds.weighted ? "Weighted counts." : "Counts.",
       ...(baseMode === "all" ? ["Based on everyone in the column; “No answer” counts the respondents who did not answer the row question."] : []),
+      ...((): string[] => {
+        const multi = rvs.filter((rv) => ds.byName.get(rv)?.role === "multi");
+        const none = multi.reduce((t, rv) => t + categoricalColumn(layer.ds, rv).filter((x) => Array.isArray(x) && !x.length).length, 0);
+        if (!none) return [];
+        const who = `${none} respondent${none === 1 ? "" : "s"}`;
+        return [emptyInBase ? `Base: everyone shown the question, including ${who} who ticked nothing.` : `Base: respondents who ticked at least one answer; ${who} shown the question who ticked nothing ${none === 1 ? "is" : "are"} left out.`];
+      })(),
       ...(showSig ? [top.meanMode ? `Letters mark columns with a significantly lower mean at the ${Math.round((1 - alpha) * 100)}% level (Welch t${ds.weighted ? ", weighted, effective bases" : ""}${correctionWords}).` : sigNote] : []),
       ...(showSig && nested ? ["Nested columns: letters compare the columns under the same outer category."] : []),
       ...(showSig && sigMinBase > 0 && unlettered > 0 ? [`Columns with an effective base below ${sigMinBase} carry no significance letters: too few respondents to test.`] : []),
@@ -837,7 +854,7 @@ export function crosstab(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     const colVals = colVars.map((cv) => categoricalColumn(ds, cv));
     const rv0 = rowVars[0];
     const rMeta = ds.byName.get(rv0);
-    const rowAnswered = rMeta?.role === "numeric" && !rMeta.categories ? numericColumn(ds, rv0).map((x) => x != null) : categoricalColumn(ds, rv0).map((x) => x != null && !(Array.isArray(x) && !x.length));
+    const rowAnswered = rMeta?.role === "numeric" && !rMeta.categories ? numericColumn(ds, rv0).map((x) => x != null) : categoricalColumn(ds, rv0).map((x) => x != null && !(Array.isArray(x) && !x.length && !emptyInBase));
     let n = 0, w = 0;
     ds.cases.forEach((c, i) => {
       if (!inLayer.has(c)) return;

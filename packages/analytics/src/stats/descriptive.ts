@@ -186,7 +186,8 @@ export function frequencies(
     if (!(w > 0)) return;              // a zero-weight case is not in the base, as in describe()
     weightedN += w;
     const codes = Array.isArray(v) ? v.filter((x) => !missingValue(x)).map(String) : missingValue(v) ? [] : [String(v)];
-    if (!codes.length) return;
+    /* a list is a multi-select that was put to the respondent: with nothing in it, it is in the valid base and in no category (STAT-1) */
+    if (!codes.length && !Array.isArray(v)) return;
     valid += 1; weightedValid += w; weightedValidSq += w * w;
     for (const c of codes) { const cur = counts.get(c) ?? { count: 0, w: 0 }; cur.count += 1; cur.w += w; counts.set(c, cur); }
   });

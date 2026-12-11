@@ -1542,6 +1542,42 @@ Not done:
 - Not opened in a browser (the Studio's code view was not driven).
 
 
+## Audit phase 0: the multi-select base, one password minimum, a search path (11 December, 0367)
+
+The remaining immediate items of the platform audit of 10 December.
+
+- **Multi-select base (STAT-1).** A multi-select the respondent was shown and left empty left no trace in the
+  answers, so tables based it on the people who ticked something (75.5% where 61.0% of those asked had chosen the
+  answer, on the audit's data). The interview now records an empty list for it when the page is left
+  (`recordEmptySelections`: multi-select, multi-select dropdown, image select with more than one answer). An empty
+  list is still no answer to the logic. Crosstabs, frequencies, the base captions and the data questions count an
+  empty list in the base; a respondent who was never asked stays out. A crosstab says so in its note, with the
+  count, and `multiBase: "answered"` gives the earlier base. The 0/1 variable of each option and the exports
+  already worked this way (0 for shown and not ticked, blank for never asked).
+- **One password minimum (SEC-5).** Sign-up and the profile page asked for 10 characters and the reset link
+  accepted 8. All four places read `lib/passwordRule.ts` (10).
+- **Search path (SEC-6).** Migration 0125 gives `rescript_import_lesson_add` a fixed search path.
+
+Not done:
+
+- Responses collected before this change have no record of "shown, nothing ticked" (unless the respondent ticked
+  and unticked). For them the base is, as before, those who ticked something; a study fielded across the change
+  mixes the two. Nothing is back-filled.
+- A multi-select grid (`matrix_multi`) is not recorded this way; its rows are as before.
+- Top-box, item tables, the analysis layer's derived variables and nested banners still read an empty list as no
+  answer. Only the crosstab row variable, frequencies, base captions and data questions changed.
+- There is no control in the Studio for `multiBase`; it is an option of the analysis definition.
+- Not run in a browser: the interview writing the empty list in the respondent app (the engine step is unit-tested
+  and the app calls the engine's `advance`), and the reset page with the new minimum.
+- An account whose password is 8 or 9 characters keeps it until it is next changed.
+- The audit's advice to revoke EXECUTE on six security-definer functions was wrong and is not done: about 250
+  row-level-security policies of the signed-in role call them, so that role must be able to execute them. Four of
+  them take an id and so let a signed-in database role ask about an id that is not its own; that is still open
+  (the migration file says how it could be closed).
+- Leaked-password protection is a setting in the Supabase dashboard, not code. Migrations 0124 and 0125 are not
+  applied on any database.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1651,3 +1687,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 10 December, 0364: engine 3,113, import 249, renderer 24, schema 20, Studio 1,396, runtime 183, analytics live + qual 119 (`sessionAnalysis.test.ts` 11); browser `session-analysis-browser-test.mjs` 9 (the Studio sandbox, a written model reply with seven statements the transcript does not carry); tenancy audit 0 problems, auth guard audit 374 handlers 0 problems, migration audit in sequence.
 - 10 December, 0365: engine 3,113, import 249, renderer 24, schema 20, Studio 1,399 (`sessionAnalysisMark.test.ts` 3), runtime 183, analytics live + qual + qualitative export 135 (`sessionAnalysis.test.ts` 15, `qualDocx.test.ts` 5); browser `session-analysis-browser-test.mjs` 15 (the Studio sandbox: writing, the checks, editing, the download); tenancy audit 0 problems, auth guard audit 374 handlers 0 problems.
 - 10 December, 0366: engine 3,114 (`surveySource.test.ts` 5, one new), import 249, renderer 24, schema 20, Studio 1,399, runtime 183; benchmark `source_round_trip` 39 of 39 fixtures identical (35 of 39 before); the five Qualtrics fixtures compared one by one.
+- 11 December, 0367: engine 3,118 (`emptySelections.test.ts` 4), analytics 1,099 in all folders (`multiBase.test.ts` 5; three existing tests moved to the new base), import 249, renderer 24, schema 20, Studio 1,401 (`passwordRule.test.ts` 2), runtime 183, templates 205, exporters 166, quality 159, interviews 184, designs 154, reportvideo 10; both apps type-check; benchmark: no regression; the audit's independent statistics check re-run on the everyone-asked base: 70 of 70; auth audit 374 handlers 0 problems, tenancy 0 problems, 125 migrations in sequence, public docs current.

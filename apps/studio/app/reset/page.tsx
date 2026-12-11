@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import { passwordTooShort, STAFF_PASSWORD_MIN } from "@/lib/passwordRule";
 
 /**
  * WHERE THE RESET EMAIL LANDS — AND WHERE THE PASSWORD IS ACTUALLY SET.
@@ -35,13 +36,13 @@ export default function ResetPage() {
 
   /*
    * The strength rule is stated up front rather than after a rejected
-   * attempt. Eight characters is the floor the API enforces; the encouragement
+   * attempt. The floor is the one the API enforces (lib/passwordRule.ts); the encouragement
    * to use a passphrase is there because it is the advice that actually helps,
    * and because a rule that only demands a symbol produces "Password1!".
    */
-  const tooShort = password.length > 0 && password.length < 8;
+  const tooShort = password.length > 0 && passwordTooShort(password);
   const mismatch = confirm.length > 0 && confirm !== password;
-  const ready = password.length >= 8 && confirm === password && !!token && !busy;
+  const ready = !passwordTooShort(password) && confirm === password && !!token && !busy;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,7 +111,7 @@ export default function ResetPage() {
         <div className="auth-brand">AI-ASSISTED RESEARCH WORKSPACE</div>
         <h1 className="auth-title">Choose a new password</h1>
         <p className="auth-sub">
-          At least 8 characters. A short phrase you will remember beats a short password you will not.
+          At least {STAFF_PASSWORD_MIN} characters. A short phrase you will remember beats a short password you will not.
         </p>
 
         {error && <div className="auth-note err" role="alert" data-testid="reset-error">{error}</div>}
@@ -123,7 +124,7 @@ export default function ResetPage() {
             aria-describedby={tooShort ? "reset-short" : undefined}
             data-testid="reset-password"
           />
-          {tooShort && <div className="hint" id="reset-short" data-testid="reset-too-short">That is under 8 characters.</div>}
+          {tooShort && <div className="hint" id="reset-short" data-testid="reset-too-short">That is under {STAFF_PASSWORD_MIN} characters.</div>}
         </div>
 
         <div className={`auth-field${mismatch ? " bad" : ""}`}>

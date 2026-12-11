@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { platformDb } from "@/lib/db";
 import { createAccount, deviceOf, ipHashOf, loadPolicies, setSessionCookie } from "@/lib/authServer";
 import { audit } from "@/lib/guard";
+import { passwordTooShort, PASSWORD_LENGTH_MESSAGE } from "@/lib/passwordRule";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) problems.email = "Enter a valid email address.";
   // length is the property that actually matters; a composition rule mostly
   // teaches people to write Password1! and reuse it everywhere
-  if (password.length < 10) problems.password = "Use at least 10 characters.";
+  if (passwordTooShort(password)) problems.password = PASSWORD_LENGTH_MESSAGE;
   else if (/^(.)\1+$/.test(password)) problems.password = "Choose a less predictable password.";
   else if (password.toLowerCase().includes(email.split("@")[0].toLowerCase()) && email.split("@")[0].length >= 4) {
     problems.password = "Your password should not contain your email name.";

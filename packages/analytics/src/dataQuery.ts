@@ -39,12 +39,12 @@ const ci = (lo: number, hi: number) => `95% CI ${pct(lo)}–${pct(hi)}`;
 
 const selected = (v: string | string[] | null, code: string) => v != null && (Array.isArray(v) ? v.includes(code) : v === code);
 
-/** per group of `by`: the share of `option` among those who answered */
+/** per group of `by`: the share of `option` among those the question was put to */
 function sharesBy(ds: Dataset, variable: string, option: string, by: string): { label: string; x: number; n: number }[] {
   const cats = categoriesOf(ds, by);
   const vv = categoricalColumn(ds, variable), gv = categoricalColumn(ds, by);
   const acc = new Map<string, { x: number; n: number }>(cats.map((c) => [c.code, { x: 0, n: 0 }]));
-  vv.forEach((v, i) => { const g = gv[i]; if (v == null || (Array.isArray(v) && !v.length) || g == null || Array.isArray(g)) return; const a = acc.get(g); if (!a) return; a.n++; if (selected(v, option)) a.x++; });
+  vv.forEach((v, i) => { const g = gv[i]; if (v == null || g == null || Array.isArray(g)) return; /* an empty list = shown, nothing ticked: in the group's base (STAT-1) */ const a = acc.get(g); if (!a) return; a.n++; if (selected(v, option)) a.x++; });
   return cats.map((c) => ({ label: c.label, ...acc.get(c.code)! })).filter((g) => g.n > 0);
 }
 
@@ -68,7 +68,7 @@ export function answerDataQuery(def: SurveyDefinition, input: Dataset, q: DataQu
   switch (q.kind) {
     case "share": case "count": {
       const col = categoricalColumn(ds, q.variable);
-      const answered = col.filter((v) => v != null && !(Array.isArray(v) && !v.length)).length;
+      const answered = col.filter((v) => v != null).length; // an empty list = shown, nothing ticked: in the base (STAT-1)
       if (!q.option) {
         const text = q.kind === "count" ? `${answered} of ${n} respondents${pop} answered ${V}.` : `${pct(answered / n)} of ${n} respondents${pop} answered ${V}.`;
         return { text, sections: [], n, caveats };
@@ -153,7 +153,7 @@ export function answerDataQuery(def: SurveyDefinition, input: Dataset, q: DataQu
       if (!q.option) return { text: "Which option? Name the answer to look for.", sections: [], n, caveats };
       const cuts = (q.by?.length ? q.by : defaultCuts(def)).filter((c) => ds.byName.has(c) && c !== q.variable);
       const col = categoricalColumn(ds, q.variable);
-      const answered = col.filter((v) => v != null && !(Array.isArray(v) && !v.length)).length;
+      const answered = col.filter((v) => v != null).length; // an empty list = shown, nothing ticked: in the base (STAT-1)
       const x = col.filter((v) => selected(v, q.option!.code)).length;
       const overall = answered ? x / answered : 0;
       if (!cuts.length) return { text: `${pct(overall)} of respondents${pop} chose “${q.option.label}” (${V}, ${x} of ${answered}) — the survey has no demographic to cut this by.`, sections: [], n, caveats };
@@ -184,7 +184,7 @@ export function answerDataQuery(def: SurveyDefinition, input: Dataset, q: DataQu
     case "top": {
       const cats = categoriesOf(ds, q.variable);
       const col = categoricalColumn(ds, q.variable);
-      const answered = col.filter((v) => v != null && !(Array.isArray(v) && !v.length)).length;
+      const answered = col.filter((v) => v != null).length; // an empty list = shown, nothing ticked: in the base (STAT-1)
       if (!answered) return { text: `Nobody${pop} answered ${V} yet.`, sections: [], n, caveats };
       const counts = cats.map((c) => ({ c, x: col.filter((v) => selected(v, c.code)).length })).sort((a, b) => b.x - a.x);
       const top = counts[0], second = counts[1];

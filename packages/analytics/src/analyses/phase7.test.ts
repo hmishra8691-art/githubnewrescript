@@ -162,14 +162,17 @@ test("S-12: Gabor-Granger counts the top two points of an intent scale as 'would
 });
 
 /* ---------------------------------------------------------------- S-13: one base */
-test("S-13: a multi-select left empty is no answer in every runner — descriptive and crosstab report the same base", () => {
+test("S-13 / STAT-1: descriptive and crosstab report the same base for a multi-select — everyone it was put to, an empty list included; never asked is out", () => {
   const d = buildDataset(def, synthRows(300), { spec: dsSpec });
   for (let i = 0; i < 30; i++) d.cases[i].vars.AWARE = [];
   for (let i = 30; i < 45; i++) d.cases[i].vars.AWARE = null;
   const desc = runAnalysis({ name: "d", kind: "descriptive", dataset: dsSpec, variables: ["AWARE"] }, d);
   const xt = runAnalysis({ name: "x", kind: "crosstab", dataset: dsSpec, variables: [], rows: ["AWARE"], columns: ["GENDER"] }, d);
   assert.equal(xt.base.n, desc.base.n, `crosstab ${xt.base.n} vs descriptive ${desc.base.n}`);
-  assert.ok(desc.base.n <= 255);
+  assert.equal(desc.base.n, 285, "the 15 never asked are out; the 30 shown who ticked nothing are in");
+  /* the earlier base — only those who ticked something — is still there on request */
+  const old = runAnalysis({ name: "x", kind: "crosstab", dataset: dsSpec, variables: [], rows: ["AWARE"], columns: ["GENDER"], options: { multiBase: "answered" } }, d);
+  assert.ok((old.tables[0]!.base?.n ?? 0) < 285);
 });
 
 test("S-13: a zero-weight respondent is not a case in the crosstab either (it was counted there and not in descriptive)", () => {
