@@ -1578,6 +1578,26 @@ Not done:
   applied on any database.
 
 
+## Egress: the draft a test session runs is read once per change (11 December, 0368)
+
+Production went over the hosting plan's egress allowance (6.9 of 5 GB). Its query statistics (31 August to 11
+December) show one read behind it: every save, list-fill, balance and assessment call of a TEST session fetched the
+survey's whole draft definition (`select draft_definition, revision`), 249,412 times at 107 KB on average — about
+27 GB, roughly 8 GB a month. `loadDraftDefinition` (quality `server.ts`) now keeps the parsed draft per survey and
+asks only for `revision` and `draft_updated_at`; the draft is downloaded again when either has moved. A row with
+no `draft_updated_at`, a cleared draft and a draft that does not parse are read in full every time.
+
+Not done:
+
+- The memory is per server process. On serverless hosting a new instance downloads the draft once; a test session
+  that is spread over many cold instances saves less. The saving was not measured on a deployment.
+- The 8 GB a month is an estimate: the average draft size is over all 75 surveys, not weighted by which were tested.
+- Each call still makes one small request for the two values.
+- The editor's background polling (presence, locks, comments: about 117,000 rounds since August) is unchanged.
+- Usage already counted in the current billing cycle stays until the cycle resets.
+- Not run against a database or in a browser.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1688,3 +1708,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 10 December, 0365: engine 3,113, import 249, renderer 24, schema 20, Studio 1,399 (`sessionAnalysisMark.test.ts` 3), runtime 183, analytics live + qual + qualitative export 135 (`sessionAnalysis.test.ts` 15, `qualDocx.test.ts` 5); browser `session-analysis-browser-test.mjs` 15 (the Studio sandbox: writing, the checks, editing, the download); tenancy audit 0 problems, auth guard audit 374 handlers 0 problems.
 - 10 December, 0366: engine 3,114 (`surveySource.test.ts` 5, one new), import 249, renderer 24, schema 20, Studio 1,399, runtime 183; benchmark `source_round_trip` 39 of 39 fixtures identical (35 of 39 before); the five Qualtrics fixtures compared one by one.
 - 11 December, 0367: engine 3,118 (`emptySelections.test.ts` 4), analytics 1,099 in all folders (`multiBase.test.ts` 5; three existing tests moved to the new base), import 249, renderer 24, schema 20, Studio 1,401 (`passwordRule.test.ts` 2), runtime 183, templates 205, exporters 166, quality 159, interviews 184, designs 154, reportvideo 10; both apps type-check; benchmark: no regression; the audit's independent statistics check re-run on the everyone-asked base: 70 of 70; auth audit 374 handlers 0 problems, tenancy 0 problems, 125 migrations in sequence, public docs current.
+- 11 December, 0368: quality 162 (`server.test.ts` 12, three new: one download then 50 small checks, the cases never served from memory, the limit), runtime 183, Studio 1,401; the respondent app type-checks.

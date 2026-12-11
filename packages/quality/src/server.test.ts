@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SurveyDefinition } from "@rescript/schema";
 import { QualityConfig } from "@rescript/schema";
-import { __clearVersionDefinitionCacheForTests, assessAndStore, clientIp, deviceHashFrom, getCachedVersionDefinition, hashIdentifier, loadPeers, recomputeSurvey, resolveRunDefinition, rowToPeer, rowToResponse } from "./server.js";
+import { __clearDraftDefinitionCacheForTests, draftReadStats, loadDraftDefinition, __clearVersionDefinitionCacheForTests, assessAndStore, clientIp, deviceHashFrom, getCachedVersionDefinition, hashIdentifier, loadPeers, recomputeSurvey, resolveRunDefinition, rowToPeer, rowToResponse } from "./server.js";
 
 /**
  * A minimal in-memory stand-in for the Supabase query builder: enough of the
@@ -241,4 +241,88 @@ test("CLEAN-03: quality is on at standard strictness when the definition says no
   assert.equal(QualityConfig.parse({ enabled: false }).enabled, false, "an explicit off survives");
   const off = SurveyDefinition.parse({ meta: { id: "n", code: "N", title: "n", version: "1" }, quality: { enabled: false }, questions: [], flow: [{ type: "end", id: "e", status: "complete" }] });
   assert.equal(off.quality.enabled, false);
+});
+
+/* a surveys table that records which columns each read asked for, and how many bytes of definition it sent back */
+function countingDb(rows: any[]) {
+  const reads: string[] = [];
+  let definitionBytes = 0;
+  const db = { from: (_t: string) => ({ select: (cols: string) => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => {
+    reads.push(cols);
+    const row = rows.find((r) => r.id === id);
+    if (!row) return { data: null };
+    const out: Record<string, unknown> = {};
+    for (const c of cols.split(",").map((x) => x.trim())) out[c] = row[c] ?? null;
+    if ("draft_definition" in out && out.draft_definition) definitionBytes += JSON.stringify(out.draft_definition).length;
+    return { data: out };
+  } }) }) }) };
+  return { db, reads, bytes: () => definitionBytes };
+}
+
+test("the draft is downloaded once and then only its revision and time are asked for, until it changes", async () => {
+  __clearDraftDefinitionCacheForTests();
+  const row: any = { id: "S1", draft_definition: def, revision: 5, draft_updated_at: "2026-12-11T10:00:00Z" };
+  const { db, reads, bytes } = countingDb([row]);
+  const first = await loadDraftDefinition(db, "S1");
+  assert.equal(first.revision, 5); assert.ok(first.def);
+  const one = bytes();
+  for (let i = 0; i < 50; i++) { const again = await loadDraftDefinition(db, "S1"); assert.equal(again.def, first.def, "the same parsed draft"); assert.equal(again.revision, 5); }
+  assert.equal(bytes(), one, "fifty more calls sent no definition");
+  assert.deepEqual(draftReadStats, { full: 1, checks: 50, fromMemory: 50 });
+  assert.equal(reads.filter((c) => c.includes("draft_definition")).length, 1);
+  assert.equal(reads.filter((c) => c === "revision, draft_updated_at").length, 50);
+
+  /* a save: the revision and the time move together — the next call downloads the new draft */
+  row.draft_definition = { ...def, meta: { ...def.meta, title: "Edited" } }; row.revision = 6; row.draft_updated_at = "2026-12-11T10:05:00Z";
+  const after = await loadDraftDefinition(db, "S1");
+  assert.equal(after.def?.meta.title, "Edited"); assert.equal(after.revision, 6);
+  assert.equal(draftReadStats.full, 2);
+  /* and that one is held in turn */
+  await loadDraftDefinition(db, "S1");
+  assert.equal(draftReadStats.full, 2);
+});
+
+test("the draft is never served from memory when that cannot be trusted", async () => {
+  __clearDraftDefinitionCacheForTests();
+  /* no draft_updated_at (an old row): read in full each time */
+  const old: any = { id: "S1", draft_definition: def, revision: 3 };
+  const a = countingDb([old]);
+  await loadDraftDefinition(a.db, "S1"); await loadDraftDefinition(a.db, "S1");
+  assert.equal(draftReadStats.full, 2); assert.equal(draftReadStats.fromMemory, 0);
+
+  /* the time moved but the revision did not (or the other way round): downloaded again */
+  __clearDraftDefinitionCacheForTests();
+  const row: any = { id: "S2", draft_definition: def, revision: 8, draft_updated_at: "2026-12-11T10:00:00Z" };
+  const b = countingDb([row]);
+  await loadDraftDefinition(b.db, "S2");
+  row.draft_updated_at = "2026-12-11T11:00:00Z"; row.draft_definition = { ...def, meta: { ...def.meta, title: "Same revision, later" } };
+  assert.equal((await loadDraftDefinition(b.db, "S2")).def?.meta.title, "Same revision, later");
+  row.revision = 9; row.draft_definition = { ...def, meta: { ...def.meta, title: "Later revision, same time" } };
+  assert.equal((await loadDraftDefinition(b.db, "S2")).def?.meta.title, "Later revision, same time");
+
+  /* the draft was cleared: nothing is returned, and nothing stale either */
+  row.draft_definition = null; row.draft_updated_at = null;
+  const gone = await loadDraftDefinition(b.db, "S2");
+  assert.equal(gone.def, null);
+  /* a draft that does not parse is reported and not held */
+  __clearDraftDefinitionCacheForTests();
+  const bad: any = { id: "S3", draft_definition: { meta: "broken" }, revision: 1, draft_updated_at: "2026-12-11T10:00:00Z" };
+  const c = countingDb([bad]);
+  const r1 = await loadDraftDefinition(c.db, "S3"); await loadDraftDefinition(c.db, "S3");
+  assert.equal(r1.def, null); assert.match(r1.note ?? "", /draft does not parse/);
+  assert.equal(draftReadStats.full, 2);
+  /* a survey that does not exist */
+  assert.deepEqual(await loadDraftDefinition(c.db, "nope"), { def: null, revision: null });
+});
+
+test("two surveys do not share a draft, and the oldest is dropped past the limit", async () => {
+  __clearDraftDefinitionCacheForTests();
+  const rows = Array.from({ length: 45 }, (_, i) => ({ id: `S${i}`, draft_definition: { ...def, meta: { ...def.meta, title: `T${i}` } }, revision: 1, draft_updated_at: "2026-12-11T10:00:00Z" }));
+  const { db } = countingDb(rows);
+  for (const r of rows) assert.equal((await loadDraftDefinition(db, r.id)).def?.meta.title, r.draft_definition.meta.title);
+  assert.equal(draftReadStats.full, 45);
+  await loadDraftDefinition(db, "S44"); // held
+  assert.equal(draftReadStats.full, 45);
+  await loadDraftDefinition(db, "S0"); // dropped when the 41st arrived: downloaded again
+  assert.equal(draftReadStats.full, 46);
 });

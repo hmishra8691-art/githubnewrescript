@@ -265,6 +265,60 @@ export function __clearVersionDefinitionCacheForTests(): void {
   versionDefinitionCache.clear();
 }
 
+/* ------------------------------------------------------------ the draft a test session runs */
+
+/*
+ * THE DRAFT, READ ONCE PER CHANGE (2026-12-11).
+ *
+ * Every save, list-fill, balance and assessment call of a TEST session asked the database for the survey's whole
+ * draft definition — 107 KB on average on production, 2 MB at the largest — to read a few settings from it. That
+ * one read ran 249,412 times between 31 August and 11 December and was, by the audit's estimate, about 8 GB a
+ * month: more than the hosting plan's whole egress allowance.
+ *
+ * A draft only changes through `rescript_save_draft`, which bumps `surveys.revision` and stamps
+ * `draft_updated_at` in the same statement. So a process that has already parsed a survey's draft asks for those
+ * two values only (a few bytes) and downloads the draft again only when either has moved. A survey this process
+ * has not seen costs one read, as before.
+ *
+ * It is never served from memory when the answer cannot be trusted: a row without `draft_updated_at` (a draft
+ * written before that column, or cleared — clearing sets it to null) is read in full every time, and so is a
+ * draft that did not parse. The cached object is shared between callers, as a version's is: nothing on these
+ * paths changes a definition in place.
+ */
+const DRAFT_CACHE_LIMIT = 40;
+const draftCache = new Map<string, { revision: number; stamp: string; def: SurveyDefinition }>();
+/** how the draft was read, for the tests and for anyone measuring: whole downloads, small checks, answers from memory */
+export const draftReadStats = { full: 0, checks: 0, fromMemory: 0 };
+export function __clearDraftDefinitionCacheForTests(): void { draftCache.clear(); draftReadStats.full = 0; draftReadStats.checks = 0; draftReadStats.fromMemory = 0; }
+
+const revisionOf = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const stampOf = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+
+export async function loadDraftDefinition(db: any, surveyId: string): Promise<{ def: SurveyDefinition | null; revision: number | null; note?: string }> {
+  const held = draftCache.get(surveyId);
+  if (held) {
+    draftReadStats.checks++;
+    const { data: now } = await db.from("surveys").select("revision, draft_updated_at").eq("id", surveyId).maybeSingle();
+    if (now && revisionOf(now.revision) === held.revision && stampOf(now.draft_updated_at) === held.stamp) {
+      draftReadStats.fromMemory++;
+      draftCache.delete(surveyId); draftCache.set(surveyId, held); // most recently used last
+      return { def: held.def, revision: held.revision };
+    }
+    draftCache.delete(surveyId);
+  }
+  draftReadStats.full++;
+  const { data: survey } = await db.from("surveys").select("draft_definition, revision, draft_updated_at").eq("id", surveyId).maybeSingle();
+  if (!survey?.draft_definition) return { def: null, revision: null };
+  const parsed = SurveyDefinition.safeParse(survey.draft_definition);
+  if (!parsed.success) return { def: null, revision: null, note: `draft does not parse: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}` };
+  const revision = revisionOf(survey.revision), stamp = stampOf(survey.draft_updated_at);
+  if (revision != null && stamp) {
+    draftCache.set(surveyId, { revision, stamp, def: parsed.data });
+    if (draftCache.size > DRAFT_CACHE_LIMIT) { const oldest = draftCache.keys().next().value; if (oldest !== undefined) draftCache.delete(oldest); }
+  }
+  return { def: parsed.data, revision };
+}
+
 /* ------------------------------------------------------------ which definition ran */
 
 /** The runner's description of the build a TEST session is running (see runtime `TestBuildInfo`). */
@@ -308,12 +362,9 @@ export async function resolveRunDefinition(
   const requested = hint && typeof hint === "object" && hint.source === "requested";
   let note: string | undefined;
   if (existing.is_test && !requested) {
-    const { data: survey } = await db.from("surveys").select("draft_definition, revision").eq("id", existing.survey_id).maybeSingle();
-    if (survey?.draft_definition) {
-      const parsed = SurveyDefinition.safeParse(survey.draft_definition);
-      if (parsed.success) return { def: parsed.data, source: "draft", versionId: existing.version_id, revision: typeof survey.revision === "number" ? survey.revision : null };
-      note = `draft does not parse: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`;
-    }
+    const draft = await loadDraftDefinition(db, existing.survey_id);
+    if (draft.def) return { def: draft.def, source: "draft", versionId: existing.version_id, revision: draft.revision };
+    if (draft.note) note = draft.note;
   } else if (existing.is_test && requested) {
     note = "a specific version was requested with ?v=";
   }
