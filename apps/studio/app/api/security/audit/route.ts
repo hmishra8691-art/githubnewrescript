@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auditCategory, auditSeverity, describeEvent } from "@rescript/access";
+import { sourceFromDetail } from "@/lib/auditWrite";
 import { platformDb } from "@/lib/db";
 import { audit, isFailure, requireUser } from "@/lib/guard";
 import {
@@ -80,7 +81,7 @@ async function decorate(rows: Row[]): Promise<LogEvent[]> {
       actorName: who?.name ?? null, actorCode: who?.code ?? null, actorId: r.user_id,
       /* a project that has since been deleted keeps its id here and has no name to show */
       projectCode: proj?.code ?? null, projectTitle: proj?.title ?? (r.survey_id ? "(deleted project)" : null), projectId: r.survey_id,
-      sessionId: r.session_id, ipHash: r.ip_hash, seq: r.chain_seq, hash: r.row_hash,
+      sessionId: r.session_id, ...sourceFromDetail(r.detail), ipHash: r.ip_hash, seq: r.chain_seq, hash: r.row_hash,
     };
   });
 }
@@ -142,7 +143,7 @@ export async function GET(req: NextRequest) {
     const truncated = rows.length >= LOG_EXPORT_MAX;
     const events = await decorate(rows);
     /* taking a copy of the log is itself an event in it */
-    await audit({
+    await audit({ req,
       action: "audit.exported", userId: user.userId, sessionId: user.sessionId, customerId: workspaceId,
       entity: "audit_log", entityId: workspaceId,
       detail: { rows: events.length, truncated, filters: filtersForRecord(q) },

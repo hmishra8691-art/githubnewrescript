@@ -61,6 +61,6 @@ export async function PATCH(req: NextRequest) {
   const { data, error } = await platformDb().from("support_tickets").update(patch).eq("id", id).select("reference, status").maybeSingle();
   if (error) return json({ error: error.message }, 500);
   if (!data) return json({ error: "No such ticket." }, 404);
-  await audit({ action: "support.ticket_updated", userId: admin.userId, entity: "support_ticket", entityId: data.reference, detail: { reference: data.reference, status: data.status } });
+  await audit({ req, action: "support.ticket_updated", userId: admin.userId, entity: "support_ticket", entityId: data.reference, detail: { reference: data.reference, status: data.status } });
   return json({ ok: true, ticket: data });
 }

@@ -188,6 +188,10 @@ export interface LogEvent {
   projectTitle: string | null;
   projectId: string | null;
   sessionId: string | null;
+  /** "Chrome on macOS": the browser and system the request came from, when the row recorded one */
+  device: string | null;
+  /** the country the hosting platform reported for the request (two letters), when the row recorded one */
+  country: string | null;
   ipHash: string | null;
   seq: number | null;
   hash: string | null;
@@ -206,7 +210,7 @@ export function csvCell(v: unknown): string {
 
 export const LOG_CSV_HEADER = [
   "id", "time_utc", "event", "description", "category", "attention", "actor_name", "actor_user_id", "actor_account_id",
-  "project_code", "project_title", "project_id", "session_id", "ip_hash", "chain_position", "row_hash",
+  "project_code", "project_title", "project_id", "session_id", "device", "reported_country", "ip_hash", "chain_position", "row_hash",
 ] as const;
 
 /** The whole file: a header and one line per event, CRLF line ends, a UTF-8 byte-order mark so Excel reads names right. */
@@ -215,7 +219,7 @@ export function logCsv(events: readonly LogEvent[]): string {
   for (const e of events) {
     lines.push([
       e.id, e.at, e.action, e.text, e.category, e.severity === "attention" ? "yes" : "", e.actorName, e.actorCode, e.actorId,
-      e.projectCode, e.projectTitle, e.projectId, e.sessionId, e.ipHash, e.seq, e.hash,
+      e.projectCode, e.projectTitle, e.projectId, e.sessionId, e.device, e.country, e.ipHash, e.seq, e.hash,
     ].map(csvCell).join(","));
   }
   return `﻿${lines.join("\r\n")}\r\n`;

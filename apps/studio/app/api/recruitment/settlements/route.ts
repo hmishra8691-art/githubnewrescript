@@ -282,7 +282,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  await audit({
+  await audit({ req,
     action: "recruitment.settlement_reconciled", userId: actor.userId, customerId: actor.customerId,
     entity: "recruitment_order", entityId: orderId,
     /* counts and totals, never the participant ids: an audit entry is read by people who are not reconciling */
@@ -350,7 +350,7 @@ export async function PATCH(req: NextRequest) {
     settled = true;
   }
 
-  await audit({
+  await audit({ req,
     action: "recruitment.settlement_line_resolved", userId: actor.userId, customerId: actor.customerId,
     entity: "settlement_difference", entityId: differenceId,
     detail: { resolution, remaining: open ?? 0, settled },

@@ -25,7 +25,7 @@ test("the story design assistant is offered by the person's own choice as well a
 test("workspace policy: the route is administrator-only, audited, and its event has a sentence", () => {
   const r = read("apps/studio/app/api/admin/ai-policy/route.ts");
   assert.equal((r.match(/requireAdmin\(req\)/g) ?? []).length, 2, "GET and PATCH both gate on a platform administrator first");
-  assert.match(r, /audit\(\{ action: "workspace\.ai_byok_policy_changed"/);
+  assert.match(r, /audit\(\{ (req, )?action: "workspace\.ai_byok_policy_changed"/);
   assert.ok((AUDIT_EVENTS as readonly string[]).includes("workspace.ai_byok_policy_changed"));
   const line = describeEvent({ id: 1, action: "workspace.ai_byok_policy_changed", entity: null, entityId: null, userId: "u", actorName: "Ada", detail: { allowed: false, workspace: "Acme" }, createdAt: "2026-10-15T00:00:00Z" });
   assert.match(String(line), /turned off user-managed AI providers for Acme/);

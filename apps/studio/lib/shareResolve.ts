@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { clientDb, everyDatabase, platformDb, type Db } from "@/lib/db";
 import { minBasesFor, protectSnapshot, restrictToRule, ruleForViewer, type AnalysisResult, type DrillVariants, type ReportDefinition, type ReportTheme, type ViewerRule } from "@rescript/analytics";
-import { isFailure, requireUser } from "@/lib/guard";
+import { audit, isFailure, requireUser } from "@/lib/guard";
+import { shareEventIsAudited } from "@/lib/auditWrite";
 import { verifyPassword, hashPassword } from "@/lib/analytics";
 import { needsRehash, tooManyGuesses, SHARE_GUESS_WINDOW_MS } from "@/lib/sharePassword";
 
@@ -53,7 +54,33 @@ export async function resolveShare(req: NextRequest, token: string, password: st
   if (!r) return { denied: deny("This link is not valid.", 404) };
   const record = async (event: "view" | "download_pptx" | "download_xlsx" | "denied", user: { userId: string; email: string } | null) => {
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "";
-    await db.rpc("rescript_record_share_access", { p_share: r.share_id, p_event: event, p_user: user?.userId ?? null, p_email: user?.email ?? null, p_ip_hash: ip ? createHash("sha256").update(ip).digest("hex").slice(0, 32) : null, p_agent: req.headers.get("user-agent") ?? "" });
+    const ipHash = ip ? createHash("sha256").update(ip).digest("hex").slice(0, 32) : null;
+    await db.rpc("rescript_record_share_access", { p_share: r.share_id, p_event: event, p_user: user?.userId ?? null, p_email: user?.email ?? null, p_ip_hash: ipHash, p_agent: req.headers.get("user-agent") ?? "" });
+    /*
+     * The security log (2026-12-13): a link being opened, or refused, was counted on the share and absent from the
+     * audit trail (`analytics.share_accessed` was in the vocabulary and written by nothing). It gets the first such
+     * event from a viewer in 24 hours, not one per refresh. A viewer is the signed-in account, else the address
+     * hash; a visitor with neither is recorded each time. Downloads are audited where they happen.
+     */
+    if (event !== "view" && event !== "denied") return;
+    try {
+      let sameViewer: number | null = null;
+      if (user || ipHash) {
+        const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+        let q = db.from("analytics_share_access").select("id", { count: "exact", head: true }).eq("share_id", r.share_id).eq("event", event).gte("created_at", since);
+        q = user ? q.eq("viewer_user_id", user.userId) : q.eq("ip_hash", ipHash as string);
+        const { count, error } = await q;
+        sameViewer = error ? null : count ?? 0;
+      }
+      if (!shareEventIsAudited(sameViewer)) return;
+      await audit({
+        action: "analytics.share_accessed", userId: user?.userId ?? null, surveyId: r.survey_id,
+        entity: "analytics", entityId: r.share_id, req,
+        detail: { name: r.report_name, access: r.access, ...(user ? { viewer: user.email } : {}), ...(event === "denied" ? { denied: true } : {}) },
+      });
+    } catch (e) {
+      console.error("[rescript:audit] share access not recorded", { error: (e as Error).message });
+    }
   };
   if (r.status === "revoked") return { denied: deny("This shared report has been revoked by its owner.", 410, { status: "revoked" }) };
   if (r.status === "expired") return { denied: deny("This shared link has expired.", 410, { status: "expired" }) };

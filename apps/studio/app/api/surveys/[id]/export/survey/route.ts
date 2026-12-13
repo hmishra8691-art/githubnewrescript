@@ -70,7 +70,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   const stem = `${def.meta.code}_v${version}`.replace(/[^A-Za-z0-9._-]+/g, "_");
 
   /* what left, in which shape — the same record for both formats */
-  const record = (format: "json" | "docx") => audit({
+  const record = (format: "json" | "docx") => audit({ req,
     action: "survey.exported", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "survey", entityId: params.id,

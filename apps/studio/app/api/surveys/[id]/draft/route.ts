@@ -203,7 +203,7 @@ export const PUT = observed(async function PUT(req: NextRequest, { params: param
           .eq("session_id", gate.user.sessionId)
           .eq("action", "survey.modified");
         if (!count) {
-          await audit({
+          await audit({ req,
             action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
             surveyId: params.id, customerId: gate.user.customerId,
             detail: { summary: "autosaved changes", fromRevision: baseRevision },
@@ -220,7 +220,7 @@ export const PUT = observed(async function PUT(req: NextRequest, { params: param
       if (preImage !== undefined) {
         const rows = scriptAuditRows(preImage, definition);
         if (rows.length) {
-          void Promise.all(rows.map((r) => audit({
+          void Promise.all(rows.map((r) => audit({ req,
             action: r.action, userId: gate.user.userId, sessionId: gate.user.sessionId,
             surveyId: params.id, customerId: gate.user.customerId,
             entity: "script", entityId: r.entityId,

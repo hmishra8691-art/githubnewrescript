@@ -86,7 +86,7 @@ export async function DELETE(req: NextRequest) {
   }
 
   await db.rpc("rescript_end_session", { p_session: target, p_reason: "revoked", p_by: user.userId });
-  await audit({
+  await audit({ req,
     action: "session.revoked", userId: user.userId, sessionId: user.sessionId,
     customerId: user.customerId, detail: { targetName: user.fullName, self: true, revokedSession: target },
   });

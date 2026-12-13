@@ -172,7 +172,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     const out = await addImportedCases(db, params.id, gate.user.userId, loaded.def, cases);
     if ("error" in out) return missingMigration(out.error) ? needsMigration(out.error) : NextResponse.json({ error: out.error }, { status: 500 });
     if (out.added) {
-      await audit({
+      await audit({ req,
         action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
         surveyId: params.id, customerId: gate.user.customerId, detail: { what: "test_cases_from_import", added: out.added, skipped: out.skipped.length },
       });
@@ -220,7 +220,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
         }
         return missingMigration(error.message) ? needsMigration(error.message) : NextResponse.json({ error: error.message }, { status: 500 });
       }
-      await audit({
+      await audit({ req,
         action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
         surveyId: params.id, customerId: gate.user.customerId,
         entity: "test_case", entityId: data?.id ?? null,
@@ -248,7 +248,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     const { data: row } = await db.from("survey_test_cases").select("name").eq("id", caseId).eq("survey_id", params.id).maybeSingle();
     const { error } = await db.from("survey_test_cases").delete().eq("id", caseId).eq("survey_id", params.id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    await audit({
+    await audit({ req,
       action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId,
       entity: "test_case", entityId: caseId,
@@ -326,7 +326,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     }
 
     if (action === "run_all") {
-      await audit({
+      await audit({ req,
         action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
         surveyId: params.id, customerId: gate.user.customerId,
         entity: "test_suite", entityId: batchId,
@@ -387,7 +387,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
 
     const { data: row } = await db.from("survey_test_cases").select("name").eq("id", caseId).maybeSingle();
-    await audit({
+    await audit({ req,
       action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId,
       entity: "test_case", entityId: caseId,

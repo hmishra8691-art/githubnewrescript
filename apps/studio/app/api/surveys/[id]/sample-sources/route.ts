@@ -186,7 +186,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  await audit({
+  await audit({ req,
     action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "sample_source", entityId: data.id,
@@ -217,7 +217,7 @@ export async function DELETE(req: NextRequest, { params: paramsPromise }: { para
     .eq("survey_id", params.id).ilike("code", code);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await audit({
+  await audit({ req,
     action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "sample_source", entityId: code,

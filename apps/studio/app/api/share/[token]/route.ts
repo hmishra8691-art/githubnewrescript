@@ -119,7 +119,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   }
   await record(format === "pptx" ? "download_pptx" : "download_xlsx", user);
   await db.from("analytics_exports").insert({ survey_id: r.survey_id, report_id: r.report_id, format, settings: settings ?? {}, report_version: r.version, bytes: buf.length, created_by: user?.userId ?? null, share_id: r.share_id });
-  void audit({ action: "analytics.report_downloaded", userId: user?.userId ?? null, surveyId: r.survey_id, entity: "analytics", entityId: r.share_id, detail: { name: r.report_name, format, version: r.version, viewer: user?.email ?? "share link" } });
+  void audit({ req, action: "analytics.report_downloaded", userId: user?.userId ?? null, surveyId: r.survey_id, entity: "analytics", entityId: r.share_id, detail: { name: r.report_name, format, version: r.version, viewer: user?.email ?? "share link" } });
   const filename = `${(r.report_name ?? "report").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_") || "report"}_v${r.version}.${format}`;
   return new NextResponse(new Uint8Array(buf), { status: 200, headers: { ...noStore, "content-type": format === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="${filename}"` } });
 }

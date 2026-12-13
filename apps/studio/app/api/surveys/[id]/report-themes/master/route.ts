@@ -46,6 +46,6 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     name, theme, is_default: false, created_by: gate.user.userId, updated_by: gate.user.userId,
   }).select("id").single();
   if (error) return NextResponse.json({ error: error.message, theme, notes: master.notes }, { status: 500 });
-  void audit({ action: "analytics.theme_imported", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "analytics", entityId: String((data as { id: string }).id), detail: { name, file: fileName.slice(0, 120), pictures: master.pictures.length, scope: workspace ? "workspace" : "survey" } });
+  void audit({ req, action: "analytics.theme_imported", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "analytics", entityId: String((data as { id: string }).id), detail: { name, file: fileName.slice(0, 120), pictures: master.pictures.length, scope: workspace ? "workspace" : "survey" } });
   return NextResponse.json({ theme: { ...theme, master: { ...theme.master!, themeXml: undefined, pictures: theme.master!.pictures.map((p) => ({ ...p, dataUri: `${p.dataUri.slice(0, 40)}…` })), background: { ...theme.master!.background, image: theme.master!.background.image ? "(picture)" : undefined } } }, notes: master.notes, saved: { id: (data as { id: string }).id, scope: workspace ? "workspace" : "survey" } }, { status: 201 });
 }

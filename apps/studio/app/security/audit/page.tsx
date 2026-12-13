@@ -26,6 +26,8 @@ interface LogEvent {
   actorCode: string | null;
   projectCode: string | null;
   projectTitle: string | null;
+  device: string | null;
+  country: string | null;
   seq: number | null;
 }
 
@@ -169,13 +171,14 @@ export default function SecurityLogPage() {
                     <th>Time</th>
                     <th>What happened</th>
                     <th>Who</th>
+                    <th title="The browser and system the request came from, and the country the hosting platform reported for it. Recorded from 13 December 2026; older rows show a device only for sign-ins.">From</th>
                     <th>Project</th>
                     <th>Kind</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.events.length === 0 && (
-                    <tr><td colSpan={5} className="muted">Nothing recorded matches these filters.</td></tr>
+                    <tr><td colSpan={6} className="muted">Nothing recorded matches these filters.</td></tr>
                   )}
                   {data.events.map((e) => (
                     <tr key={e.id} data-testid="seclog-row" data-action={e.action}>
@@ -192,6 +195,10 @@ export default function SecurityLogPage() {
                       <td>
                         {e.actorName || <span className="muted">—</span>}
                         {e.actorCode && <div className="mono muted" style={{ fontSize: 12.5 }}>{e.actorCode}</div>}
+                      </td>
+                      <td data-testid="seclog-from">
+                        {e.device || <span className="muted">—</span>}
+                        {e.country && <div className="mono muted" style={{ fontSize: 12.5 }}>{e.country}</div>}
                       </td>
                       <td>
                         {e.projectTitle || <span className="muted">—</span>}

@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, { params: paramsPromise }: { params:
   if (file !== null) {
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(file) || !loaded.rows.some((r) => r.source === file)) return json({ error: "No responses arrived through that source." }, 404);
     const rec = reconciliationFile(loaded.rows, file, { surveyCode: gate.survey.code || params.id, generatedAt: new Date().toISOString() });
-    void audit({ action: "survey.exported", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "responses", entityId: params.id, detail: { format: "csv", kind: "reconciliation", source: file, rejected: rec.rejected, held: rec.held } });
+    void audit({ req, action: "survey.exported", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "responses", entityId: params.id, detail: { format: "csv", kind: "reconciliation", source: file, rejected: rec.rejected, held: rec.held } });
     return new NextResponse(rec.csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${rec.fileName}"`, "cache-control": "no-store", "x-rejected": String(rec.rejected), "x-held": String(rec.held) } });
   }
   const groups = coordinatedGroups(loaded.rows);

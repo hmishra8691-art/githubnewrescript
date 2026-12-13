@@ -190,7 +190,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     await db.from("respondents").update({ sent_at: new Date().toISOString() }).in("id", mailed);
   }
 
-  await audit({
+  await audit({ req,
     action: "deployment.completed", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "respondent_list", entityId: typeof body?.list === "string" ? body.list : null,

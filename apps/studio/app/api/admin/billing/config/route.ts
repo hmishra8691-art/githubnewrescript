@@ -34,7 +34,7 @@ export async function PUT(req: NextRequest) {
   try {
     await gate.meter.store.saveConfig(cfg, gate.user?.userId ?? null);
     gate.meter.invalidate();
-    if (gate.user) await audit({ action: "billing.config_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "billing_config", entityId: "1", detail: { config: cfg } });
+    if (gate.user) await audit({ req, action: "billing.config_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "billing_config", entityId: "1", detail: { config: cfg } });
     return NextResponse.json({ ok: true, config: cfg, example: { deposit100: depositProjection(100, cfg), cost10: priceOperation({ providerCost: 10 }, cfg) } });
   } catch (e) { return billingError(e); }
 }

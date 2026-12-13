@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   const k = newApiKey();
   const { data, error } = await platformDb().from("api_keys").insert({ user_id: user.userId, customer_id: user.customerId, name, prefix: k.prefix, key_hash: k.hash, scopes, expires_at: expiresAt }).select("id").single();
   if (error) return missing(error.message) ? unavailable() : NextResponse.json({ error: error.message }, { status: 500 });
-  await audit({ action: "api_key.created", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, entity: "api_key", entityId: data.id, detail: { name, prefix: k.prefix, scopes, expiresAt } });
+  await audit({ req, action: "api_key.created", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, entity: "api_key", entityId: data.id, detail: { name, prefix: k.prefix, scopes, expiresAt } });
   return NextResponse.json({ ok: true, id: data.id, key: k.key, prefix: k.prefix, scopes, expiresAt, note: "Copy this key now — it is not shown again." }, { headers: { "cache-control": "no-store" } });
 }
 
@@ -50,6 +50,6 @@ export async function DELETE(req: NextRequest) {
   const { data, error } = await platformDb().from("api_keys").update({ revoked_at: new Date().toISOString() }).eq("id", id).eq("user_id", user.userId).is("revoked_at", null).select("id, name, prefix");
   if (error) return missing(error.message) ? unavailable() : NextResponse.json({ error: error.message }, { status: 500 });
   if (!data?.length) return NextResponse.json({ error: "No such active key of yours." }, { status: 404 });
-  await audit({ action: "api_key.revoked", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, entity: "api_key", entityId: id, detail: { name: data[0].name, prefix: data[0].prefix } });
+  await audit({ req, action: "api_key.revoked", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, entity: "api_key", entityId: id, detail: { name: data[0].name, prefix: data[0].prefix } });
   return NextResponse.json({ ok: true });
 }

@@ -46,7 +46,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       if (isFailure(gate)) return gate.response;
     }
     const next = await store.update(s.id, { status: "rolled_back", rolledBackAt: new Date().toISOString() });
-    if (caller.user && s.surveyId) await audit({ action: "survey.import_rolled_back", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId: s.surveyId, customerId: s.customerId, detail: { importSession: s.id, fileName: s.fileName, mode: "merge" } }).catch(() => {});
+    if (caller.user && s.surveyId) await audit({ req, action: "survey.import_rolled_back", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId: s.surveyId, customerId: s.customerId, detail: { importSession: s.id, fileName: s.fileName, mode: "merge" } }).catch(() => {});
     return NextResponse.json({ action: "restore_definition", definition: plan.definition, session: next ? summarize(next) : null });
   }
 
@@ -54,6 +54,6 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   const res = await deleteProject(req, { params: Promise.resolve({ id: plan.surveyId }) });
   if (!res.ok) return res;
   const next = await store.update(s.id, { status: "rolled_back", rolledBackAt: new Date().toISOString() });
-  if (caller.user) await audit({ action: "survey.import_rolled_back", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId: null, customerId: s.customerId, detail: { importSession: s.id, fileName: s.fileName, mode: "new", deletedProject: plan.surveyId } }).catch(() => {});
+  if (caller.user) await audit({ req, action: "survey.import_rolled_back", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId: null, customerId: s.customerId, detail: { importSession: s.id, fileName: s.fileName, mode: "new", deletedProject: plan.surveyId } }).catch(() => {});
   return NextResponse.json({ action: "delete_project", surveyId: plan.surveyId, session: next ? summarize(next) : null });
 }

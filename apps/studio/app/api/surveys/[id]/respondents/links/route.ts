@@ -131,7 +131,7 @@ export async function GET(req: NextRequest, { params: paramsPromise }: { params:
 
   const stem = `${survey?.code ?? "survey"}_${environment.toLowerCase()}${list ? `_${list.replace(/[^A-Za-z0-9_-]+/g, "-")}` : ""}_invitations`;
 
-  await audit({
+  await audit({ req,
     action: "responses.exported", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "respondent_list", entityId: list,

@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
   }
   try { await store.insertChannel(base); }
   catch (e) { if ((e as { code?: string }).code === "duplicate") return noStore({ error: (e as Error).message }, 409); throw e; }
-  if (!actor.sandbox) await audit({ action: "notify.channel_added", userId: actor.userId, customerId: actor.customerId, entity: "notify_channel", entityId: id, detail: { kind, name: base.name } }).catch(() => {});
+  if (!actor.sandbox) await audit({ req, action: "notify.channel_added", userId: actor.userId, customerId: actor.customerId, entity: "notify_channel", entityId: id, detail: { kind, name: base.name } }).catch(() => {});
   return noStore({ ok: true, channel: channelView(base), ...(signingSecret ? { signingSecret, note: "Copy the signing secret now — it is not shown again. Verify X-Rescript-Signature (t=…,v1=HMAC-SHA256 of “t.body”) with it." } : {}) });
 }
 
@@ -118,6 +118,6 @@ export async function DELETE(req: NextRequest) {
   const ch = await store.getChannel(req.nextUrl.searchParams.get("id") ?? "");
   if (!ch || ch.customerId !== actor.customerId) return noStore({ error: "No such channel." }, 404);
   await store.deleteChannel(ch.id);
-  if (!actor.sandbox) await audit({ action: "notify.channel_removed", userId: actor.userId, customerId: actor.customerId, entity: "notify_channel", entityId: ch.id, detail: { kind: ch.kind, name: ch.name } }).catch(() => {});
+  if (!actor.sandbox) await audit({ req, action: "notify.channel_removed", userId: actor.userId, customerId: actor.customerId, entity: "notify_channel", entityId: ch.id, detail: { kind: ch.kind, name: ch.name } }).catch(() => {});
   return noStore({ ok: true });
 }

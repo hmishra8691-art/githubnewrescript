@@ -64,6 +64,6 @@ export async function GET(req: NextRequest, { params: paramsPromise }: { params:
     };
   });
   const last = page[page.length - 1];
-  if (!cursor) await audit({ action: "responses.exported", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId: params.id, customerId: caller.user.customerId, detail: { format: "api", dataset, include: environment, via: "api", keyId: caller.keyId } });
+  if (!cursor) await audit({ req, action: "responses.exported", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId: params.id, customerId: caller.user.customerId, detail: { format: "api", dataset, include: environment, via: "api", keyId: caller.keyId } });
   return NextResponse.json({ data, next_cursor: more && last ? encodeCursor(last.started_at, last.id) : null, environment, dataset, ...(versioned.warnings.length ? { warnings: versioned.warnings } : {}) }, { headers: { "cache-control": "no-store" } });
 }

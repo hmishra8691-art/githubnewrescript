@@ -146,7 +146,7 @@ export async function POST(req: NextRequest) {
       const status = r.reason === "insufficient_available" ? 402 : 400;
       return NextResponse.json({ error: r.message, code: `transfer_${r.reason}`, available: r.available ?? null }, { status });
     }
-    await audit({
+    await audit({ req,
       action: "billing.credits_transferred", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId,
       entity: "credit_transfer", entityId: r.transfer.id,
       detail: { code: r.transfer.code, amount, from: src.label, to: destLabel, recipientId, byOwner: true },

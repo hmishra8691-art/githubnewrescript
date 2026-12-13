@@ -63,7 +63,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   }).select(REVIEW_COLUMNS).single();
   if (error || !data) return deny("The review could not be saved.", 500);
   const detail = { name: r.report_name, version: r.version, kind: checked.kind, reviewer: name ?? user.email };
-  void audit({ action: "analytics.report_reviewed", userId: user.userId, surveyId: r.survey_id, entity: "analytics", entityId: r.report_id, detail });
+  void audit({ req, action: "analytics.report_reviewed", userId: user.userId, surveyId: r.survey_id, entity: "analytics", entityId: r.report_id, detail });
   /* the team hears about a decision; a comment is in the thread when they look */
   if (checked.kind !== "comment") void notifyProject({ surveyId: r.survey_id, action: "analytics.report_reviewed", exceptUserId: user.userId, detail });
   const got = await reviewsFor(db, [r.report_id]);

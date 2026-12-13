@@ -144,7 +144,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await audit({
+  await audit({ req,
     action: "comment.created", userId: ctx.user.userId, sessionId: ctx.user.sessionId,
     surveyId: params.id, customerId: ctx.user.customerId,
     detail: { commentId: created.id, reply: !!parentId, target },
@@ -187,7 +187,7 @@ export async function PATCH(req: NextRequest, { params: paramsPromise }: { param
       updated_at: new Date().toISOString(),
     }).eq("id", commentId);
     if (body.resolved) {
-      await audit({
+      await audit({ req,
         action: "comment.resolved", userId: ctx.user.userId, sessionId: ctx.user.sessionId,
         surveyId: params.id, customerId: ctx.user.customerId, detail: { commentId },
       });
@@ -209,7 +209,7 @@ export async function PATCH(req: NextRequest, { params: paramsPromise }: { param
     const now = new Date().toISOString();
     await db.from("project_comments").update({ deleted_at: now }).eq("id", commentId);
     await db.from("project_comments").update({ deleted_at: now }).eq("parent_id", commentId);
-    await audit({
+    await audit({ req,
       action: "comment.deleted", userId: ctx.user.userId, sessionId: ctx.user.sessionId,
       surveyId: params.id, customerId: ctx.user.customerId, detail: { commentId, viaOwner: !isAuthor },
     });

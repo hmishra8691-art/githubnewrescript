@@ -9,6 +9,7 @@ import { clearSessionCookie, loadPolicies, sessionIdFrom, type AccessPolicies } 
 import { decideProjectGate, type AccessRow, type MemberRow } from "./projectAccess";
 import { draftWriteVerdict } from "@rescript/engine";
 import { clientDb, platformDb, surveyDb, type Db } from "./db";
+import { AUDIT_FAILURE_TAG, addressHashOf, sourceOf, writeAuditRow } from "./auditWrite";
 
 /**
  * THE GATE. Every authenticated request in the Studio passes through here.
@@ -151,6 +152,14 @@ export async function userForSession(sessionId: string | null): Promise<AuthedUs
   };
   if (!sessionAuthorizes(record, policies.session)) {
     const st = sessionStatus(record, policies.session);
+    /*
+     * A session that ran out is recorded once, here, the first time it is presented after running out. Nothing
+     * marks the moment itself (the status is computed from timestamps, on purpose), so a session whose browser
+     * never comes back is never recorded. `row.status` is still "active" for one that expired by the clock.
+     */
+    if (st === "expired" && row.status === "active") {
+      void recordSessionExpiry({ sessionId: row.id, userId: row.user_id, customerId: profile.customer_id ?? null, device: row.device_label ?? null, lastSeenAt: row.last_seen_at ?? null });
+    }
     // the exact status matters to the login screen: "expired" invites a fresh
     // sign-in, "revoked" should say an administrator ended it, and a session
     // displaced by a login elsewhere should say THAT rather than blaming a
@@ -489,6 +498,21 @@ export async function requireEditRightFor(
 
 /* ------------------------------------------------------------ audit */
 
+/** Writes `session.expired` for a session, unless the log already has it. Never throws. */
+async function recordSessionExpiry(s: { sessionId: string; userId: string; customerId: string | null; device: string | null; lastSeenAt: string | null }): Promise<void> {
+  try {
+    const { data, error } = await platformDb().from("audit_logs").select("id").eq("action", "session.expired").eq("session_id", s.sessionId).limit(1);
+    if (error || (data ?? []).length) return;
+    await audit({
+      action: "session.expired", userId: s.userId, sessionId: s.sessionId, customerId: s.customerId,
+      entity: "session", entityId: s.sessionId,
+      detail: { ...(s.device ? { device: s.device } : {}), lastSeenAt: s.lastSeenAt },
+    });
+  } catch (e) {
+    console.error("[rescript:audit] session expiry not recorded", { error: (e as Error).message });
+  }
+}
+
 /**
  * Write one audit row (§25). Never throws: a failure to record must not fail
  * the action it describes, and a swallowed audit write is logged so the gap is
@@ -504,22 +528,31 @@ export async function audit(args: {
   entityId?: string | null;
   ipHash?: string | null;
   detail?: Record<string, unknown>;
+  /**
+   * The request the event happened in. When given, the row also says where it came from: the browser and system,
+   * the country the hosting platform reports, and the salted hash of the address (never the address).
+   */
+  req?: { headers: { get(name: string): string | null } };
 }): Promise<void> {
-  try {
-    const db = platformDb();
-    await db.from("audit_logs").insert({
-      customer_id: args.customerId ?? null,
-      user_id: args.userId,
-      session_id: args.sessionId ?? null,
-      survey_id: args.surveyId ?? null,
-      action: args.action,
-      entity: args.entity ?? (args.surveyId ? "survey" : "user"),
-      entity_id: args.entityId ?? args.surveyId ?? args.userId,
-      ip_hash: args.ipHash ?? null,
-      detail: args.detail ?? {},
-    });
-  } catch (e) {
-    console.error("[rescript:audit] not recorded", { action: args.action, error: (e as Error).message });
+  const row = {
+    customer_id: args.customerId ?? null,
+    user_id: args.userId,
+    session_id: args.sessionId ?? null,
+    survey_id: args.surveyId ?? null,
+    action: args.action,
+    entity: args.entity ?? (args.surveyId ? "survey" : "user"),
+    entity_id: args.entityId ?? args.surveyId ?? args.userId,
+    ip_hash: args.ipHash ?? (args.req ? addressHashOf(args.req, process.env.AUTH_HASH_SALT ?? process.env.QUALITY_HASH_SALT ?? "rescript") : null),
+    detail: args.req ? { ...(args.detail ?? {}), source: sourceOf(args.req) } : args.detail ?? {},
+  };
+  /*
+   * 2026-12-13. The insert's answer used to be thrown away: the database client returns `{ error }` and does not
+   * throw, so a refused row was lost without a word. It is read now, tried once more, and a row that still could
+   * not be written is reported under a fixed tag a log alert can match. The action it describes still goes ahead.
+   */
+  const result = await writeAuditRow(() => platformDb().from("audit_logs").insert(row));
+  if (!result.ok) {
+    console.error(AUDIT_FAILURE_TAG, { action: args.action, userId: args.userId, surveyId: args.surveyId ?? null, attempts: result.attempts, error: result.error });
   }
 }
 

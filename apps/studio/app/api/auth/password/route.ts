@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
       console.error("[rescript:auth] reset email not sent", { email: masked, reason: sent.reason, detail: "detail" in sent ? sent.detail : undefined });
     }
     /* in the security log: that a link was asked for and whether it went out — never the token or the address */
-    await audit({
+    await audit({ req,
       action: "user.password_reset_requested", userId: account.id, ipHash: ipHashOf(req),
       detail: { mailed: sent.sent === true },
     });
@@ -243,7 +243,7 @@ export async function PUT(req: NextRequest) {
   }
 
   await recordAttempt({ identifier: row.email, userId: row.user_id, ipHash: ipHashOf(req), success: true, reason: "password_reset_completed" });
-  await audit({ action: "user.password_reset_completed", userId: row.user_id, ipHash: ipHashOf(req), detail: { sessionsEnded: true } });
+  await audit({ req, action: "user.password_reset_completed", userId: row.user_id, ipHash: ipHashOf(req), detail: { sessionsEnded: true } });
 
   return NextResponse.json({
     ok: true,

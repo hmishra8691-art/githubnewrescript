@@ -227,7 +227,7 @@ export async function DELETE(req: NextRequest, { params: paramsPromise }: { para
    * erasing a hundred.
    */
   if (purge || !restore) {
-    await audit({
+    await audit({ req,
       action: purge ? "responses.purged" : "responses.deleted",
       userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId,

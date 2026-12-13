@@ -90,6 +90,6 @@ export async function POST(req: NextRequest) {
     reasons: [note, t.why], evidence: { source: "trust_score", score: t.score, confidence: t.confidence, action: t.action, components: t.components, openedBy: actor.userId },
   }).select("id").single();
   if (error) return noStore({ error: error.message }, 400);
-  await audit({ action: "fraud.trust.review", userId: actor.userId, customerId: actor.customerId, entity: "respondent_trust_id", entityId: trustId, detail: { score: t.score, action: t.action, note } });
+  await audit({ req, action: "fraud.trust.review", userId: actor.userId, customerId: actor.customerId, entity: "respondent_trust_id", entityId: trustId, detail: { score: t.score, action: t.action, note } });
   return noStore({ ok: true, caseId: (data as { id: string }).id, trust: t });
 }

@@ -38,6 +38,6 @@ export async function PATCH(req: NextRequest) {
   const { data, error } = await platformDb().from("customers").update({ ai_byok_allowed: body.allowed }).eq("id", customerId).select("id, name, ai_byok_allowed").maybeSingle();
   if (error) return NextResponse.json({ error: "The setting could not be saved." }, { status: 500 });
   if (!data) return NextResponse.json({ error: "That workspace was not found." }, { status: 404 });
-  await audit({ action: "workspace.ai_byok_policy_changed", userId: admin.userId, sessionId: admin.sessionId, customerId: customerId, entity: "customer", entityId: customerId, detail: { allowed: body.allowed, workspace: data.name } });
+  await audit({ req, action: "workspace.ai_byok_policy_changed", userId: admin.userId, sessionId: admin.sessionId, customerId: customerId, entity: "customer", entityId: customerId, detail: { allowed: body.allowed, workspace: data.name } });
   return NextResponse.json({ ok: true, workspace: { id: data.id, name: data.name, allowed: data.ai_byok_allowed !== false } }, { headers: { "cache-control": "no-store" } });
 }

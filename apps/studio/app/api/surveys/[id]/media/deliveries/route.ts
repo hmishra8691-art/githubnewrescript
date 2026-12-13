@@ -110,7 +110,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
 
   await retryDelivery(handle.db, body.deliveryId);
 
-  await audit({
+  await audit({ req,
     action: "survey.modified",
     userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,

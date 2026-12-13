@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
   for (const t of targets) {
     await db.rpc("rescript_end_session", { p_session: t.id, p_reason: "revoked", p_by: admin.userId });
   }
-  await audit({
+  await audit({ req,
     action: "session.revoked", userId: admin.userId, sessionId: admin.sessionId,
     customerId: person?.customer_id ?? admin.customerId,
     detail: {

@@ -114,7 +114,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     return bad(error.message, 500);
   }
 
-  await audit({
+  await audit({ req,
     action: "responses.export_preset_created", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "data_export_preset", entityId: data.id,
@@ -150,7 +150,7 @@ export async function DELETE(req: NextRequest, { params: paramsPromise }: { para
     if (MISSING_TABLE.test(error.message)) return bad("Export presets need migration 0042.", 503);
     return bad(error.message, 500);
   }
-  await audit({
+  await audit({ req,
     action: "responses.export_preset_deleted", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "data_export_preset", entityId: presetId, detail: {},

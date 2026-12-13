@@ -61,7 +61,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       columns, rows: clean, row_count: clean.length, notes: Array.isArray(w.notes) ? w.notes.slice(0, 10).map(String) : [], created_by: gate.user.userId,
     }).select("id").single();
     if (error) return missing(error.message) ? json({ error: MIGRATION, migration: "0093" }, 503) : json({ error: error.message }, 500);
-    await audit({ action: "analytics.analysis_created", ...who, entity: "tracker_wave", entityId: data.id, detail: { label, order, source: w.source === "survey" ? "survey" : "upload", rows: clean.length, columns: columns.length } });
+    await audit({ req, action: "analytics.analysis_created", ...who, entity: "tracker_wave", entityId: data.id, detail: { label, order, source: w.source === "survey" ? "survey" : "upload", rows: clean.length, columns: columns.length } });
     return json({ ok: true, id: data.id });
   }
 
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     const { data, error } = await db.from("tracker_waves").update({ deleted_at: new Date().toISOString() }).eq("id", id).eq("survey_id", params.id).is("deleted_at", null).select("label").maybeSingle();
     if (error) return missing(error.message) ? json({ error: MIGRATION, migration: "0093" }, 503) : json({ error: error.message }, 500);
     if (!data) return json({ error: "No such wave in this project." }, 404);
-    await audit({ action: "analytics.analysis_deleted", ...who, entity: "tracker_wave", entityId: id, detail: { label: data.label } });
+    await audit({ req, action: "analytics.analysis_deleted", ...who, entity: "tracker_wave", entityId: id, detail: { label: data.label } });
     return json({ ok: true });
   }
 
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     if (text.length > 200_000) return json({ error: "The tracker configuration is too large." }, 413);
     const { error } = await db.from("wave_trackers").upsert({ survey_id: params.id, config: c, updated_by: gate.user.userId, updated_at: new Date().toISOString() });
     if (error) return missing(error.message) ? json({ error: MIGRATION, migration: "0093" }, 503) : json({ error: error.message }, 500);
-    await audit({ action: "analytics.analysis_modified", ...who, entity: "wave_tracker", entityId: null, detail: { kpis: Array.isArray((c as { kpis?: unknown[] }).kpis) ? (c as { kpis: unknown[] }).kpis.length : 0 } });
+    await audit({ req, action: "analytics.analysis_modified", ...who, entity: "wave_tracker", entityId: null, detail: { kpis: Array.isArray((c as { kpis?: unknown[] }).kpis) ? (c as { kpis: unknown[] }).kpis.length : 0 } });
     return json({ ok: true });
   }
   return json({ error: "action must be add_wave, remove_wave or save_config" }, 400);

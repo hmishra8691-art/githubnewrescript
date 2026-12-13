@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     }
   }
   if (!isFailure(user)) {
-    await audit({
+    await audit({ req,
       action: "user.logged_out", userId: user.userId, sessionId,
       customerId: user.customerId, detail: {},
     });

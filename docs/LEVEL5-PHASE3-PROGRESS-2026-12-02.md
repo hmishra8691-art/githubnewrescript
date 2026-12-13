@@ -1808,6 +1808,44 @@ Not done:
 - Not run in a browser.
 
 
+## Security log, second part: where a request came from, two events never written, failed writes (13 December, 0374)
+
+Three gaps a customer's reviewer would meet first. No migration.
+
+- **A failed audit write was silent.** `audit()` awaited the insert and never read its answer; the database
+  client returns `{ error }` and does not throw, so a refused row was lost without a line anywhere. The answer is
+  read now, the insert is tried once more after 150 ms, and a row that still could not be written is reported on
+  the server as `[rescript:audit] NOT RECORDED` with the event, the actor and the database's words.
+- **No row said where the request came from.** 144 audit calls in 86 route files now pass the request, so their
+  rows carry the browser and system ("Chrome on macOS"), the country the hosting platform reports, and the salted
+  hash of the address. The address itself is still never stored. The log page has a "From" column and the export
+  two more columns (`device`, `reported_country`).
+- **A session that ran out was never recorded.** `session.expired` is written once, the first time the expired
+  session is presented again.
+- **A shared report being opened was never recorded.** `analytics.share_accessed` is written for the first view
+  from a viewer in 24 hours, and for a refusal (a wrong password, an account the report is not shared with).
+
+Not done:
+
+- **A row that could not be written is still lost.** It is reported on the server's output and nowhere a
+  customer can see; there is no second store, no counter on a screen and no alert. Someone has to set a log
+  alert on the tag in the hosting platform.
+- **The country is the hosting platform's guess** from the address (`x-vercel-ip-country`): right to the country,
+  wrong behind a VPN, and absent on any host that does not set that header. No city, no network name.
+- **Rows written before this patch have no source**, except sign-ins, which already stored the device.
+- **A session whose browser never comes back is never recorded as expired**: nothing marks the moment a session
+  runs out, only the next request that carries it. Two requests arriving together can write the row twice.
+- **Audit calls outside route files do not pass the request** (about a dozen, in `lib/`), and three calls inside
+  helper functions of route files do not either. Their rows have no source.
+- **Share views**: a visitor with no account and no address is recorded on every view. Downloads were already
+  audited and are unchanged.
+- Device, country and address hash are personal data about staff and about visitors to shared reports. Nothing
+  yet states this in a privacy notice or sets how long it is kept (the log is kept at least 365 days).
+- Not run against a database: this workspace still cannot connect the Studio to one. The page was run in a
+  browser with the API answers written by the test.
+- The other eight events of the vocabulary that nothing writes are unchanged.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1924,3 +1962,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 13 December, 0371 (Next.js 15.5.29, React 19.3): schema 20, engine 3,118, import 249, renderer 24, Studio 1,411, runtime 183, interviews app 4; `pnpm audit:code` passes; all three apps and the renderer type-check; production builds as described above. Browser, on the production servers (`next start`): respondent app `voice-dock-browser-test` 7, `live-room-page-test` 10, `qsf-script-runtime-test` 7, `qsf-verification-page-test` 9, `qsf-pending-page-test` 11; Studio `security-headers-browser-test` 13, `session-analysis-browser-test` 15, `builder-editor-nov13-test` 9, `canvas-test` 38, `block-actions-test` 14, `blocks-test` (all its checks), `e2e-smoke` (all its checks), `report-builder-test` 26 (the whole suite, which never finished on the development server here), `crosstab-quick-tables-test` 6. Not passing: `copilot-test`, `analytics-test` (outdated lists), `live-session-test` (browser closed).
 - 13 December, 0372 (security log): Postgres 16, every migration applied (0002 onward twice), `scripts/audit-log-sql-test.sql` 29 of 29 (run twice), `scripts/access-sql-test.sql` 44 of 44; 320 rows inserted from eight sessions at once took 320 distinct chain positions and verified; backfill run on four old-style rows. Access 137, Studio 1,420 (`securityLog.test.ts` 9), schema 20, engine 3,118, import 249, renderer 24, runtime 183; Studio type-checks; `pnpm audit:code` passes (375 handlers); Studio production build; browser `scripts/security-log-page-test.mjs` 14 (the real page, API answers written by the test). The route was not run against a database.
 - 13 December, 0373: access 137, Studio 1,421 (`securityLog.test.ts` 10, one new); Studio type-checks; auth audit 375 handlers, 0 problems. On production (read-only): migration 0126 recorded, 3,185 audit rows all sealed, 11 chains verified with nothing broken; the exported file (426 rows) checked for shape, order, seals and wording.
+- 13 December, 0374: Studio 1,430 (`auditWrite.test.ts` 8; `securityLog.test.ts` 11, one new), access 137, schema 20, engine 3,118, import 249, renderer 24, runtime 183; Studio type-checks; `pnpm audit:code` passes; Studio production build; browser `security-log-page-test.mjs` 15 and `security-headers-browser-test.mjs` 13 on the production server.

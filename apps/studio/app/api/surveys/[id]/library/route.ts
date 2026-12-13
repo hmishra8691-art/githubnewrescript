@@ -88,6 +88,6 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   const { data, error } = await db.rpc("rescript_save_draft", { p_survey_id: params.id, p_definition: definition, p_base_revision: baseRevision, p_base_version_id: loaded.source === "version" ? loaded.versionId ?? null : null, p_title: definition.meta.title });
   const row = Array.isArray(data) ? data[0] : data;
   if (error || !row) return NextResponse.json({ ...view, ok: false, conflict: !error, error: error ? error.message : "The survey was changed since it was read; nothing was saved." }, { status: error ? 500 : 409 });
-  await audit({ action: "library.applied", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "survey", entityId: params.id, detail: { action, link: result.link.id, itemId: result.link.itemId, version: result.link.version } });
+  await audit({ req, action: "library.applied", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "survey", entityId: params.id, detail: { action, link: result.link.id, itemId: result.link.itemId, version: result.link.version } });
   return NextResponse.json({ ...view, mode: "applied", revision: Number(row.revision) });
 }

@@ -158,7 +158,7 @@ export async function POST(req: NextRequest) {
       for (const s of sessions ?? []) {
         await db.rpc("rescript_end_session", { p_session: s.id, p_reason: "revoked", p_by: admin.userId });
       }
-      await audit({
+      await audit({ req,
         action: "account.disabled", userId: admin.userId, sessionId: admin.sessionId, customerId: person.customer_id,
         detail: { targetName: person.full_name, targetUserCode: person.user_code, sessionsEnded: sessions?.length ?? 0, reason },
       });
@@ -169,7 +169,7 @@ export async function POST(req: NextRequest) {
     }
     case "enable": {
       await db.from("profiles").update({ status: "active", locked_until: null, updated_at: new Date().toISOString() }).eq("id", userId);
-      await audit({
+      await audit({ req,
         action: "account.enabled", userId: admin.userId, sessionId: admin.sessionId, customerId: person.customer_id,
         detail: { targetName: person.full_name, targetUserCode: person.user_code, reason },
       });
@@ -180,7 +180,7 @@ export async function POST(req: NextRequest) {
       // re-locks against a window that has not moved yet
       await db.from("profiles").update({ locked_until: null, updated_at: new Date().toISOString() }).eq("id", userId);
       await db.from("login_attempts").delete().eq("user_id", userId).eq("success", false);
-      await audit({
+      await audit({ req,
         action: "account.unlocked", userId: admin.userId, sessionId: admin.sessionId, customerId: person.customer_id,
         detail: { targetName: person.full_name, targetUserCode: person.user_code, reason },
       });
@@ -191,7 +191,7 @@ export async function POST(req: NextRequest) {
          sets a new one up (when it is required) — it never turns the requirement off. */
       const { error: mfaErr } = await db.from("user_mfa").delete().eq("user_id", userId);
       if (mfaErr && !/user_mfa|does not exist|schema cache/i.test(mfaErr.message)) return NextResponse.json({ error: mfaErr.message }, { status: 500 });
-      await audit({
+      await audit({ req,
         action: "user.mfa_disabled", userId: admin.userId, sessionId: admin.sessionId, customerId: person.customer_id,
         detail: { targetName: person.full_name, targetUserCode: person.user_code, by: "administrator", reason },
       });
@@ -203,7 +203,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `Choose one of: ${PLATFORM_ROLES.join(", ")}.` }, { status: 400 });
       }
       await db.from("profiles").update({ role, updated_at: new Date().toISOString() }).eq("id", userId);
-      await audit({
+      await audit({ req,
         action: "account.role_changed", userId: admin.userId, sessionId: admin.sessionId, customerId: person.customer_id,
         detail: { targetName: person.full_name, targetUserCode: person.user_code, role, from: person.role, reason },
       });
@@ -223,7 +223,7 @@ export async function POST(req: NextRequest) {
           { status: missing ? 503 : 500 },
         );
       }
-      await audit({
+      await audit({ req,
         action: on ? "account.workspace_admin_granted" : "account.workspace_admin_revoked",
         userId: admin.userId, sessionId: admin.sessionId, customerId: person.customer_id,
         detail: { targetName: person.full_name, targetUserCode: person.user_code, reason },

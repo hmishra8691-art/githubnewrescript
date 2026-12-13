@@ -87,7 +87,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     const r = await eraseRespondent(id, deps);
     const key = deriveKey("erasure-fingerprint");
     if (r.found.responses) await recountQuotas(db, undefined, surveyId, false).catch(() => null);
-    await audit({
+    await audit({ req,
       action: "privacy.erasure", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId, customerId: gate.user.customerId,
       entity: "respondent", entityId: null,
       detail: {

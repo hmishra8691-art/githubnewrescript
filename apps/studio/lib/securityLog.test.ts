@@ -99,7 +99,7 @@ test("the export: quoting, and a cell a spreadsheet would run as a formula is di
   const e: LogEvent = {
     id: 7, at: "2026-12-13T10:01:41.000Z", action: "user.logged_in", text: "Sarah Lee signed in", category: "identity", severity: "normal",
     actorName: "=cmd|' /C calc'!A0", actorCode: "USR-10001", actorId: "u1", projectCode: null, projectTitle: "Study, wave 2", projectId: null,
-    sessionId: null, ipHash: "ab12", seq: 3, hash: "ff00",
+    sessionId: null, device: "Chrome on macOS", country: "IN", ipHash: "ab12", seq: 3, hash: "ff00",
   };
   const file = logCsv([e, { ...e, id: 8, severity: "attention", actorName: "Sarah Lee" }]);
   assert.ok(file.startsWith("﻿"));
@@ -109,6 +109,8 @@ test("the export: quoting, and a cell a spreadsheet would run as a formula is di
   assert.ok(lines[1].includes(",'=cmd|' /C calc'!A0,"), "the name is kept, with the apostrophe in front");
   assert.ok(lines[1].includes(',"Study, wave 2",'));
   assert.ok(lines[2].includes(",identity,yes,Sarah Lee,"));
+  assert.ok(lines[2].includes(",Chrome on macOS,IN,ab12,3,ff00"), "the source sits beside the address hash");
+  assert.equal(lines[1].split(",").length >= LOG_CSV_HEADER.length, true);
   assert.equal(logFileName(new Date("2026-12-13T23:59:00Z")), "security-log-2026-12-13.csv");
 });
 
@@ -139,4 +141,13 @@ test("sentences that were wrong in the first export from production", () => {
   assert.equal(row("responses.exported", { format: "json", dataset: { kind: "clean" }, via: "data_tab" }), "Sarah Lee opened the response data in the Data tab (the clean dataset)");
   assert.equal(row("project.deleted", { code: "ST-12", title: "Brand tracker" }), "Sarah Lee deleted the project “Brand tracker” (ST-12)");
   assert.equal(row("project.deleted", {}), "Sarah Lee deleted a project");
+});
+
+test("sentences for the two events that were never written", () => {
+  const row = (action: string, detail: Record<string, unknown>, who: string | null = "Sarah Lee") => describeEvent({ id: 1, action, entity: null, entityId: null, userId: who ? "u" : null, actorName: who, detail, createdAt: "x" });
+  assert.equal(row("session.expired", { device: "Chrome on macOS", lastSeenAt: "2026-12-13T09:41:07.123Z" }), "Sarah Lee's session expired (Chrome on macOS); last active 2026-12-13 09:41 UTC");
+  assert.equal(row("session.expired", {}), "Sarah Lee's session expired");
+  assert.equal(row("analytics.share_accessed", { name: "Wave 2", viewer: "client@example.test" }, null), "The shared report “Wave 2” was opened by client@example.test");
+  assert.equal(row("analytics.share_accessed", { name: "Wave 2" }, null), "The shared report “Wave 2” was opened by a visitor");
+  assert.equal(row("analytics.share_accessed", { name: "Wave 2", denied: true }, null), "The shared report “Wave 2” was refused to a visitor");
 });

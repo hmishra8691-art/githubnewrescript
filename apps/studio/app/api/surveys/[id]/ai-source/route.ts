@@ -49,6 +49,6 @@ export async function PUT(req: NextRequest, { params: paramsPromise }: { params:
   /* merged server-side: the AI settings are one key of a bag other panels write */
   const up = await db.from("surveys").update({ settings: { ...settings, ai: next ? { ...rest, source: next } : rest } }).eq("id", params.id);
   if (up.error) return NextResponse.json({ error: "The setting could not be saved." }, { status: 500 });
-  await audit({ action: "project.ai_source_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, detail: { source: next } });
+  await audit({ req, action: "project.ai_source_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, detail: { source: next } });
   return NextResponse.json({ ok: true, source: next }, { headers: { "cache-control": "no-store" } });
 }

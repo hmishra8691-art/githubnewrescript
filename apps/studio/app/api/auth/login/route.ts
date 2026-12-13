@@ -141,14 +141,14 @@ export async function POST(req: NextRequest) {
   const GENERIC = "That User ID or email address and password do not match.";
   if (!account) {
     await recordAttempt({ identifier: throttleKey, ipHash, success: false, reason: "unknown_account" });
-    await audit({ action: "user.login_failed", userId: null, ipHash, detail: { identifier: rawIdentifier, reason: "unknown_account" } });
+    await audit({ req, action: "user.login_failed", userId: null, ipHash, detail: { identifier: rawIdentifier, reason: "unknown_account" } });
     return NextResponse.json({ error: GENERIC }, { status: 401 });
   }
 
   const verified = await verifyPassword(account.email, password);
   if (!verified) {
     await recordAttempt({ identifier: throttleKey, userId: account.id, ipHash, success: false, reason: "bad_password" });
-    await audit({ action: "user.login_failed", userId: null, ipHash, customerId: account.customer_id, detail: { identifier: rawIdentifier, reason: "bad_password" } });
+    await audit({ req, action: "user.login_failed", userId: null, ipHash, customerId: account.customer_id, detail: { identifier: rawIdentifier, reason: "bad_password" } });
     /*
      * `profiles.locked_until` is the other arm of `decideThrottle`, and it was
      * read on every sign-in, cleared by two admin actions, and WRITTEN
@@ -161,7 +161,7 @@ export async function POST(req: NextRequest) {
     if (Number(counts?.account_failures ?? 0) + 1 >= policies.throttle.maxAttemptsPerAccount) {
       const until = new Date(Date.now() + policies.throttle.lockoutSeconds * 1000).toISOString();
       await db.from("profiles").update({ locked_until: until, updated_at: new Date().toISOString() }).eq("id", account.id);
-      await audit({ action: "user.login_locked", userId: account.id, ipHash, customerId: account.customer_id, detail: { until, failures: Number(counts?.account_failures ?? 0) + 1 } });
+      await audit({ req, action: "user.login_locked", userId: account.id, ipHash, customerId: account.customer_id, detail: { until, failures: Number(counts?.account_failures ?? 0) + 1 } });
     }
     return NextResponse.json({ error: GENERIC }, { status: 401 });
   }
@@ -225,7 +225,7 @@ export async function POST(req: NextRequest) {
     };
     const decision = decideLogin(existing, policies.session);
     await recordAttempt({ identifier: throttleKey, userId: account.id, ipHash, success: true, reason: "session_conflict" });
-    await audit({
+    await audit({ req,
       action: "user.login_blocked", userId: account.id, ipHash, customerId: account.customer_id,
       detail: { device: result.blocking_device, existingSince: existing.createdAt },
     });
@@ -262,7 +262,7 @@ export async function POST(req: NextRequest) {
   if (account.locked_until) {
     await db.from("profiles").update({ locked_until: null, updated_at: new Date().toISOString() }).eq("id", account.id);
   }
-  await audit({
+  await audit({ req,
     action: result.outcome === "taken_over" ? "session.taken_over" : "user.logged_in",
     userId: account.id, sessionId: result.session_id, ipHash, customerId: account.customer_id,
     detail: { device, identifierKind: identifier.kind },

@@ -160,7 +160,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
    * Purge in particular is the one irreversible operation on a project's own
    * data — it recorded nothing until now.
    */
-  await audit({
+  await audit({ req,
     action: action === "purge" ? "responses.purged" : "responses.deleted",
     userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,

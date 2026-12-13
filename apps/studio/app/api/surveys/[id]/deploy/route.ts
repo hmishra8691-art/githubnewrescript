@@ -68,7 +68,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       surveyId: params.id, versionId, errors: verdict.result.errors,
       areas: verdict.problems.map((p) => p.area),
     }));
-    await audit({
+    await audit({ req,
       action: "deployment.refused", userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId,
       entity: "deployment", entityId: `${clientSlug}/${studySlug}`,
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   } catch { readiness = null; }
   const launchBlockers = readiness ? readiness.checks.filter((c) => !c.ok && c.level === "blocker" && c.id !== "lint" && c.id !== "questions") : [];
   if (mode === "live" && launchBlockers.length) {
-    await audit({
+    await audit({ req,
       action: "deployment.refused", userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId,
       entity: "deployment", entityId: `${clientSlug}/${studySlug}`,
@@ -120,7 +120,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await audit({
+  await audit({ req,
     action: "deployment.completed", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "deployment", entityId: `${clientSlug}/${studySlug}`,

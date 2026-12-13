@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     }
     if (!walletId) return NextResponse.json({ error: "walletId, surveyId or userId is required" }, { status: 400 });
     const { entry, wallet } = await gate.meter.credit(walletId, amount, { reason, note, by: gate.user?.userId ?? null, expiresAt });
-    if (gate.user) await audit({ action: amount > 0 ? "billing.credits_assigned" : "billing.credits_adjusted", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, surveyId: wallet.surveyId ?? undefined, entity: "wallet", entityId: wallet.id, detail: { amount, reason, note, expiresAt, balanceAfter: wallet.balance } });
+    if (gate.user) await audit({ req, action: amount > 0 ? "billing.credits_assigned" : "billing.credits_adjusted", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, surveyId: wallet.surveyId ?? undefined, entity: "wallet", entityId: wallet.id, detail: { amount, reason, note, expiresAt, balanceAfter: wallet.balance } });
     return NextResponse.json({ ok: true, entry, wallet });
   } catch (e) { return billingError(e); }
 }

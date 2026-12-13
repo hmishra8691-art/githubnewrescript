@@ -234,7 +234,7 @@ export async function POST(req: NextRequest) {
   if (verr) return NextResponse.json({ error: verr.message }, { status: 500 });
 
   await db.from("surveys").update({ current_version_id: ver.id }).eq("id", survey.id);
-  await audit({
+  await audit({ req,
     action: "project.created", userId: user.userId, sessionId: user.sessionId,
     surveyId: survey.id, customerId: user.customerId, detail: { code, title, ...(body.import ? { importedFrom: String(body.import.fileName ?? "").slice(0, 200) } : {}) },
   });
@@ -242,7 +242,7 @@ export async function POST(req: NextRequest) {
     const im = body.import as Record<string, unknown>;
     const s = (k: string, n = 200) => (typeof im[k] === "string" ? String(im[k]).slice(0, n) : undefined);
     const num = (k: string) => (Number.isFinite(Number(im[k])) ? Number(im[k]) : undefined);
-    await audit({
+    await audit({ req,
       action: "survey.imported", userId: user.userId, sessionId: user.sessionId, surveyId: survey.id, customerId: user.customerId,
       detail: { mode: "new", fileName: s("fileName"), label: s("label"), format: s("format", 20), platform: s("platform", 20), scope: s("scope", 20), fingerprint: s("fingerprint", 40), questions: num("questions"), review: num("review") },
     });

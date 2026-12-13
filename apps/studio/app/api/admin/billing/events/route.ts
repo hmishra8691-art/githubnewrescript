@@ -26,7 +26,7 @@ export async function PUT(req: NextRequest) {
   try {
     await gate.meter.store.saveEvent(parsed.data);
     gate.meter.invalidate();
-    if (gate.user) await audit({ action: "billing.event_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "billing_event", entityId: parsed.data.type, detail: parsed.data });
+    if (gate.user) await audit({ req, action: "billing.event_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "billing_event", entityId: parsed.data.type, detail: parsed.data });
     return NextResponse.json({ ok: true, event: parsed.data, events: await gate.meter.events() });
   } catch (e) { return billingError(e); }
 }

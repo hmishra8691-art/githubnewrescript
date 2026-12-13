@@ -220,7 +220,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   const outcome = await runIntake(store, body, environment);
   if (outcome.committed) {
     const { inserted, rejected, listName } = outcome.committed;
-    await audit({
+    await audit({ req,
       action: "deployment.started", userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId,
       entity: "respondent_list", entityId: listName,
@@ -262,7 +262,7 @@ export async function PATCH(req: NextRequest, { params: paramsPromise }: { param
     if ((clash.count ?? 0) > 0) return NextResponse.json({ error: `There is already a list called “${to}”. Choose another name.` }, { status: 409 });
     const { data: moved, error: rErr } = await gate.db.from("respondents").update({ list_name: to }).eq("survey_id", params.id).eq("is_test", isTest).eq("list_name", from).select("id");
     if (rErr) return NextResponse.json({ error: rErr.message }, { status: 500 });
-    await audit({ action: "deployment.started", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "respondent_list", entityId: to, detail: { summary: `renamed the ${environment} list “${from}” to “${to}” (${moved?.length ?? 0} people)`, environment } });
+    await audit({ req, action: "deployment.started", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "respondent_list", entityId: to, detail: { summary: `renamed the ${environment} list “${from}” to “${to}” (${moved?.length ?? 0} people)`, environment } });
     return NextResponse.json({ ok: true, affected: moved?.length ?? 0 });
   }
   const action = body?.action === "mark_unsent" ? "mark_unsent" : "mark_sent";
@@ -281,7 +281,7 @@ export async function PATCH(req: NextRequest, { params: paramsPromise }: { param
   const { data, error } = await q.select("id");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await audit({
+  await audit({ req,
     action: "deployment.completed", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "respondent_list", entityId: typeof body?.list === "string" ? body.list : null,
@@ -330,7 +330,7 @@ export async function DELETE(req: NextRequest, { params: paramsPromise }: { para
   const { data, error } = await q.select("id");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await audit({
+  await audit({ req,
     action: "deployment.started", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "respondent_list", entityId: list,
