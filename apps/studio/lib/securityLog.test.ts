@@ -129,3 +129,14 @@ test("the chain check, in words: says what was found and what the check cannot f
   assert.equal(describeChainCheck({ checked: 0, firstSeq: null, lastSeq: null, unsealed: 0, brokenAt: null, reason: null }).text, "There are no rows to check yet.");
   assert.equal(describeChainCheck({ checked: 5, firstSeq: 1, lastSeq: 5, unsealed: 2, brokenAt: null, reason: "rows without a seal" }).ok, false);
 });
+
+test("sentences that were wrong in the first export from production", () => {
+  const row = (action: string, detail: Record<string, unknown>) => describeEvent({ id: 1, action, entity: null, entityId: null, userId: "u", actorName: "Sarah Lee", detail, createdAt: "x" });
+  assert.equal(row("responses.exported", { format: "json", dataset: { kind: "all" }, include: "live" }), "Sarah Lee exported response data as JSON (all responses)");
+  assert.equal(row("responses.exported", { format: "xlsx", dataset: { kind: "custom", exclude: ["SPEEDER", "BOT"] } }), "Sarah Lee exported response data as XLSX (all but 2 quality classes)");
+  assert.equal(row("responses.exported", { format: "api", dataset: "clean" }), "Sarah Lee exported response data as API (the clean dataset)");
+  assert.equal(row("responses.exported", { format: "csv" }), "Sarah Lee exported response data as CSV");
+  assert.equal(row("responses.exported", { format: "json", dataset: { kind: "clean" }, via: "data_tab" }), "Sarah Lee opened the response data in the Data tab (the clean dataset)");
+  assert.equal(row("project.deleted", { code: "ST-12", title: "Brand tracker" }), "Sarah Lee deleted the project “Brand tracker” (ST-12)");
+  assert.equal(row("project.deleted", {}), "Sarah Lee deleted a project");
+});

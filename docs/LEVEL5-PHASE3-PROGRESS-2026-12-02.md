@@ -1782,6 +1782,32 @@ Not done:
   (`rescript_is_workspace_admin()`, no argument, answers only about the caller): the policy needs it.
 
 
+## Security log: three sentences corrected after the first export from production (13 December, 0373)
+
+Patch 0372 was merged and deployed, migration 0126 applied on staging and production, and the security log was
+opened and exported on production: the first run of the route against a real database. The file had 426 rows,
+well-formed, newest first, every row sealed and named. Three things in it were wrong:
+
+- 111 rows read "exported response data as JSON ([object Object])". The Studio stores the dataset as an object;
+  the sentence now says "all responses", "the clean dataset" or "all but N quality classes".
+- 96 of those 111 were not files taken by a person: opening the Data tab loads the dataset as JSON and was
+  recorded as an export. The Data tab now says so (`via=tab`), the row is still written, and it reads "opened
+  the response data in the Data tab".
+- 20 rows read "deleted this project" with no project named. The sentence now names the project from the row's
+  own detail: "deleted the project “…” (code)".
+
+Not done:
+
+- The 96 rows already written keep reading as JSON exports: rows cannot be changed, and nothing in them says
+  which screen asked.
+- `via=tab` is the browser's word. A script that sends it is still recorded as having read the data, under the
+  Data tab's sentence.
+- "Check the log" was not confirmed on production by a person; the same function was called read-only on
+  production and reported 3,185 rows in 11 chains with nothing broken.
+- "as API" is how a read through the public API is worded ("exported response data as API"); not changed.
+- Not run in a browser.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1897,3 +1923,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 12 December, 0370: Studio 1,411 (`securityHeaders.test.ts` 10); `scripts/security-headers-browser-test.mjs` 13 checks on a running Studio (headers on a page, an API answer, a redirect and a shared report; cross-site POST, PUT, PATCH, DELETE and a "null" origin refused; own origin and no-Origin callers reach the handler; the report endpoint; five public pages opened with nothing blocked by the enforced part and nothing reported by the report-only part); `pnpm audit:code` passes end to end; engine `waves.test.ts` 4, analytics `delivery.test.ts` 6; the Studio type-checks.
 - 13 December, 0371 (Next.js 15.5.29, React 19.3): schema 20, engine 3,118, import 249, renderer 24, Studio 1,411, runtime 183, interviews app 4; `pnpm audit:code` passes; all three apps and the renderer type-check; production builds as described above. Browser, on the production servers (`next start`): respondent app `voice-dock-browser-test` 7, `live-room-page-test` 10, `qsf-script-runtime-test` 7, `qsf-verification-page-test` 9, `qsf-pending-page-test` 11; Studio `security-headers-browser-test` 13, `session-analysis-browser-test` 15, `builder-editor-nov13-test` 9, `canvas-test` 38, `block-actions-test` 14, `blocks-test` (all its checks), `e2e-smoke` (all its checks), `report-builder-test` 26 (the whole suite, which never finished on the development server here), `crosstab-quick-tables-test` 6. Not passing: `copilot-test`, `analytics-test` (outdated lists), `live-session-test` (browser closed).
 - 13 December, 0372 (security log): Postgres 16, every migration applied (0002 onward twice), `scripts/audit-log-sql-test.sql` 29 of 29 (run twice), `scripts/access-sql-test.sql` 44 of 44; 320 rows inserted from eight sessions at once took 320 distinct chain positions and verified; backfill run on four old-style rows. Access 137, Studio 1,420 (`securityLog.test.ts` 9), schema 20, engine 3,118, import 249, renderer 24, runtime 183; Studio type-checks; `pnpm audit:code` passes (375 handlers); Studio production build; browser `scripts/security-log-page-test.mjs` 14 (the real page, API answers written by the test). The route was not run against a database.
+- 13 December, 0373: access 137, Studio 1,421 (`securityLog.test.ts` 10, one new); Studio type-checks; auth audit 375 handlers, 0 problems. On production (read-only): migration 0126 recorded, 3,185 audit rows all sealed, 11 chains verified with nothing broken; the exported file (426 rows) checked for shape, order, seals and wording.

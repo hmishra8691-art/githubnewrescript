@@ -355,7 +355,9 @@ export function describeEvent(r: AuditRow): string {
       ? `${who} set this project's spending limit to ${str(d.limit)}`
       : `${who} set this project to spend ${d.mode === "priority" ? "as the priority project" : "freely"} from the owner's wallet`;
     case "project.opened": return `${who} opened this project${d.readOnly ? " (read-only)" : ""}`;
-    case "project.deleted": return `${who} deleted this project`;
+    /* the row carries no project id (the project is gone), so the sentence has to name it: in a workspace log
+       "this project" names nothing (seen in the first export from production, 2026-12-13) */
+    case "project.deleted": return `${who} deleted ${d.title ? `the project “${str(d.title)}”` : "a project"}${d.code ? ` (${str(d.code)})` : ""}`;
     case "project.shared": return `${who} shared this project with ${target}${role ? ` as ${role}` : ""}${d.expiresAt ? `, until ${str(d.expiresAt).slice(0, 10)}` : ""}`;
     case "workspace.ai_byok_policy_changed": return `${who} ${d.allowed === false ? "turned off" : "turned on"} user-managed AI providers for ${str(d.workspace) || "a workspace"}`;
     case "workspace.access_policy_changed":
@@ -431,7 +433,17 @@ export function describeEvent(r: AuditRow): string {
     case "responses.modified": return `${who} edited response data${d.count ? ` (${str(d.count)} rows)` : ""}`;
     case "responses.deleted": return `${who} deleted response data${d.count ? ` (${str(d.count)} rows)` : ""}`;
     case "responses.imported": return `${who} imported response data${d.count ? ` (${str(d.count)} rows)` : ""}`;
-    case "responses.exported": return `${who} exported response data${d.format ? ` as ${str(d.format).toUpperCase()}` : ""}${d.dataset ? ` (${str(d.dataset)})` : ""}`;
+    /* `dataset` is a word in the API's rows and { kind, exclude } in the Studio's, which printed "[object Object]"
+       111 times in the first export from production. A read by the Data tab is the same event (the whole dataset
+       left the server) and says so, so a reviewer can tell a screen opened from a file taken. */
+    case "responses.exported": {
+      const ds = d.dataset && typeof d.dataset === "object" ? (d.dataset as { kind?: unknown; exclude?: unknown }) : null;
+      const kind = ds ? str(ds.kind) : str(d.dataset);
+      const excluded = ds && Array.isArray(ds.exclude) ? ds.exclude.length : 0;
+      const which = kind === "clean" ? "the clean dataset" : kind === "custom" ? `all but ${excluded} quality class${excluded === 1 ? "" : "es"}` : kind === "all" ? "all responses" : kind;
+      if (d.via === "data_tab") return `${who} opened the response data in the Data tab${which ? ` (${which})` : ""}`;
+      return `${who} exported response data${d.format ? ` as ${str(d.format).toUpperCase()}` : ""}${which ? ` (${which})` : ""}`;
+    }
     case "responses.export_preset_created": return `${who} saved the export preset “${str(d.name)}” for the whole workspace`;
     case "responses.export_preset_deleted": return `${who} deleted an export preset`;
     case "fieldwork.proposal_decided": return `${who} ${d.decision === "accept" ? "accepted" : "rejected"} the fieldwork agent's ${str(d.kind)} proposal: ${str(d.reason)}`;

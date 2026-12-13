@@ -93,7 +93,7 @@ export function DataPanel() {
     try {
       const [sumRes, dataRes] = await Promise.all([
         fetch(`/api/surveys/${s.surveyDbId}/responses?format=summary`),
-        fetch(`/api/surveys/${s.surveyDbId}/responses?format=json&include=${include}&dataset=${encodeURIComponent(datasetParam)}`),
+        fetch(`/api/surveys/${s.surveyDbId}/responses?format=json&via=tab&include=${include}&dataset=${encodeURIComponent(datasetParam)}`),
       ]);
       const sum = await sumRes.json();
       const data = await dataRes.json();
