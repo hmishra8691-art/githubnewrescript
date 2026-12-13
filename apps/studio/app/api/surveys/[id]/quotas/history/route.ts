@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
  * names it — for the dashboard's detail view. Configuration history, so it
  * needs only `project.read`.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const quotaId = req.nextUrl.searchParams.get("quotaId");

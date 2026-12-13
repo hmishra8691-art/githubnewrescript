@@ -6,7 +6,8 @@ import { overview, removeCredential } from "@/lib/byok/service";
 export const dynamic = "force-dynamic";
 
 /** Remove one of MY saved API keys. Features that used it return to the platform's AI, explicitly. */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const user = await requireUser(req);
   if (isFailure(user)) return user.response;
   return storeSafe(async () => {

@@ -9,7 +9,8 @@ import { publishGate, gateRefusal } from "@/lib/publishGate";
 export const dynamic = "force-dynamic";
 
 /** Deploy a specific version to /s/<client>/<study> (live) or /t/... (test). */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "deploy.manage");
   if (isFailure(gate)) return gate.response;
 

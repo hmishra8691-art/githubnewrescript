@@ -471,10 +471,17 @@ for (const file of files) {
      */
     const guardAt = body.indexOf(`${guard}(`);
     const before = body.slice(0, guardAt);
+    /*
+     * Next.js 15 hands a route its path parameters as a Promise (2026-12-13), so every handler with a parameter
+     * begins `const params = await paramsPromise;`. That line reads the request's own address and nothing else —
+     * no database, no body — so it is not something that "runs before the guard" in the sense this rule means.
+     * Only that exact line is taken out; anything else in front of the guard is still judged.
+     */
     const strippedBefore = before
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/[^\n]*/g, "")
-      .trim();
+      .trim()
+      .replace(/^const params = await paramsPromise;\s*/, "");
     const ownerLookup = OWNER_LOOKUP[`${rel} ${verb}`];
     if (ownerLookup) {
       /* 1. one table, by name, and never an rpc */

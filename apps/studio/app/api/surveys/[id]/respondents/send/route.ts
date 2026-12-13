@@ -46,7 +46,8 @@ export const maxDuration = 60;
  * used to be set by hand, meaning "I sent these myself", now also records
  * what the platform sent.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* the same capability that mints the links: sending them is shipping the study */
   const gate = await requireProject(req, params.id, "deploy.manage");
   if (isFailure(gate)) return gate.response;

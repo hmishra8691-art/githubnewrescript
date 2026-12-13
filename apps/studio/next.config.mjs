@@ -28,9 +28,9 @@ const nextConfig = {
   },
   transpilePackages: ["@rescript/schema", "@rescript/engine", "@rescript/designs", "@rescript/exporters", "@rescript/import", "@rescript/templates", "@rescript/analytics", "@rescript/renderer", "@rescript/mail", "@rescript/ai", "@rescript/media"],
   eslint: { ignoreDuringBuilds: true },
-  // The UI typeface is a plain <link> with a system fallback (see app/layout.tsx);
-  // build-time font inlining would make the build depend on the font host.
-  optimizeFonts: false,
+  // The UI typeface is a plain <link> with a system fallback (see app/layout.tsx). Next.js 14 needed
+  // `optimizeFonts: false` so the build did not depend on the font host; Next.js 15 removed that inlining
+  // and the option with it.
   /*
    * WHY THIS APP CAN BUILD SOMEWHERE OTHER THAN `.next`.
    *
@@ -47,16 +47,16 @@ const nextConfig = {
    */
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   /* the public documentation pages are read from disk at request time (Phase 7): a traced deploy must carry them */
-  experimental: {
-    /* the story-report renderer: native modules and a binary, loaded from node_modules at run time, never bundled */
-    serverComponentsExternalPackages: ["@resvg/resvg-js", "ffmpeg-static", "pdfkit"],
-    outputFileTracingIncludes: {
+  /* the story-report renderer: native modules and a binary, loaded from node_modules at run time, never bundled.
+     Both options left `experimental` in Next.js 15 (2026-12-13): the old names are ignored with a warning, which
+     would have bundled the native modules and dropped the fonts from the deployment. */
+  serverExternalPackages: ["@resvg/resvg-js", "ffmpeg-static", "pdfkit"],
+  outputFileTracingIncludes: {
       "/api/surveys/*/stories/**": ["./public/report-fonts/**", ffmpegFile],
       "/api/cron/story-renders": ["./public/report-fonts/**", ffmpegFile],
       "/docs": ["./content/docs/**"], "/docs/[slug]": ["./content/docs/**"], "/docs/search-index.json": ["./content/docs/**"], "/sitemap.xml": ["./content/docs/**"],
       /* Help (2026-11-09): the guides and the documentation are its knowledge base, read at request time */
       "/api/help/ask": ["./content/help/**", "./content/docs/**"], "/api/help/article": ["./content/help/**", "./content/docs/**"],
-    },
   },
 };
 export default nextConfig;

@@ -16,7 +16,8 @@ export const dynamic = "force-dynamic";
  * change was made on top of). Needs `survey.edit`, the same right the edit
  * itself needed.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
   const body = await req.json().catch(() => ({}));

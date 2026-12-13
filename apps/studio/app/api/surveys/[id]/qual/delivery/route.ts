@@ -18,7 +18,8 @@ export const runtime = "nodejs";
  * member without it reads redacted text with the timings removed, so the measuring is done here, on the stored
  * transcript, and only NUMBERS leave: no text, and speakers under the labels that member already sees.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const gate = await requireProjectFor(authed, params.id, qualGuardCapability("read"));

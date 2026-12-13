@@ -18,7 +18,8 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 800; // lib/tasks/timing.ts ROUTE_MAX_SECONDS: a slice runs up to 780 s, a step keeps its own clock
 
-export async function POST(req: NextRequest, { params }: { params: { id: string; action: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; action: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   /* signed out: refused here (only the fake provider's sandbox may continue — checked again, by survey id, in taskAccess) */
   if (isFailure(authed) && aiProviderName() !== "fake") return authed.response;

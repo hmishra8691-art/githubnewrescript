@@ -38,7 +38,8 @@ async function usageOf(db: { rpc(fn: string, args: Record<string, unknown>): Pro
   }));
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string; mediaId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; mediaId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const handle = await mediaDbOrResponse(() => surveyDb(params.id));
@@ -54,7 +55,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string; 
   }
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string; mediaId: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; mediaId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireEditRight(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
   let body: Record<string, unknown>;
@@ -75,7 +77,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string; mediaId: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; mediaId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireEditRight(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
   const handle = await mediaDbOrResponse(() => surveyDb(params.id));

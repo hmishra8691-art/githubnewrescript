@@ -62,7 +62,8 @@ async function factsFor(gate: ProjectContext, def: SurveyDefinition, stage: Stud
   return facts;
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const a = await active(gate);
@@ -70,7 +71,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return json({ run: a.run, resume: a.run ? resumePoint(a.run) : null, levels: AUTONOMY_LEVELS });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "deploy.manage");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => null)) as { action?: unknown; autonomy?: unknown; pendingId?: unknown } | null;

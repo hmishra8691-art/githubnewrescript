@@ -22,7 +22,8 @@ const MIGRATION = "The wave tracker keeps its waves in supabase/migrations/0093_
 const missing = (m?: string) => !!m && /tracker_waves|wave_trackers|does not exist|schema cache/i.test(m);
 const json = (b: unknown, status = 200) => NextResponse.json(b, { status, headers: { "cache-control": "no-store" } });
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.read");
   if (isFailure(gate)) return gate.response;
   const db = gate.db;
@@ -37,7 +38,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.edit");
   if (isFailure(gate)) return gate.response;
   let body: { action?: unknown; wave?: any; waveId?: unknown; config?: unknown };

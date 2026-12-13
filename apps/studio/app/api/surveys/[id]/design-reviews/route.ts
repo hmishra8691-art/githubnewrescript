@@ -24,7 +24,8 @@ const MISSING_0118 = "Specialist reviews are not kept yet: migration 0118 (desig
 const missing = (m: string) => /design_reviews/.test(m) && /(does not exist|relation|schema cache)/i.test(m);
 const UUID = /^[0-9a-f-]{36}$/i;
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => null)) as { definition?: unknown; versionLabel?: unknown } | null;
@@ -39,7 +40,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   return json({ review, stored: true, id: data?.id ?? null, createdAt: data?.created_at ?? null });
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   /* `?review=`, not `?id=`: [id] is this route's own path segment, and on Vercel the path value replaces a query

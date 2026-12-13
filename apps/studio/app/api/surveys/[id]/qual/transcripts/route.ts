@@ -32,7 +32,8 @@ async function insert(db: Db, surveyId: string, userId: string, t: TranscriptFie
   return row.id;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("manage"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "manage");
@@ -89,7 +90,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   } catch (e) { return storeFailure(e); }
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("manage"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "manage");
@@ -114,7 +116,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   } catch (e) { return storeFailure(e); }
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("manage"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "manage");

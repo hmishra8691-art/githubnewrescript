@@ -16,7 +16,8 @@ export const dynamic = "force-dynamic";
  * (`programmingAuditRows`) and written as a QA sheet. Reading a project is enough: nothing is stored or changed.
  * The sandbox (no database) is allowed without a session, like its other read-only tools.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (params.id === "sandbox") {
     if (dbConfigured()) return NextResponse.json({ error: "the sandbox exists only without a database" }, { status: 403 });

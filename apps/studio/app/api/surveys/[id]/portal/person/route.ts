@@ -15,7 +15,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *                                               its own, not part of reading the data. Scores only: no answers;
  *                                               name and email only with `responses.read_pii`. Audited.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "responses.read_individual");
   if (isFailure(ctx)) return ctx.response;
   const respondent = req.nextUrl.searchParams.get("respondent") ?? "";

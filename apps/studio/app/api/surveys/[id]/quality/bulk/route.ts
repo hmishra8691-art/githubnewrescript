@@ -56,7 +56,8 @@ async function rowsOf(db: Db, surveyId: string, isTest: boolean): Promise<Cleani
   return out;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* reading is enough to see a proposal; applying or undoing one needs responses.manage, checked again below */
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;

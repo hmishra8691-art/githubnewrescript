@@ -18,7 +18,8 @@ export const maxDuration = 60;
  */
 const MAX_BYTES = 8 * 1024 * 1024;
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES) return NextResponse.json({ error: "that definition is too large to export" }, { status: 413 });

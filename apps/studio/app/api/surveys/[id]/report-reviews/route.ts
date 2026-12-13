@@ -19,7 +19,8 @@ export const dynamic = "force-dynamic";
 const json = (b: unknown, status = 200) => NextResponse.json(b, { status, headers: { "cache-control": "no-store" } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.read");
   if (isFailure(gate)) return gate.response;
   const { data: reports, error } = await gate.db.from("analytics_reports").select("id, name, kind, published_version").eq("survey_id", params.id).is("deleted_at", null).not("published_version", "is", null).order("updated_at", { ascending: false }).limit(200);
@@ -35,7 +36,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.edit");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => null)) as { reportId?: unknown; parentId?: unknown } | null;
@@ -59,7 +61,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   return json({ review: publicReview(toReview(data as never)) }, 201);
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.edit");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => null)) as { id?: unknown; resolved?: unknown } | null;

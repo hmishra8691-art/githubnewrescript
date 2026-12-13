@@ -14,7 +14,8 @@ export const runtime = "nodejs";
  * on the browser's word), then attached to its session. Data edit. The answer
  * carries no URL: playback is a separate, access-checked, 15-minute signed URL.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("manage"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "manage");

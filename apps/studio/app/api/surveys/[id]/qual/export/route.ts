@@ -49,7 +49,8 @@ function deck(buf: Buffer, name: string): NextResponse {
 
 const sourcesOf = (ws: Pick<QualWorkspace, "transcripts" | "sessions">): QualSourceInfo[] => ws.transcripts.map((t) => ({ id: t.id, title: t.title, kind: t.source === "open_ends" ? "open_ends" : "transcript", segments: t.segments.length, ...(ws.sessions.find((s) => s.id === t.sessionId)?.scheduledAt ? { date: ws.sessions.find((s) => s.id === t.sessionId)!.scheduledAt!.slice(0, 10) } : {}) }));
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return isFailure(authed) ? authed.response : json({ error: "expected a JSON body" }, 400);

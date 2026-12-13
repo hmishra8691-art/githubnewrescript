@@ -1670,6 +1670,45 @@ Not done:
   check let the request through.
 
 
+## Security plan P0, part 3: Next.js 15.5 and React 19 (13 December, 0371)
+
+The three apps move from Next.js 14.2.35 to 15.5.29 and from React 18.3 to 19.3. `pnpm audit --prod` goes from 31
+advisories (3 critical, 13 high) to 5 (0 critical, 4 high); the four high are the accepted `image-size`, `unzipper`
+and `zod` entries, and `next` is no longer in `security/accepted-advisories.json`.
+
+What changed in the code:
+
+- Next.js 15 hands a route and a page their path and search parameters as a Promise. 279 route handlers in 173
+  files now begin `const params = await paramsPromise;` — their bodies are untouched. 20 pages were converted: server
+  pages await `params`, `searchParams`, `cookies()` and `headers()`; the four client pages (`/g`, `/portal/
+  assessments`, `/book`, `/share`) read `params` with `React.use`.
+- Studio `next.config.mjs`: `serverComponentsExternalPackages` and `outputFileTracingIncludes` left `experimental`
+  (the old names are ignored, which would have bundled the native modules and dropped the report fonts and the
+  docs from the deployment); `optimizeFonts` no longer exists.
+- React 19 types: a ref made with `useRef(null)` is `RefObject<T | null>` (four prop types in the renderer), and
+  the global `JSX` namespace is `React.JSX` (three places).
+- The authorization audit and one Studio test read "the guard is the first statement"; both now pass over the one
+  line that awaits the parameters, and nothing else.
+- `apps/interviews/tsconfig.json` gains `allowImportingTsExtensions` — its type check was failing before this
+  patch (five errors in `test/lib.test.ts`), so `pnpm -r typecheck` could not have been green either.
+
+Not done:
+
+- Nothing was deployed. The apps were built for production here (`next build`): the respondent and interviews
+  apps whole; the Studio's bundle, page data and static pages built, with its type step run separately (`tsc` with
+  the 302 route type files the build generates: 0 errors) because the build's own type step is killed for memory
+  in this container. A Vercel build was not run.
+- No database here: sign-in, and every page and route that needs data, answered "not configured". The Studio was
+  exercised through its sandbox.
+- Of about 290 browser scripts, 13 were run on the production servers (below). The rest were not.
+- `copilot-test.mjs` and `analytics-test.mjs` fail on a list of menu entries / tabs that later features lengthened
+  ("People list" is one). They were not run on Next.js 14 for comparison and were not corrected.
+- `live-session-test.mjs` (four browsers) did not complete: the browser closed during its first step.
+- React 19 behaviour changes that types do not show (effects timing in strict mode, error boundaries' reporting)
+  were not reviewed beyond what the suites exercise.
+- `zod`, `image-size` and `unzipper` advisories remain, accepted with dates.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1783,3 +1822,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 11 December, 0368: quality 162 (`server.test.ts` 12, three new: one download then 50 small checks, the cases never served from memory, the limit), runtime 183, Studio 1,401; the respondent app type-checks.
 - 12 December, 0369: `dependency-audit.mjs --self-test` 11 cases; the gate on the real audit: 31 advisories, 0 problems (4 packages accepted); schema 20, engine 3,118, import 249, renderer 24, Studio 1,401, runtime 183, exporters 166, designs 154, analytics export 54, all passing on the overridden versions; the respondent app served its home page and stylesheet in development mode.
 - 12 December, 0370: Studio 1,411 (`securityHeaders.test.ts` 10); `scripts/security-headers-browser-test.mjs` 13 checks on a running Studio (headers on a page, an API answer, a redirect and a shared report; cross-site POST, PUT, PATCH, DELETE and a "null" origin refused; own origin and no-Origin callers reach the handler; the report endpoint; five public pages opened with nothing blocked by the enforced part and nothing reported by the report-only part); `pnpm audit:code` passes end to end; engine `waves.test.ts` 4, analytics `delivery.test.ts` 6; the Studio type-checks.
+- 13 December, 0371 (Next.js 15.5.29, React 19.3): schema 20, engine 3,118, import 249, renderer 24, Studio 1,411, runtime 183, interviews app 4; `pnpm audit:code` passes; all three apps and the renderer type-check; production builds as described above. Browser, on the production servers (`next start`): respondent app `voice-dock-browser-test` 7, `live-room-page-test` 10, `qsf-script-runtime-test` 7, `qsf-verification-page-test` 9, `qsf-pending-page-test` 11; Studio `security-headers-browser-test` 13, `session-analysis-browser-test` 15, `builder-editor-nov13-test` 9, `canvas-test` 38, `block-actions-test` 14, `blocks-test` (all its checks), `e2e-smoke` (all its checks), `report-builder-test` 26 (the whole suite, which never finished on the development server here), `crosstab-quick-tables-test` 6. Not passing: `copilot-test`, `analytics-test` (outdated lists), `live-session-test` (browser closed).

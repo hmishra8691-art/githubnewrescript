@@ -7,8 +7,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string; versionId: string } },
+  { params: paramsPromise }: { params: Promise<{ id: string; versionId: string }> },
 ) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
 
@@ -26,8 +27,9 @@ export async function GET(
 /** Restore: make this version the current one (definition returned for editing). */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string; versionId: string } },
+  { params: paramsPromise }: { params: Promise<{ id: string; versionId: string }> },
 ) {
+  const params = await paramsPromise;
   const gate = await requireEditRight(req, params.id, "survey.save_version");
   if (isFailure(gate)) return gate.response;
 

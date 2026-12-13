@@ -37,7 +37,8 @@ export const maxDuration = 60;
 const MAX_INVITES = 500;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const gate = await requireProjectFor(authed, params.id, qualGuardCapability("playback"));
@@ -61,7 +62,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const gate = await requireProjectFor(authed, params.id, qualGuardCapability("settings"));

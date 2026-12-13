@@ -14,7 +14,8 @@ import { DocShell } from "../DocShell";
 
 export const dynamic = "force-dynamic";
 
-export function generateMetadata({ params }: { params: { slug: string } }): Metadata {
+export async function generateMetadata({ params: paramsPromise }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await paramsPromise;
   const doc = renderDoc(params.slug);
   const page = listDocs().find((p) => p.slug === params.slug);
   if (!doc || !page) return { title: "Not found" };
@@ -25,7 +26,8 @@ export function generateMetadata({ params }: { params: { slug: string } }): Meta
  * ONE DOCS PAGE (Developer Docs, 2026-11-09): the markdown, with each `::: example` replaced by its live example
  * (built on the server by the engine, interactive in the browser), then Related and Previous / Next.
  */
-export default function DocPage({ params }: { params: { slug: string } }) {
+export default async function DocPage({ params: paramsPromise }: { params: Promise<{ slug: string }> }) {
+  const params = await paramsPromise;
   const slug = params.slug;
   const doc = renderDoc(slug);
   const pages = listDocs();

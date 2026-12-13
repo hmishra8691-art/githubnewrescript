@@ -28,7 +28,8 @@ export const dynamic = "force-dynamic";
 
 const RECOMMENDATIONS = ["advance", "hold", "decline"] as const;
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* the session first, then the lookup that says which project to gate on — a read before any gate was an interview-id oracle for anybody (app-guard-audit, 2026-11-05) */
   const user = await requireUser(req);
   if (isFailure(user)) return user.response;
@@ -51,7 +52,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   );
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const user = await requireUser(req);
   if (isFailure(user)) return user.response;
   const db = await interviewDb(params.id);

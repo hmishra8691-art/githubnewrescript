@@ -16,7 +16,8 @@ export const runtime = "nodejs";
  * none yet, from the draft (`planFrom` says which). Participants appear under a code and their respondent id: no
  * name, no address. Read-only: this sends nothing and changes nothing.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const gate = await requireProjectFor(authed, params.id, qualGuardCapability("read"));

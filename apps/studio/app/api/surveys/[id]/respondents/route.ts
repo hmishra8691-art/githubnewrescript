@@ -50,7 +50,8 @@ export const maxDuration = 60;
 
 /* ------------------------------------------------------------------ read */
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /*
    * Names, emails and external ids are respondent CONTACT DETAILS
    * (`responses.read_pii`, 0062). Every role that held `responses.read` holds
@@ -135,7 +136,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
 /* ---------------------------------------------------------------- upload */
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* the database-less /sandbox fixture: the same two stages, kept in memory (never in production) */
   if (peopleSandboxAllowed(params.id)) {
     let sb: any;
@@ -233,7 +235,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
 /* ------------------------------------------------------------ mark sent */
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   if (peopleSandboxAllowed(params.id)) return sandboxPatch(req);
   const gate = await requireProject(req, params.id, "deploy.manage");
   if (isFailure(gate)) return gate.response;
@@ -293,7 +296,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
 /* ---------------------------------------------------------------- remove */
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "deploy.manage");
   if (isFailure(gate)) return gate.response;
 

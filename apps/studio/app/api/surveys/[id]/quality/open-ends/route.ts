@@ -23,7 +23,8 @@ export const maxDuration = 600; // 2026-11-07: 5× the old limit — no AI reque
  * (`openend.model`, the model named) on that response's assessment. It never classifies and never removes: a batch
  * ("exclude the responses the model read as gibberish") or a person does that, on review.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => ({}))) as { limit?: unknown; environment?: unknown };

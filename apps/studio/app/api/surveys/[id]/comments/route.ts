@@ -22,7 +22,8 @@ export const dynamic = "force-dynamic";
  * the point of those roles existing, and it is the same capability check as
  * everywhere else.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.read");
   if (isFailure(ctx)) return ctx.response;
 
@@ -98,7 +99,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "comment.create");
   if (isFailure(ctx)) return ctx.response;
 
@@ -158,7 +160,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 }
 
 /** Resolve, reopen, edit or delete a note. */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.read");
   if (isFailure(ctx)) return ctx.response;
 

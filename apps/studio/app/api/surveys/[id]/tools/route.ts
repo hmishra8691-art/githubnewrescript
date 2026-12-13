@@ -20,13 +20,15 @@ export const dynamic = "force-dynamic";
  * Every call — dry run, refusal, execution — is written to the project's audit trail as `tool.called` with its
  * ToolCallRecord (questionnaire input kept; route tools' input only hashed).
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   return NextResponse.json({ tools: TOOLS.map(({ name, engine, summary, risk, approval, reversible, executor, route, capability, params: p }) => ({ name, engine, summary, risk, approval, reversible, executor, route, capability, params: p })) }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   let body: any;

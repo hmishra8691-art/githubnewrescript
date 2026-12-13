@@ -33,9 +33,11 @@ export const dynamic = "force-dynamic";
  * exists but cannot be parsed reports itself instead of pretending to be a new
  * survey.
  */
-export default async function StudioPage({ params, searchParams }: { params: { id: string }; searchParams?: Record<string, string | string[] | undefined> }) {
+export default async function StudioPage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
+  const params = await paramsPromise;
+  const searchParams = await searchParamsPromise;
   const gate = await projectPageGate(
-    cookies().get(SESSION_COOKIE_NAME)?.value ?? null,
+    (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null,
     params.id,
     "project.read",
   );

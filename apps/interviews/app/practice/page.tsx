@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  * them their candidate link. Watch → answer → transcribe → analyse → feedback.
  */
 export default async function PracticePage() {
-  const user = await userForSession(cookies().get(SESSION_COOKIE_NAME)?.value ?? null);
+  const user = await userForSession((await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null);
   if (isFailure(user)) {
     const href = signInUrl("/practice");
     return (

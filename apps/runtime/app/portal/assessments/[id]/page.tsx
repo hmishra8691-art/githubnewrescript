@@ -45,7 +45,8 @@ function Editor({ line, onSave, onCancel, busy }: { line: Line; onSave: (v: unkn
   );
 }
 
-export default function PortalAssessment({ params }: { params: { id: string } }) {
+export default function PortalAssessment({ params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = React.use(paramsPromise);
   const [d, setD] = React.useState<Detail | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState<string | null>(null);

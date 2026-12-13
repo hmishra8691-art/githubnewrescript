@@ -14,9 +14,10 @@ export const dynamic = "force-dynamic";
  * `projectPageGate` was introduced to enforce after server pages were found
  * reading with the service role and deciding afterwards.
  */
-export default async function ProjectPage({ params }: { params: { id: string } }) {
+export default async function ProjectPage({ params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await projectPageGate(
-    cookies().get(SESSION_COOKIE_NAME)?.value ?? null, params.id, "project.read",
+    (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null, params.id, "project.read",
   );
   if (!gate.ok) {
     return (

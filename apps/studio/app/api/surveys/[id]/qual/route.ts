@@ -17,7 +17,8 @@ export const dynamic = "force-dynamic";
  * The guide is not here: it is `definition.qualStudy`, edited in Intelligent
  * Mode and exported by `qual/export`.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("read"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "read");

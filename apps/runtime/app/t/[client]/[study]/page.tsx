@@ -22,12 +22,14 @@ export const dynamic = "force-dynamic";
  * test link can produce.
  */
 export default async function TestSurveyPage({
-  params,
-  searchParams,
+  params: paramsPromise,
+  searchParams: searchParamsPromise,
 }: {
-  params: { client: string; study: string };
-  searchParams: Record<string, string>;
+  params: Promise<{ client: string; study: string }>;
+  searchParams: Promise<Record<string, string>>;
 }) {
+  const params = await paramsPromise;
+  const searchParams = await searchParamsPromise;
   const requested = typeof searchParams.v === "string" && searchParams.v ? searchParams.v : null;
   const res = await loadTestBuild(params.client, params.study, requested);
 

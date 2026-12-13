@@ -25,7 +25,8 @@ export const dynamic = "force-dynamic";
  * screen is unscannable at poster size, and nobody finds out until the
  * posters exist — and vector has no size to get wrong.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
 

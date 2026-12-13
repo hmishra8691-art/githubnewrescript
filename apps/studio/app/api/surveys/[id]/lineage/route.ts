@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
  * The data → analysis → table → claim half of the graph is built where a deck or report is made, from the results
  * it uses (`buildLineage` in @rescript/analytics).
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const loaded = await loadDefinition(customerDb(gate.survey.customer_id) as never, params.id);

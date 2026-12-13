@@ -73,7 +73,8 @@ const unavailable = (environment: string) =>
     note: "Fieldwork over time needs migration 0019.",
   }, { headers: { "cache-control": "no-store" } });
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /*
    * `responses.read`, the same capability the supplier table and the quota
    * dashboard use — and deliberately WITHOUT the edit lock: a fieldwork

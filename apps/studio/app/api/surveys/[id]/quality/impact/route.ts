@@ -17,7 +17,8 @@ export const maxDuration = 60;
  */
 const PAGE = 1000;
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
   const isTest = req.nextUrl.searchParams.get("environment") === "TEST";

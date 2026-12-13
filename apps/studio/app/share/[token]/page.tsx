@@ -27,7 +27,8 @@ interface Payload {
   drill?: { label: string; values: { value: string | number; label: string }[]; results: Record<string, Record<string, AnalysisResult>> } | null;
 }
 
-export default function SharePage({ params }: { params: { token: string } }) {
+export default function SharePage({ params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = React.use(paramsPromise);
   const [data, setData] = React.useState<Payload | null>(null);
   const [gate, setGate] = React.useState<{ status: string; message: string; reportName?: string } | null>(null);
   const [password, setPassword] = React.useState("");

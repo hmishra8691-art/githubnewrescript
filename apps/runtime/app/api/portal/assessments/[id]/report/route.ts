@@ -15,7 +15,8 @@ export const dynamic = "force-dynamic";
  *       → 422 `pdf_unavailable` when the report has text the file cannot carry (a non-Western script): the page
  *         then points to "Print → Save as PDF", which handles every script
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   return portalRoute(req, {}, async (deps) => {
     const report = await personalReport(deps, await signedIn(req, deps), params.id);
     const pdf = portalReportPdf(report);

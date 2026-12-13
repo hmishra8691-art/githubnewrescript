@@ -16,7 +16,8 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
  *                                the note). Needs `responses.manage`. This RECORDS the outcome — the data itself
  *                                is copied, corrected or erased with the project's own tools first. Audited.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "responses.read_pii");
   if (isFailure(ctx)) return ctx.response;
   try {
@@ -26,7 +27,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "responses.manage");
   if (isFailure(ctx)) return ctx.response;
   const request = readResolve(await req.json().catch(() => null));

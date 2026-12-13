@@ -23,7 +23,8 @@ export const dynamic = "force-dynamic";
  * `projectMeterView` and the user payload is additionally passed through
  * `stripInternalCosts`, so a future field cannot leak by omission.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   if (isSandboxProject(params.id)) {
     const view = await projectMeterView(getSandboxMeter(), meterContextFor(null, "sandbox", "LIVE"), { audience: "user" });
     return NextResponse.json(stripInternalCosts({ ok: true, sandbox: true, ...view, canBudget: true, requests: await getSandboxMeter().store.listCreditRequests({ surveyId: "sandbox" }) }));
@@ -51,7 +52,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   let body: any;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
 

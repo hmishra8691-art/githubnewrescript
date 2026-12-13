@@ -31,14 +31,16 @@ export const dynamic = "force-dynamic";
  * doing, so a manipulated browser cannot make itself appear as a second
  * editor on everyone else's screen.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   return handle(req, gate, false);
 }
 
 /** POST is the same read, plus "I am here" and "my lock is alive". */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   return handle(req, gate, true);

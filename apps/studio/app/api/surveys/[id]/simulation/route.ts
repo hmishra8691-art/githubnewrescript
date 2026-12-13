@@ -27,7 +27,8 @@ export const maxDuration = 300;
 const MAX = 2000;
 const json = (b: unknown, status = 200) => NextResponse.json(b, { status, headers: { "cache-control": "no-store" } });
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
   const db = gate.db;
@@ -44,7 +45,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return json({ ok: true, runs: [...runs.values()].sort((a, b) => String(b.at).localeCompare(String(a.at))) });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
   let body: { action?: unknown; config?: unknown; runId?: unknown };

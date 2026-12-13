@@ -18,7 +18,8 @@ export const maxDuration = 30;
  * generator the website import and the logo use, and nothing is applied until the person applies it.
  */
 const MAX = 15 * 1024 * 1024;
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
   let form: FormData;

@@ -22,7 +22,8 @@ export const runtime = "nodejs";
  * route (`PUT …/media/blob?m=&k=`, the key an HMAC of the chunk id) — also for the respondent app's participants,
  * which it forwards here (`via: "runtime"`).
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string; action: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; action: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return isFailure(authed) ? authed.response : json({ error: "expected a JSON body" }, 400);
@@ -52,7 +53,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
 }
 
 /** the sandbox's chunk bytes (PUT …/media/blob?m=&k=) — fake provider only; a key mints only for an issued chunk */
-export async function PUT(req: NextRequest, { params }: { params: { id: string; action: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; action: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (!isSandbox(params.id) || params.action !== "blob") return isFailure(authed) ? authed.response : json({ error: "not here" }, 404);
   if (!sandboxReady()) return isFailure(authed) ? authed.response : json({ error: "the sandbox runs live sessions only against the fake provider" }, 403);

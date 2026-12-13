@@ -28,7 +28,8 @@ export const dynamic = "force-dynamic";
  * still be shuffled. The brief's "Q1 fixed, Q2–Q6 pick 3, Q7 fixed" is three
  * pools: one of one, one of five drawing three, one of one.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const db = gate.db;
@@ -46,7 +47,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "questions.edit");
   if (isFailure(gate)) return gate.response;
   const body = await req.json().catch(() => ({}));

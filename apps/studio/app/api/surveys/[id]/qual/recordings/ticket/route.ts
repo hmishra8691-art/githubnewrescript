@@ -18,7 +18,8 @@ export const runtime = "nodejs";
  * connection or a reload (`parts`); `confirm` verifies the object exists.
  * Audio or video only. Data edit (`responses.manage`).
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("manage"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "manage");

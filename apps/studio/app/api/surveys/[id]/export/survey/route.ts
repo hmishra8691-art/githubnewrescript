@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  * The server still parses it against the schema before writing anything, so
  * an export can never be produced from a definition the runtime would refuse.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
 

@@ -21,7 +21,8 @@ export const dynamic = "force-dynamic";
  * the list keeps the speaker mapping somebody confirmed for them.
  */
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireMedia(req, params.id, "candidates.read");
   if (isFailure(ctx)) return ctx.response;
 
@@ -34,7 +35,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   );
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireMedia(req, params.id, "candidates.invite");
   if (isFailure(ctx)) return ctx.response;
 

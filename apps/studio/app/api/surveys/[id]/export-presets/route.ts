@@ -45,7 +45,8 @@ function parseStored(row: { id: string; name: string; description: string | null
   return parsed.success ? parsed.data : null;
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
 
@@ -72,7 +73,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return json({ presets: [...BUILT_IN_EXPORT_PRESETS, ...saved], saveable: true });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.export");
   if (isFailure(gate)) return gate.response;
 
@@ -121,7 +123,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   return json({ preset: parseStored(data) }, 201);
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.export");
   if (isFailure(gate)) return gate.response;
 

@@ -23,7 +23,8 @@ export const dynamic = "force-dynamic";
  */
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (params.id === "sandbox") {
     if (dbConfigured()) return json({ error: "the sandbox exists only without a database" }, 403);
@@ -51,7 +52,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return json({ ok: true, entries });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (params.id !== "sandbox" || dbConfigured()) return isFailure(authed) ? authed.response : json({ error: "only the database-less sandbox records its script log through this route; a survey's log is written by its draft saves" }, 403);
   const body = await req.json().catch(() => null);

@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  * were working in without being told is the kind of thing that costs a
  * morning.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.read_members");
   if (isFailure(ctx)) return ctx.response;
   const db = ctx.db;
@@ -146,7 +147,8 @@ async function membershipHistory(surveyId: string, expired: { userId: string; na
  * any of them. `{ userId, role }` (all an older client sends) changes the
  * role exactly as before and leaves the expiry alone.
  */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.manage_members");
   if (isFailure(ctx)) return ctx.response;
 
@@ -242,7 +244,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 /** Remove a collaborator (§12). */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.manage_members");
   if (isFailure(ctx)) return ctx.response;
 

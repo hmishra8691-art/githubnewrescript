@@ -21,7 +21,8 @@ export const maxDuration = 60;
  * Publish button runs. READ-ONLY: this route reads quota_counts and counts respondents; it writes no response,
  * no counter (live or test) and no run row. `responses.read` is enough — a simulation changes nothing.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => ({}))) as { count?: unknown; fill?: unknown; seed?: unknown };

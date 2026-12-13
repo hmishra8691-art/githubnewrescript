@@ -35,7 +35,8 @@ export const maxDuration = 300;
 const MAX_PART_BYTES = 25 * 1024 * 1024;
 const num = (v: string | null, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   /* the sandbox may call without an account only against the FAKE speech provider (free, deterministic) */
   const sandbox = params.id === "sandbox";

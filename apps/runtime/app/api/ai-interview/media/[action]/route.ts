@@ -18,7 +18,8 @@ export const runtime = "nodejs";
 /* Q3: "screen" — a screen-share task's recording (any mode: the participant chose to share and agreed to recording) */
 const KIND = { audio: "answer_audio", video: "answer_upload", screen: "answer_upload" } as const;
 
-export async function POST(req: NextRequest, { params }: { params: { action: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ action: string }> }) {
+  const params = await paramsPromise;
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const deps = await aiInterviewDeps({ session: body.sessionToken });

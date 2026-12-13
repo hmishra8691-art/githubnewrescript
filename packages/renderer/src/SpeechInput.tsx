@@ -142,7 +142,7 @@ export function SpeechInputButton({
   compact?: boolean;
   /** what the field is, for the button's accessible name when several sit on one question */
   label?: string;
-  target?: React.RefObject<HTMLInputElement | HTMLTextAreaElement>;
+  target?: React.RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
 }) {
   const service = React.useContext(SpeechServiceContext);
   const Ctor = webSpeechForcedOff() ? null : recognizerCtor();
@@ -363,7 +363,7 @@ export function SpeechCell({
   label: string;
   columnType?: string | null;
   validation?: readonly { kind: string }[] | null;
-  children(ref: React.RefObject<HTMLInputElement & HTMLTextAreaElement>): React.ReactNode;
+  children(ref: React.RefObject<(HTMLInputElement & HTMLTextAreaElement) | null>): React.ReactNode;
 }) {
   const ref = React.useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const field: SpeechField = { kind: "cell", columnType: columnType ?? "text", validation: validation ?? null };

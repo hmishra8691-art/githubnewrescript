@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
  * response, from this survey's decision log (response_reviews, which names the signed-in reviewer). The queue and
  * the per-rule verdicts are computed in the panel from the rows it already loads; only this needs the log.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
   const { data, error } = await gate.db.from("response_reviews")

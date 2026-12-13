@@ -71,7 +71,8 @@ async function runAi(user: AuthedUser | null, surveyId: string, state: QualState
   return { merged, meta: { calls: reads.length, batches: batches.length, skippedSegments: skipped, notRunBatches: notRun, rejected: merged.rejected.slice(0, 100), problems: reads.flatMap((r) => r.problems).slice(0, 50), redaction, estimate: codingEstimate(batches, opts), provider: fake ? "fake" : "configured" } };
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return isFailure(authed) ? authed.response : json({ error: "expected a JSON body" }, 400);

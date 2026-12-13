@@ -27,7 +27,8 @@ function withQuotes(a: AskAnswer, state: QualState, sources: Record<string, Sour
   return { ...a, claims: a.claims.map((c) => ({ ...c, text: redact(c.text) })), quotes: cited };
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return isFailure(authed) ? authed.response : json({ error: "expected a JSON body" }, 400);

@@ -27,7 +27,8 @@ function parseDataset(raw: string | null): DatasetFilter {
 }
 
 /** Response data export (CSV / JSON / XLSX) + summary counts. */
-export const GET = observed(async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export const GET = observed(async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /*
    * DOC-07 (audit 2026-10-16). The summary count is a READ; a file that
    * leaves the platform is an EXPORT, and the role model keeps the two

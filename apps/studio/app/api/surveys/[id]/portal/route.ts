@@ -40,7 +40,8 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
  * A credential is never shown to a researcher for an account that has an email address (lib/portalAdminCore.ts
  * `credentialRoute`): the account may be shared with other workspaces. Every change is audited.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const sp = req.nextUrl.searchParams;
   const limit = Math.min(500, Math.max(1, Number(sp.get("limit")) || 100));
   const offset = Math.max(0, Number(sp.get("offset")) || 0);
@@ -58,7 +59,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   if (peopleSandboxAllowed(params.id)) {
     const request = readPortalRequest(await req.json().catch(() => null), Date.now());
     if ("error" in request) return json({ error: request.error }, 400);

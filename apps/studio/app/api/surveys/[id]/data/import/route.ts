@@ -28,7 +28,8 @@ export const maxDuration = 60;
  * TEST_000123_2 — and an update merges the file's columns onto the stored
  * answers, so a three-column file changes three answers.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
 

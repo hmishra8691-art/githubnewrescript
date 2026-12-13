@@ -30,7 +30,8 @@ const STIMULUS_CDN_SECONDS = Math.min(300, Math.floor(PLAYBACK_URL_SECONDS / 3))
  *
  * A 302 to a fifteen-minute signed URL either way; no bytes pass through.
  */
-export async function GET(req: NextRequest, { params }: { params: { path: string[] } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ path: string[] }> }) {
+  const params = await paramsPromise;
   /* `/api/media/<id>` or `/api/media/<id>/<file name>` — the name is for the browser, the id is what is looked up */
   const id = params.path?.[0] ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id) || (params.path?.length ?? 0) > 2) {

@@ -24,7 +24,8 @@ export const runtime = "nodejs";
  *
  * Reading: the project's responses.read (the log names participants by pseudonym); trying: deploy.manage.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const sandbox = params.id === "sandbox" && notifySandbox();
   if (!sandbox) {
@@ -47,7 +48,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const sandbox = params.id === "sandbox" && notifySandbox();
   let title = "";

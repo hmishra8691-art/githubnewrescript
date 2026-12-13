@@ -30,11 +30,12 @@ const SIGNIN_NOTICE: Record<string, string> = {
 };
 
 export default async function Home({
-  searchParams,
+  searchParams: searchParamsPromise,
 }: {
-  searchParams?: { signin?: string };
+  searchParams?: Promise<{ signin?: string }>;
 }) {
-  const user = await userForSession(cookies().get(SESSION_COOKIE_NAME)?.value ?? null);
+  const searchParams = await searchParamsPromise;
+  const user = await userForSession((await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null);
   if (isFailure(user)) {
     const notice = SIGNIN_NOTICE[searchParams?.signin ?? ""] ?? null;
     /*

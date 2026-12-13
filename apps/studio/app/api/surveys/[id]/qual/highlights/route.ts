@@ -29,7 +29,8 @@ export const runtime = "nodejs";
  * Clips play the turn a quote is in (no word timings); …/highlights/render joins them into one MP4 (Q4). The sandbox (fake
  * provider) exports the reel it sends; it has no recordings.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const clip = req.nextUrl.searchParams.get("clip");
@@ -70,7 +71,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return isFailure(authed) ? authed.response : json({ error: "expected a JSON body" }, 400);

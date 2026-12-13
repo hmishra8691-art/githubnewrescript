@@ -25,7 +25,8 @@ export const maxDuration = 120;
 const MAX_TABLES_JSON = 200;
 const json = (b: unknown, status = 200) => NextResponse.json(b, { status, headers: { "cache-control": "no-store" } });
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.read");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;

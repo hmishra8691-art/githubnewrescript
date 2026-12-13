@@ -19,7 +19,8 @@ export const dynamic = "force-dynamic";
 const json = (b: unknown, status = 200) => NextResponse.json(b, { status, headers: { "cache-control": "no-store" } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.read");
   if (isFailure(gate)) return gate.response;
   const sp = new URL(req.url).searchParams;
@@ -48,7 +49,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return json({ revisions: rows.map((r) => ({ revision: r.revision, kind: r.kind, summary: r.summary, by: r.created_by ? names.get(r.created_by) || "A member" : null, mine: r.created_by === gate.user.userId, at: r.created_at, restoredFrom: r.restored_from, current: Date.parse(r.row_updated_at) === current })) });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.edit");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => null)) as { reportId?: unknown; revision?: unknown } | null;

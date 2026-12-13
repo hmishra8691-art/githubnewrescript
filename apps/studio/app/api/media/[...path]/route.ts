@@ -27,7 +27,8 @@ export const runtime = "nodejs";
  * `?download=1` asks for a `Content-Disposition: attachment` URL, named for
  * the original file.
  */
-export async function GET(req: NextRequest, { params }: { params: { path: string[] } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ path: string[] }> }) {
+  const params = await paramsPromise;
   /* `/api/media/<id>` or `/api/media/<id>/<file name>` — the name is for the browser, the id is what is looked up */
   const id = params.path?.[0] ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id) || (params.path?.length ?? 0) > 2) {

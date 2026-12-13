@@ -29,7 +29,8 @@ const UUID = /^[0-9a-f-]{36}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const fail = (e: unknown) => { const m = (e as Error).message; if (isMissing0114(m)) return json({ error: MISSING_0114 }, 503); return json({ error: isMissing0110(m) ? MISSING_0110 : m }, isMissing0110(m) ? 503 : 500); };
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.read");
   if (isFailure(gate)) return gate.response;
   const u = new URL(req.url);
@@ -55,7 +56,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   } catch (e) { return fail(e); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.publish");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;

@@ -28,7 +28,8 @@ export const dynamic = "force-dynamic";
  * `@rescript/mail` is wired for the survey product and is the obvious next
  * step when somebody asks; nothing here is shaped to prevent it.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "candidates.invite");
   if (isFailure(gate)) return gate.response;
 

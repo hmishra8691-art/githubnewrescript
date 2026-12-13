@@ -228,7 +228,7 @@ function SheetCell({
           onChange={(e) => onChange(e.target.value || null)} />
       );
     default: {
-      const input = (ref?: React.RefObject<HTMLInputElement>) => (
+      const input = (ref?: React.RefObject<HTMLInputElement | null>) => (
         <input ref={ref} className="rs-input rs-sheet-in" type="text" aria-label={label}
           readOnly={ro} placeholder={col.placeholder}
           value={value == null ? "" : String(value)}

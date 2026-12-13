@@ -53,7 +53,8 @@ const toPerson = (r: PersonRow): RosterPerson => ({
   interviewId: r.interview_id,
 });
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "candidates.read");
   if (isFailure(ctx)) return ctx.response;
 
@@ -88,7 +89,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return NextResponse.json({ ok: true, people }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.manage_members");
   if (isFailure(ctx)) return ctx.response;
 

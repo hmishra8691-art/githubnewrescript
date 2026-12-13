@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  * round any one of the three.
  */
 export default async function PlatformPage() {
-  const gate = await adminPageGate(cookies().get(SESSION_COOKIE_NAME)?.value ?? null);
+  const gate = await adminPageGate((await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null);
   if (!gate.ok) {
     if (gate.kind === "signed_out") redirect(`/login?next=${encodeURIComponent("/platform")}`);
     return (

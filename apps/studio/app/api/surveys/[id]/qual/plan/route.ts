@@ -22,7 +22,8 @@ export const maxDuration = 300;
  */
 const json = (b: unknown, status = 200) => NextResponse.json(b, { status, headers: { "cache-control": "no-store" } });
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const user = await requireUser(req);
   const surveyId = params.id;
   const authed = isFailure(user) ? null : user;

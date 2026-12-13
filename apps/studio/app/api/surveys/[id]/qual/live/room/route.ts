@@ -38,7 +38,8 @@ export const maxDuration = 60;
  * moderation, work and assist need the moderator's seat (taken with Data edit). In the SANDBOX (fake provider only)
  * the respondent app forwards its participants here (`via: "runtime"`): join by invitation, and their own actions.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return isFailure(authed) ? authed.response : json({ error: "expected a JSON body" }, 400);

@@ -136,7 +136,8 @@ async function comparisonFor(customerId: string, project: Record<string, unknown
   return { rows, source: comparisonSource(rows), vendorNames: nameOf, integrations };
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const gate = await requireProjectFor(authed, params.id, "fieldwork.read");
@@ -386,7 +387,8 @@ async function loadAudience(specId: string | null, surveyId: string): Promise<un
   return data?.spec ?? null;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const actor = recruitmentActor(authed);

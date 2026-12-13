@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  * sample sources, the meter, the audit log) fails soft, so a database missing
  * a table still answers with what it has, and says so in `warnings`.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.read");
   if (isFailure(ctx)) return ctx.response;
   const db = ctx.db;

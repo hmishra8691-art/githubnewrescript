@@ -21,7 +21,8 @@ export const maxDuration = 120;
  */
 const EMOTION_SCHEMA = { type: "object", properties: { readings: { type: "array", items: { type: "object", properties: { id: { type: "string" }, emotion: { type: "string" }, polarity: { type: "string" }, cue: { type: "string" } }, required: ["id", "emotion", "polarity", "cue"] } } }, required: ["readings"] };
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const gate = await requireProjectFor(authed, params.id, qualGuardCapability("code"));

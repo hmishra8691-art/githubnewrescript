@@ -12,7 +12,8 @@ export const runtime = "nodejs";
  * the source (a question with its options, logic, skips, custom code and notes; or a flow element), plus the
  * issues about it. The browser shows it beside the reconstructed Rescript element it already holds. Read-only.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const store = importSessionStore(isFailure(authed) ? null : authed.customerId);
   const s = await store.get(params.id).catch(() => null);

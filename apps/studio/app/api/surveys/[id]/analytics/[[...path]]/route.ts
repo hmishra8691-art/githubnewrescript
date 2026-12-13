@@ -102,7 +102,8 @@ function log(ctx: ProjectContext, action: AuditEvent | null, entityId: string | 
   void audit({ action, userId: ctx.user.userId, sessionId: ctx.user.sessionId, surveyId: ctx.surveyId, customerId: ctx.user.customerId, entity: "analytics", entityId, detail });
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const [head, itemId, action] = params.path ?? [];
   /* chunked model runs (HB): lib/modelJobs.ts, migration 0066 */
   if (head === "models") return modelJobsGET(req, params.id, itemId);
@@ -294,7 +295,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string; 
 }
 
 
-export async function POST(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const [head, itemId, action] = params.path ?? [];
   const surveyId = params.id;
   const db = await surveyDb(surveyId);
@@ -1001,7 +1003,8 @@ function analysisChanged(a: AnalysisDefinition, b: AnalysisDefinition): boolean 
   return pick(a) !== pick(b);
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const [head, itemId] = params.path ?? [];
   const surveyId = params.id;
   /*
@@ -1125,7 +1128,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string; 
   return json({ item: data });
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const [head, itemId] = params.path ?? [];
   const surveyId = params.id;
   if (head !== "shares" || !itemId || !isUuid(itemId)) return bad("Unknown analytics endpoint.", 404);
@@ -1158,7 +1162,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   return json({ item: { ...data, password_hash: undefined, has_password: !!data.password_hash } });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const [head, itemId] = params.path ?? [];
   const surveyId = params.id;
 

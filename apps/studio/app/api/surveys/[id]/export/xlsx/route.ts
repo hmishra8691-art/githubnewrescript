@@ -6,7 +6,8 @@ import { audit, isFailure, requireProject } from "@/lib/guard";
 export const dynamic = "force-dynamic";
 
 /** One-click "Export Variable Dictionary" (requirement §10). */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.export");
   if (isFailure(gate)) return gate.response;
 

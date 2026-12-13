@@ -71,7 +71,7 @@ function ClipHead({ clip, index, count }: { clip: VideoClip; index: number; coun
  * it opens.
  */
 function VideoPlayer({ clip, settings, vref, handlers, autoplayDefault, testid }: {
-  clip: VideoClip | undefined; settings: Settings; vref: React.RefObject<HTMLVideoElement>;
+  clip: VideoClip | undefined; settings: Settings; vref: React.RefObject<HTMLVideoElement | null>;
   handlers: MediaHandlers; autoplayDefault?: boolean; testid?: string;
 }) {
   const [playing, setPlaying] = React.useState(false);

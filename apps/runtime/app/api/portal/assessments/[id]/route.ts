@@ -20,13 +20,15 @@ export const dynamic = "force-dynamic";
  *                                                               re-worded by the AI provider where the researcher
  *                                                               allows it; { text, source: "ai" | "rules" }
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* ?part=messages → the conversation with this assessment's organiser */
   if (req.nextUrl.searchParams.get("part") === "messages") return portalRoute(req, {}, async (deps) => json({ ok: true, ...(await thread(deps, await signedIn(req, deps), params.id)) }));
   return portalRoute(req, {}, async (deps) => json({ ok: true, ...(await assessmentDetail(deps, await signedIn(req, deps), params.id)) }));
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* the summary is the one action here that can cost money: it is limited like a sign-in attempt, not like a page view */
   const peek = await req.clone().json().catch(() => ({})) as { action?: unknown };
   return portalRoute(req, { mutate: true, limit: peek.action === "explain" ? "portal_auth" : "portal" }, async (deps) => {

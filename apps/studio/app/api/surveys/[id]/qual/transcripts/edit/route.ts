@@ -24,7 +24,8 @@ export const runtime = "nodejs";
  * transcript is put back, so the two never disagree. Each correction is a row in qual_transcript_revisions and an
  * entry in the history.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("read"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "read");
@@ -42,7 +43,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   } catch (e) { return storeFailure(e); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("manage"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "manage");

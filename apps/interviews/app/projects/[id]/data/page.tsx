@@ -32,9 +32,10 @@ const MAX_INTERVIEWS = 200;
  * The gate runs first and every query is pinned to `params.id`; nothing here
  * takes a second id from the URL or the query string.
  */
-export default async function DataViewPage({ params }: { params: { id: string } }) {
+export default async function DataViewPage({ params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await projectPageGate(
-    cookies().get(SESSION_COOKIE_NAME)?.value ?? null, params.id, "retention.manage",
+    (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null, params.id, "retention.manage",
   );
   if (!gate.ok || gate.ctx.role !== "manager") {
     return (

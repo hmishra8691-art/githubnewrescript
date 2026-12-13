@@ -38,7 +38,8 @@ export const dynamic = "force-dynamic";
  * scorecard is withheld too, because a score nobody can open into words is the
  * bare number this product refuses to emit.
  */
-export default async function ReportPage({ params }: { params: { id: string } }) {
+export default async function ReportPage({ params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const db = await interviewDb(params.id);
   const { data: interview } = await db
     .from("interviews")
@@ -48,7 +49,7 @@ export default async function ReportPage({ params }: { params: { id: string } })
     return <main className="wrap"><div className="card"><h1>Not found</h1></div></main>;
   }
 
-  const gate = await projectPageGate(cookies().get(SESSION_COOKIE_NAME)?.value ?? null, interview.project_id, "analysis.read");
+  const gate = await projectPageGate((await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null, interview.project_id, "analysis.read");
   if (!gate.ok) {
     const href = signInUrl(`/interviews/${params.id}/report`);
     return (

@@ -85,7 +85,8 @@ function legacyVerdict(a: QualityAssessment): string {
   return a.classification === "CLEAN" ? "PASS" : a.classification === "REVIEW" ? "REVIEW" : "FLAGGED";
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
 

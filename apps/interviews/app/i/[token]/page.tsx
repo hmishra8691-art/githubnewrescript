@@ -16,6 +16,7 @@ export const metadata = {
   robots: { index: false, follow: false, nocache: true },
 };
 
-export default function CandidatePage({ params }: { params: { token: string } }) {
+export default async function CandidatePage({ params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   return <Interview token={params.token} />;
 }

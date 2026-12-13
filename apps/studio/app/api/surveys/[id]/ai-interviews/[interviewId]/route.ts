@@ -23,7 +23,8 @@ export const dynamic = "force-dynamic";
  */
 const failure = (e: unknown) => e instanceof AiInterviewStoreError ? json({ error: e.message, ...(e.code ? { code: e.code } : {}) }, e.status) : json({ error: (e as Error).message }, 500);
 
-export async function GET(req: NextRequest, { params }: { params: { id: string; interviewId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; interviewId: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (params.id === "sandbox") {
     const r = await sandboxCall({ action: "interview", observerKey: req.nextUrl.searchParams.get("key"), id: params.interviewId });
@@ -41,7 +42,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string; 
   } catch (e) { return failure(e); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string; interviewId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; interviewId: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = await req.json().catch(() => null);
   const a = parseInterviewAction(body);

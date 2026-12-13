@@ -27,7 +27,8 @@ export const dynamic = "force-dynamic";
  */
 
 /** Look someone up for the share dialog — "User Found: Sarah Lee, USR-10591". */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.share");
   if (isFailure(ctx)) return ctx.response;
 
@@ -87,7 +88,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.share");
   if (isFailure(ctx)) return ctx.response;
   const { user } = ctx;
@@ -420,7 +422,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 }
 
 /** Pending invitations, and revoking one. */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.manage_members");
   if (isFailure(ctx)) return ctx.response;
 
@@ -451,7 +454,8 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
  * again. The link's own 14-day life is not extended, for the reason the
  * re-invite path gives: re-sending must not keep a link alive for ever.
  */
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.share");
   if (isFailure(ctx)) return ctx.response;
   const { user } = ctx;

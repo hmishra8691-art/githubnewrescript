@@ -22,7 +22,8 @@ export const dynamic = "force-dynamic";
  * text: a form that posts every field on every save would let a rendering bug
  * in one panel blank the paragraph a candidate legally agreed to.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const db = gate.db;
@@ -56,7 +57,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.edit");
   if (isFailure(gate)) return gate.response;
 

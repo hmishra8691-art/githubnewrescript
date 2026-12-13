@@ -30,7 +30,8 @@ export const runtime = "nodejs";
 type Body = Record<string, unknown>;
 const KEY = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const sandbox = params.id === "sandbox" && notifySandbox();
   if (!sandbox) {
@@ -64,7 +65,8 @@ async function secretInfo(surveyId: string, keys: string[], sandbox: boolean): P
   return out;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const sandbox = params.id === "sandbox" && notifySandbox();
   const body = (await req.json().catch(() => null)) as Body | null;

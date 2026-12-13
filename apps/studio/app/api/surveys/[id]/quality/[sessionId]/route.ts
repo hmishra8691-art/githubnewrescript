@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
  * decision — KEEP / REMOVE / REVIEW_LATER / CLEAR — as data plus an audit row.
  * Nothing is ever deleted here.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string; sessionId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; sessionId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
 
@@ -56,7 +57,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string; 
 
 const DECISIONS = ["KEEP", "REMOVE", "REVIEW_LATER", "CLEAR"] as const;
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string; sessionId: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; sessionId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
 
@@ -91,7 +93,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 /** Re-assess this one response against current peers and the current settings. */
-export async function POST(req: NextRequest, { params }: { params: { id: string; sessionId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; sessionId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
 

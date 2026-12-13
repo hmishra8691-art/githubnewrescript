@@ -19,7 +19,8 @@ export const dynamic = "force-dynamic";
  *   POST { withdraw: "<note id>" }              take back a question not yet asked — Data edit
  * The live transcript is the interview's own GET (../route.ts), polled beside this.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string; interviewId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; interviewId: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (params.id === "sandbox") {
     const r = await sandboxCall({ action: "observer", observerKey: req.nextUrl.searchParams.get("key"), id: params.interviewId });
@@ -37,7 +38,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string; 
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string; interviewId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; interviewId: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return json({ error: "send a note or a question to withdraw" }, 400);

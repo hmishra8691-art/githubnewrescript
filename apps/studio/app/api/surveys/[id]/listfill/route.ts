@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  * A database without migration 0007 answers with empty counts and says so,
  * rather than failing the panel.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
 
@@ -67,7 +68,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  * are a cache of `listfill_allocations`, and this makes them agree with it in
  * one transaction. It never invents or removes an allocation.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
 

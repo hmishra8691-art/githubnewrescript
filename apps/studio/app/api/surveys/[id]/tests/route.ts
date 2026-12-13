@@ -68,7 +68,8 @@ const needsMigration = (message: string | undefined) =>
     detail: message,
   }, { status: 503 });
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
 
@@ -145,7 +146,8 @@ function pageList(def: { flow: unknown[]; questions: { id: string; code: string 
   return out;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
 

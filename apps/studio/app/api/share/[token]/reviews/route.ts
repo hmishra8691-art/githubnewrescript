@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function GET(req: NextRequest, { params }: { params: { token: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   const res = await resolveShare(req, params.token, req.headers.get("x-share-password"));
   if ("denied" in res) return res.denied;
   const { r, user, db } = res;
@@ -35,7 +36,8 @@ export async function GET(req: NextRequest, { params }: { params: { token: strin
   }, { headers: noStore });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   const body = await req.json().catch(() => null);
   const res = await resolveShare(req, params.token, req.headers.get("x-share-password"));
   if ("denied" in res) return res.denied;

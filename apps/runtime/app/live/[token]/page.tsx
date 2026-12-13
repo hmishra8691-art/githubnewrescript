@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
  * the moderator; notes) — participants never see or hear observers. Everything happens in the client against
  * /api/live; the token is checked by the API, never trusted here.
  */
-export default function LivePage({ params }: { params: { token: string } }) {
+export default async function LivePage({ params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   const token = String(params.token ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 120);
   return <LiveSessionPage invite={token} />;
 }

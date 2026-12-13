@@ -21,7 +21,8 @@ export const dynamic = "force-dynamic";
  * `confirmed_by` records who decided, because an attribution somebody will act
  * on should be attributable itself.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireMedia(req, params.id, "transcript.read");
   if (isFailure(ctx)) return ctx.response;
 

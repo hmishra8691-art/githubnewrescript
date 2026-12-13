@@ -142,7 +142,8 @@ async function moderate(store: GroupStore, row: GroupRow, body: Record<string, u
   return { status: 400, body: { error: "action is create, op, ai, segment or close" } };
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   /* not ?id=: on a route under [id] the platform fills `id` from the path, so a query parameter of that name never arrives (2026-11-23) */
   const id = req.nextUrl.searchParams.get("group") ?? "";
@@ -174,7 +175,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   } catch (e) { return storeFailure(e); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return isFailure(authed) ? authed.response : json({ error: "expected a JSON body" }, 400);

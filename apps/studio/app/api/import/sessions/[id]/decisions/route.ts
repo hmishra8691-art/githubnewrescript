@@ -19,7 +19,8 @@ export const maxDuration = 60;
  * project — applying the import is still Create project / Add to this survey. `blocks` (I7, optional): re-run with
  * only those source blocks (Import selected blocks); absent = the whole survey.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const store = importSessionStore(isFailure(authed) ? null : authed.customerId);
   const s = await store.get(params.id).catch(() => null);

@@ -21,7 +21,8 @@ export const dynamic = "force-dynamic";
  * the permission check that produced it, which is the same bug as a stale
  * link — the thing §18 asks to be impossible.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireMedia(req, params.id, "media.read");
   if (isFailure(ctx)) return ctx.response;
 

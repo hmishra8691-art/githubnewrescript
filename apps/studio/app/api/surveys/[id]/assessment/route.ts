@@ -42,7 +42,8 @@ const docx = (buf: Buffer, title: string) => new NextResponse(new Uint8Array(buf
   headers: { "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "content-disposition": `attachment; filename="${docxName(title)}"`, "cache-control": "no-store" },
 });
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const format = req.nextUrl.searchParams.get("format");
   if (params.id === "sandbox") {
@@ -85,7 +86,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return json({ ok: true, assessment: true, env: isTest ? "test" : "live", n: out.n, rescored: out.rescored, keyFingerprint: out.keyFingerprint, analytics: out.analytics });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (params.id !== "sandbox") {
     if (isFailure(authed)) return authed.response;

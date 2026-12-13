@@ -33,7 +33,8 @@ export const dynamic = "force-dynamic";
  * and it is enforced twice: the playback route checks it too, because a page
  * that merely hides a button is a page somebody can call the API behind.
  */
-export default async function InterviewPage({ params }: { params: { id: string } }) {
+export default async function InterviewPage({ params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* the interview's client database, found by its id (lib/db.ts) */
   const db = await interviewDb(params.id);
 
@@ -52,7 +53,7 @@ export default async function InterviewPage({ params }: { params: { id: string }
   }
 
   const gate = await projectPageGate(
-    cookies().get(SESSION_COOKIE_NAME)?.value ?? null, interview.project_id, "candidates.read",
+    (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null, interview.project_id, "candidates.read",
   );
   if (!gate.ok) {
     const href = signInUrl(`/interviews/${params.id}`);

@@ -101,7 +101,8 @@ async function addInvites(store: LiveStore, row: LiveRoomRow, secret: string, ro
   return made;
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   /* signed in, except the sandbox (fake provider only — checked in `who`) */
   if (isFailure(authed) && !isSandbox(params.id)) return authed.response;
@@ -132,7 +133,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   } catch (e) { return liveMigrationMissing(e) ? json({ error: LIVE_MIGRATION_MESSAGE, code: "migration_required" }, 503) : storeFailure(e); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return isFailure(authed) ? authed.response : json({ error: "expected a JSON body" }, 400);

@@ -17,7 +17,8 @@ export const runtime = "nodejs";
  * Without a database (the Studio's sandbox, fake provider only) the steps are forwarded to the Studio and the PUT
  * address is this app's own `PUT /api/live/media/blob`, which passes the bytes on.
  */
-export async function POST(req: NextRequest, { params }: { params: { action: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ action: string }> }) {
+  const params = await paramsPromise;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (!["ticket", "parts", "confirm"].includes(params.action)) return reply({ error: "ticket, parts or confirm" }, 404);
   if (!hasDatabase()) {
@@ -41,7 +42,8 @@ export async function POST(req: NextRequest, { params }: { params: { action: str
 }
 
 /** sandbox only: the chunk's bytes, passed on to the Studio's sandbox (which checks the address's key) */
-export async function PUT(req: NextRequest, { params }: { params: { action: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ action: string }> }) {
+  const params = await paramsPromise;
   if (params.action !== "blob" || hasDatabase() || !sandboxForwarding()) return reply({ error: "not here" }, 404);
   const qs = req.nextUrl.search;
   try {

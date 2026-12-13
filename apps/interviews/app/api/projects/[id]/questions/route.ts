@@ -8,7 +8,8 @@ import { readCondition, readSkipRules } from "@/lib/logic";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const db = gate.db;
@@ -33,7 +34,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  * question nobody can refer to later. It is unique within the project, which
  * is what makes `Q3` mean one thing in a report.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "questions.edit");
   if (isFailure(gate)) return gate.response;
 
@@ -99,7 +101,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
  * exist, and the one it does not mention keeps its relative order and follows,
  * rather than being dropped by omission.
  */
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "questions.edit");
   if (isFailure(gate)) return gate.response;
 

@@ -58,7 +58,8 @@ function log(ctx: ProjectContext, action: AuditEvent, entityId: string | null, d
 }
 const gate = (req: NextRequest, surveyId: string, cap: Capability) => requireProject(req, surveyId, cap);
 
-export async function GET(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "analytics.read"); if (isFailure(ctx)) return ctx.response;
   const [storyId, sub, a, b] = params.path ?? [];
   const db = ctx.db;
@@ -92,7 +93,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string; 
   return bad("Unknown request.", 404);
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "analytics.read"); if (isFailure(ctx)) return ctx.response;
   const [storyId, sub, renderId, action] = params.path ?? [];
   const db = ctx.db;
@@ -222,7 +224,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
   return bad("Unknown request.", 404);
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "analytics.edit"); if (isFailure(ctx)) return ctx.response;
   const [storyId] = params.path ?? [];
   if (!isId(storyId)) return bad("Unknown report.", 404);
@@ -236,7 +239,8 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string; 
   return json({ saved: r, ...(await storyPayload(db, (await loadStory(db, params.id, row.id))!, deps)) });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string; path?: string[] } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; path?: string[] }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "analytics.edit"); if (isFailure(ctx)) return ctx.response;
   const [storyId] = params.path ?? [];
   if (!isId(storyId)) return bad("Unknown report.", 404);

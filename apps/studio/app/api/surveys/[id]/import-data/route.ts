@@ -31,7 +31,8 @@ const MAX_BYTES = 25 * 1024 * 1024;
 const MAX_ROWS = 50_000;
 const MISSING_0116 = "Storing migrated responses needs migration 0116 (rescript_migrate_responses), which has not been applied to this database.";
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
   let form: FormData;

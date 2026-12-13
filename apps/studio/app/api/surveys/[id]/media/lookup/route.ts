@@ -16,7 +16,8 @@ export const runtime = "nodejs";
  * third time is the same asset, not a third copy of it. `POST` because the
  * hash is a body, not a query string.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   let body: Record<string, unknown>;

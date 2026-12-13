@@ -20,11 +20,13 @@ export const dynamic = "force-dynamic";
  * recording without.
  */
 export default async function RecordPage({
-  params, searchParams,
+  params: paramsPromise, searchParams: searchParamsPromise,
 }: {
-  params: { id: string };
-  searchParams?: { question?: string };
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ question?: string }>;
 }) {
+  const params = await paramsPromise;
+  const searchParams = await searchParamsPromise;
   const db = await interviewDb(params.id);
 
   const { data: interview } = await db
@@ -47,7 +49,7 @@ export default async function RecordPage({
    * project's progress has no business starting a camera on its behalf.
    */
   const gate = await projectPageGate(
-    cookies().get(SESSION_COOKIE_NAME)?.value ?? null, interview.project_id, "candidates.invite",
+    (await cookies()).get(SESSION_COOKIE_NAME)?.value ?? null, interview.project_id, "candidates.invite",
   );
   if (!gate.ok) {
     const href = signInUrl(`/interviews/${params.id}/record`);

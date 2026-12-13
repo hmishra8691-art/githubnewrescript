@@ -37,7 +37,8 @@ export const dynamic = "force-dynamic";
  * another project's questions, and it is better to fail loudly here than to
  * hand someone a survey that is wrong in a way they cannot see.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.clone");
   if (isFailure(gate)) return gate.response;
   const { user, survey } = gate;

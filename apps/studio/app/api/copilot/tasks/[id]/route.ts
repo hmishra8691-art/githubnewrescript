@@ -13,7 +13,8 @@ import { resultOf, stepsVisible, viewOf } from "@/lib/tasks/service";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   /* signed out: refused here (only the fake provider's sandbox may continue — checked again, by survey id, in taskAccess) */
   if (isFailure(authed) && aiProviderName() !== "fake") return authed.response;

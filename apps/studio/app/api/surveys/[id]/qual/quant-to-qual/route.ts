@@ -39,7 +39,8 @@ async function dataset(gate: Gate, surveyId: string) {
   return { ds: await buildFor(gate.db, surveyId, loaded, { name: "quant to qual", kind: "frequency", dataset: DATA, variables: [] } as never) };
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const gate = await requireProjectFor(authed, params.id, qualGuardCapability("read"));
@@ -61,7 +62,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   } catch (e) { return storeFailure(e); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const gate = await requireProjectFor(authed, params.id, qualGuardCapability("read"));

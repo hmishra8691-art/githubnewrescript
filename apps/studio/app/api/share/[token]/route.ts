@@ -30,7 +30,8 @@ export const maxDuration = 60;
  * view and download is recorded on the share for the owner's access history.
  */
 
-export async function GET(req: NextRequest, { params }: { params: { token: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   const password = req.headers.get("x-share-password");
   const res = await resolveShare(req, params.token, password);
   if ("denied" in res) return res.denied;
@@ -61,7 +62,8 @@ export async function GET(req: NextRequest, { params }: { params: { token: strin
   }, { headers: noStore });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   const body = (await req.json().catch(() => ({}))) as { format?: string; password?: string; settings?: Record<string, unknown> };
   const res = await resolveShare(req, params.token, body.password ?? req.headers.get("x-share-password"));
   if ("denied" in res) return res.denied;

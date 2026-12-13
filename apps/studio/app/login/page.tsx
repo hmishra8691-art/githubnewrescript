@@ -48,11 +48,12 @@ function safeNext(raw: string | undefined): string {
 }
 
 export default async function LoginPage({
-  searchParams,
+  searchParams: searchParamsPromise,
 }: {
-  searchParams?: { next?: string };
+  searchParams?: Promise<{ next?: string }>;
 }) {
-  const sessionId = cookies().get(SESSION_COOKIE_NAME)?.value;
+  const searchParams = await searchParamsPromise;
+  const sessionId = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
   const next = safeNext(searchParams?.next);
 
   if (sessionId && sessionId.length >= 32) {

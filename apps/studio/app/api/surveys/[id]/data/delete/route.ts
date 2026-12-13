@@ -27,7 +27,8 @@ export const dynamic = "force-dynamic";
  * trail records who and why, and `restore` brings them back. `purge` removes
  * permanently and only ever touches rows that are already soft-deleted.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
 

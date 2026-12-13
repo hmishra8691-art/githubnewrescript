@@ -61,7 +61,8 @@ function shape(lock: LockRecord | null, sessionId: string, policy: Parameters<ty
 }
 
 /** Read the lock without touching it — what a read-only viewer polls. */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.read");
   if (isFailure(ctx)) return ctx.response;
   const lock = await readLock(params.id);
@@ -71,7 +72,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   );
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /*
    * Identity first, before the body is even parsed. Which capability this
    * request needs depends on its `action`, so the body has to be read to

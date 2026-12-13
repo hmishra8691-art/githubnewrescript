@@ -16,7 +16,9 @@ export const dynamic = "force-dynamic";
  * returns the report. `?attempt=<id>` (set after submit) shows that attempt's report again, RE-SCORED from the
  * stored answers — `data-reproduced="1"` when the re-score equals the stored result.
  */
-export default function TakeTestPage({ params, searchParams }: { params: { token: string }; searchParams: Record<string, string> }) {
+export default async function TakeTestPage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string>> }) {
+  const params = await paramsPromise;
+  const searchParams = await searchParamsPromise;
   const paper = sandboxAvailable() ? paperByToken(params.token) : null;
   if (!paper) {
     return (

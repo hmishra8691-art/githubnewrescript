@@ -12,7 +12,8 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekd
 const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return "your local time"; } };
 
-export default function BookPage({ params }: { params: { token: string } }) {
+export default function BookPage({ params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = React.use(paramsPromise);
   const [s, setS] = React.useState<State | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [note, setNote] = React.useState<string | null>(null);

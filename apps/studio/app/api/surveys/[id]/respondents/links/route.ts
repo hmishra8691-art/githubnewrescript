@@ -28,7 +28,8 @@ export const maxDuration = 60;
  * `responses.export` gates it: this is the same act as downloading a dataset,
  * and the file is more sensitive — every row is a working credential.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.export");
   if (isFailure(gate)) return gate.response;
   /* names and addresses are respondent contact details: a custom member may export data without them (0062) */

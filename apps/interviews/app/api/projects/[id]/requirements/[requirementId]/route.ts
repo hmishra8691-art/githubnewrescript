@@ -13,8 +13,9 @@ export const dynamic = "force-dynamic";
  */
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string; requirementId: string } },
+  { params: paramsPromise }: { params: Promise<{ id: string; requirementId: string }> },
 ) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "requirements.edit");
   if (isFailure(gate)) return gate.response;
 
@@ -56,8 +57,9 @@ export async function PATCH(
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { id: string; requirementId: string } },
+  { params: paramsPromise }: { params: Promise<{ id: string; requirementId: string }> },
 ) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "requirements.edit");
   if (isFailure(gate)) return gate.response;
 

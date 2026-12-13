@@ -17,7 +17,8 @@ export const maxDuration = 300; // 2026-11-07: 5× the old limit — no AI reque
  * and may only pick one of those choices (or none). Reply: the open questions with the AI's picks as labelled,
  * not pre-selected, recommendations. One AI_REQUEST, metered and refused like every other. Nothing is applied.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireAiCaller(req);
   if (!gate.ok) return gate.response;
   const store = importSessionStore(gate.user?.customerId ?? null);

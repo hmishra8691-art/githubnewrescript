@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  * to do. Then a signed URL is minted for two minutes and returned — never
  * stored; when it expires the page simply asks again. Nothing is generated.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string; artifactId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; artifactId: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.read");
   if (isFailure(ctx)) return ctx.response;
   const r = await artifactLink(artifactDeps(ctx.db), { surveyId: params.id, artifactId: params.artifactId, userId: ctx.user.userId, can: (c) => can(ctx.grant, c as Capability) });

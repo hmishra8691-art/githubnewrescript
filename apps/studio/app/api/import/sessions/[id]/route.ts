@@ -17,7 +17,8 @@ export const runtime = "nodejs";
  *         project, survey.edit). { action: "discarded" } — the preview was cancelled.
  * The status moves forward only: analyzed → applied | discarded; applied → rolled_back (the rollback route).
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const store = importSessionStore(isFailure(authed) ? null : authed.customerId);
   const s = await store.get(params.id).catch(() => null);
@@ -28,7 +29,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return NextResponse.json({ session: summarize(s), digest: s.reportDigest, decisions: s.decisions });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const store = importSessionStore(isFailure(authed) ? null : authed.customerId);
   const s = await store.get(params.id).catch(() => null);

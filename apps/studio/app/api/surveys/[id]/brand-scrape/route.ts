@@ -74,7 +74,8 @@ type RouteResult =
   | { ok: true; source: "meta" | "css" | "none"; seeds: { hex: string; role: string }[]; logoUrl: string | null }
   | { ok: false; error: string; logoUrl?: string | null };
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
 

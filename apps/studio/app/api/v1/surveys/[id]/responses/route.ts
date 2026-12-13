@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
  * with its variables by name. Binned responses are never included. Ordered by start time, then id; `next_cursor` is
  * null on the last page.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const caller = await requireApiKey(req, "responses:read");
   if (isFailure(caller)) return caller.response;
   const gate = await requireProjectFor(caller.user, params.id, "responses.export");

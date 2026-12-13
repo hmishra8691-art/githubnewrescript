@@ -35,7 +35,8 @@ async function loadLibrary(req: NextRequest, id: string): Promise<{ def: SurveyD
   return { def: v.def as SurveyDefinition, version: String(v.version ?? "1"), title: v.def.meta.title };
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   let body: any;

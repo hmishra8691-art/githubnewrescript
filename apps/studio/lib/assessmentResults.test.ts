@@ -53,7 +53,8 @@ test("the route guards first (requireUser → requireProjectFor project.read), t
   const src = readFileSync(new URL("../app/api/surveys/[id]/assessment/route.ts", import.meta.url), "utf8");
   for (const fn of ["GET", "POST"]) {
     const body = src.slice(src.indexOf(`export async function ${fn}`));
-    const first = body.slice(body.indexOf(") {") + 3).trim().split("\n")[0];
+    /* Next.js 15: the handler first awaits its own path parameters (no data is read by that); the guard is the next statement */
+    const first = body.slice(body.indexOf(") {") + 3).trim().split("\n").map((l) => l.trim()).filter((l) => l !== "const params = await paramsPromise;")[0];
     assert.match(first, /await requireUser\(req\)/, `${fn}: the first statement is the guard`);
   }
   assert.match(src, /requireProjectFor\(authed, params\.id, "project\.read"\)/);

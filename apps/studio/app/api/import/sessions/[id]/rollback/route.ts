@@ -20,7 +20,8 @@ export const runtime = "nodejs";
  *            destroys collected data.
  * Anything else (not applied, already rolled back, the prior survey not kept) is refused with the reason.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const store = importSessionStore(isFailure(authed) ? null : authed.customerId);
   const s = await store.get(params.id).catch(() => null);
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   /* delete_project: the project route does the permission check (project.delete), the files and the audit */
-  const res = await deleteProject(req, { params: { id: plan.surveyId } });
+  const res = await deleteProject(req, { params: Promise.resolve({ id: plan.surveyId }) });
   if (!res.ok) return res;
   const next = await store.update(s.id, { status: "rolled_back", rolledBackAt: new Date().toISOString() });
   if (caller.user) await audit({ action: "survey.import_rolled_back", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId: null, customerId: s.customerId, detail: { importSession: s.id, fileName: s.fileName, mode: "new", deletedProject: plan.surveyId } }).catch(() => {});

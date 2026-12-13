@@ -19,7 +19,8 @@ export const runtime = "nodejs";
  *
  * The caller must be able to read the project. What is kept is the pattern and the counts, never the questions.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) return authed.response;
   const store = importSessionStore(authed.customerId);

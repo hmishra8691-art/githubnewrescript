@@ -10,7 +10,9 @@ export const dynamic = "force-dynamic";
  * /api/session/save (the replay check, the navigation trail of 0077), and `?r=<session>` resumes it on another
  * device exactly as a test or live link does.
  */
-export default function SandboxTestLink({ params, searchParams }: { params: { token: string }; searchParams: Record<string, string> }) {
+export default async function SandboxTestLink({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string>> }) {
+  const params = await paramsPromise;
+  const searchParams = await searchParamsPromise;
   const survey = sandboxAvailable() ? sandboxSurvey(params.token) : null;
   if (!survey) {
     return (

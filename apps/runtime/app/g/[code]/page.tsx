@@ -14,7 +14,8 @@ const card: React.CSSProperties = { border: "1px solid #d0d5dd", borderRadius: 1
 const btn: React.CSSProperties = { border: "1px solid #2f6fde", background: "#2f6fde", color: "#fff", borderRadius: 8, padding: "8px 14px", fontSize: 15, cursor: "pointer" };
 const ghost: React.CSSProperties = { ...btn, background: "#fff", color: "#2f6fde" };
 
-export default function GroupPage({ params }: { params: { code: string } }) {
+export default function GroupPage({ params: paramsPromise }: { params: Promise<{ code: string }> }) {
+  const params = React.use(paramsPromise);
   const code = params.code;
   const key = `rs-group-${code}`;
   const [token, setToken] = React.useState<string | null>(null);

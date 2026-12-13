@@ -25,7 +25,8 @@ export const dynamic = "force-dynamic";
  */
 const failure = (e: unknown) => e instanceof AiInterviewStoreError ? json({ error: e.message, ...(e.code ? { code: e.code } : {}) }, e.status) : json({ error: (e as Error).message ?? "AI interviews could not be read" }, 500);
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (params.id === "sandbox") {
     const key = req.nextUrl.searchParams.get("key");
@@ -47,7 +48,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return json({ error: "expected a JSON body" }, 400);

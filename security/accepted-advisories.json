@@ -2,12 +2,6 @@
   "note": "Known advisories in production dependencies that are accepted for a limited time. scripts/dependency-audit.mjs fails the build on any high or critical advisory that is not listed here, and on any entry whose date has passed. Each entry says why it is accepted and what removes it.",
   "accepted": [
     {
-      "package": "next",
-      "until": "2027-01-31",
-      "reason": "Next.js 14.2 is behind the patched 15.5 line; the fixes are not back-ported. The upgrade is a major version and is the next item of the security plan (P0 item 3). The apps do not use next/image, the Pages Router, Server Actions or rewrites, which several of the advisories need. Others are denial-of-service issues in the App Router, which the apps do use; those stay open until the upgrade.",
-      "removedBy": "Upgrading the three apps to a patched Next.js release"
-    },
-    {
       "package": "image-size",
       "until": "2027-06-30",
       "reason": "A dependency of pptxgenjs 4.0.1 (the latest), which pins image-size 1.x; the fix is in 2.x, a different API. The slide exports pass images as data: URIs with explicit sizes, and pptxgenjs measures an image only when it is given a file path, so the vulnerable parsers are not reached.",

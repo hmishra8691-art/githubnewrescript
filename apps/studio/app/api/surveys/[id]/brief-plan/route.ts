@@ -29,7 +29,8 @@ const json = (b: unknown, status = 200) => NextResponse.json(b, { status, header
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 const UUID = /^[0-9a-f-]{36}$/i;
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const body = (await req.json().catch(() => null)) as { sources?: unknown; definition?: unknown; plan?: unknown } | null;

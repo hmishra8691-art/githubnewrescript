@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
  * computed and nothing is read but the snapshot, so a question is no way to a number the page would not show. No
  * model is called and nothing is stored.
  */
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   const body = (await req.json().catch(() => ({}))) as { question?: unknown };
   const res = await resolveShare(req, params.token, req.headers.get("x-share-password"));
   if ("denied" in res) return res.denied;

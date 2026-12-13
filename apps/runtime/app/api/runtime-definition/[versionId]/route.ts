@@ -38,7 +38,8 @@ import { respondentDefinition } from "@/lib/assessmentPayload";
  * (the same conditions the live page checks), with a bounded edge cache — see
  * lib/definitionAccess.ts. Everything else is a private, uncached 404.
  */
-export async function GET(_req: NextRequest, { params }: { params: { versionId: string } }) {
+export async function GET(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ versionId: string }> }) {
+  const params = await paramsPromise;
   const notFound = (cacheControl: string) =>
     NextResponse.json({ error: "not found" }, { status: 404, headers: { "cache-control": cacheControl } });
   if (!isVersionId(params.versionId)) return notFound(DENY_CACHE_CONTROL);

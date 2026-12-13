@@ -20,7 +20,8 @@ export const maxDuration = 60;
  * here: the cases go to the project through `/api/surveys/{id}/tests` (`create_many`), which runs each against that
  * project's own questionnaire before storing it.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const store = importSessionStore(isFailure(authed) ? null : authed.customerId);
   const s = await store.get(params.id).catch(() => null);

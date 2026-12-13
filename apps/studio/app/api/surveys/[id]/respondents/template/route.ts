@@ -14,7 +14,8 @@ export const dynamic = "force-dynamic";
  *
  * It contains nothing about the survey or anybody on its list, so reading the project is enough to download it.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   if (!peopleSandboxAllowed(params.id)) {
     const gate = await requireProject(req, params.id, "project.read");
     if (isFailure(gate)) return gate.response;

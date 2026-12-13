@@ -30,7 +30,8 @@ async function resolve(token: string) {
   return { db, surveyId, row: data as Record<string, unknown> };
 }
 
-export async function GET(_req: NextRequest, { params }: { params: { token: string } }) {
+export async function GET(_req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   const token = decodeURIComponent(params.token ?? "");
   try {
     const found = await resolve(token);
@@ -53,7 +54,8 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { token: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ token: string }> }) {
+  const params = await paramsPromise;
   const token = decodeURIComponent(params.token ?? "");
   try {
     const found = await resolve(token);

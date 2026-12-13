@@ -31,7 +31,8 @@ export const dynamic = "force-dynamic";
 /** Deliberately narrow: a code travels in a URL and is joined on. */
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
 
@@ -127,7 +128,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
  * carry, so re-declaring must not mint a second row that splits the source in
  * two in every report.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
 
@@ -202,7 +204,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
  * come from anywhere". The source simply reappears in the fieldwork table
  * with `declared: false`, which is the honest description of what it now is.
  */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
 

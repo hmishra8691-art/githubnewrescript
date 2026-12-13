@@ -40,7 +40,7 @@ export function InsertPipedText(props: {
   label?: string;
   testId?: string;
   syntax?: "piped" | "calc";
-}): JSX.Element {
+}): React.JSX.Element {
   const { def, onInsert, accept = "any", context, label, testId = "insert-piped-text", syntax = "piped" } = props;
   const [open, setOpen] = React.useState(false);
   const [catId, setCatId] = React.useState<string | null>(null);

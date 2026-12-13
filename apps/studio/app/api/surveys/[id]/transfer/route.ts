@@ -15,7 +15,8 @@ export const dynamic = "force-dynamic";
  * The new owner must already be a collaborator. Ownership is not a way to
  * grant access — it is a way to move responsibility for access that exists.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.transfer");
   if (isFailure(ctx)) return ctx.response;
 

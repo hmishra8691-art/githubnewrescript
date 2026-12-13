@@ -36,7 +36,8 @@ export const maxDuration = 300;
  */
 const now = () => new Date().toISOString();
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("code"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "code");
@@ -57,7 +58,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   } catch (e) { return storeFailure(e); }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("code"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "code");

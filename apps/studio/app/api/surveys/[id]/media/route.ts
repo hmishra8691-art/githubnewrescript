@@ -19,7 +19,8 @@ export const runtime = "nodejs";
  * Reading the library is a `project.read` capability — the same one that
  * lets a member open a survey's media URLs.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const handle = await mediaDbOrResponse(() => surveyDb(params.id));

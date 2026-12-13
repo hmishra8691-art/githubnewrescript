@@ -34,7 +34,7 @@ export function DefaultValueBox({ def, q, value, onChange, accept = "text", labe
   /** one line beside other controls, instead of a labelled field */
   compact?: boolean;
   title?: string;
-}): JSX.Element {
+}): React.JSX.Element {
   const text = value == null ? "" : String(value);
   const problems = text.includes("{{") ? lintPipingTokens(def, text, q) : [];
   const ref = React.useRef<HTMLInputElement>(null);

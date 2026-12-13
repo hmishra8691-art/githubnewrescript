@@ -23,7 +23,8 @@ export const dynamic = "force-dynamic";
  * it is stored — the same `validateQuestion` the runtime uses, so an edit can
  * never put a value in the database that the survey itself would reject.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string; responseId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; responseId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.read");
   if (isFailure(gate)) return gate.response;
 
@@ -66,7 +67,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string; 
   }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string; responseId: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; responseId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
 
@@ -163,7 +165,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string; responseId: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; responseId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "responses.manage");
   if (isFailure(gate)) return gate.response;
 

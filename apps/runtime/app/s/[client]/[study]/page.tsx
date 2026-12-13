@@ -6,12 +6,14 @@ import { RunnerLive } from "@/components/RunnerLive";
 export const dynamic = "force-dynamic";
 
 export default async function SurveyPage({
-  params,
-  searchParams,
+  params: paramsPromise,
+  searchParams: searchParamsPromise,
 }: {
-  params: { client: string; study: string };
-  searchParams: Record<string, string>;
+  params: Promise<{ client: string; study: string }>;
+  searchParams: Promise<Record<string, string>>;
 }) {
+  const params = await paramsPromise;
+  const searchParams = await searchParamsPromise;
   const dep = await loadDeployment(params.client, params.study, "live");
   if (!dep) {
     return (

@@ -45,8 +45,9 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string; questionId: string } },
+  { params: paramsPromise }: { params: Promise<{ id: string; questionId: string }> },
 ) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "questions.edit");
   if (isFailure(gate)) return gate.response;
 
@@ -229,8 +230,9 @@ export async function POST(
 /** Remove the clip from a question without deleting the question. */
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { id: string; questionId: string } },
+  { params: paramsPromise }: { params: Promise<{ id: string; questionId: string }> },
 ) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "questions.edit");
   if (isFailure(gate)) return gate.response;
   const db = gate.db;

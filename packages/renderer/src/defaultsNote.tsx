@@ -11,7 +11,7 @@ import { unresolvedDefaultsFor, type EvalContext } from "@rescript/engine";
  * Runner passes a `programmerView` (preview, test mode, test links); a live
  * respondent gets nothing — no note, no `{{…}}` syntax, just an empty field.
  */
-export function DefaultsNote({ q, ctx }: { q: Question; ctx: EvalContext }): JSX.Element | null {
+export function DefaultsNote({ q, ctx }: { q: Question; ctx: EvalContext }): React.JSX.Element | null {
   let missing: ReturnType<typeof unresolvedDefaultsFor> = [];
   try { missing = unresolvedDefaultsFor(q, ctx); } catch { missing = []; }
   if (!missing.length) return null;

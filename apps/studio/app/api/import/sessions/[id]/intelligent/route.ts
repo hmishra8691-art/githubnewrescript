@@ -20,7 +20,8 @@ export const maxDuration = 120;
  * check as its other routes); the body is data only — an answer is an index into the choices offered or the
  * person's own words, which are recorded and never executed or programmed as a guess.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   const store = importSessionStore(isFailure(authed) ? null : authed.customerId);
   const s = await store.get(params.id).catch(() => null);

@@ -16,7 +16,8 @@ export const runtime = "nodejs";
  * contact details (`responses.read_pii`). Every playback and download is
  * written to the history.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, qualGuardCapability("playback"));
   if (isFailure(gate)) return gate.response;
   const refused = refuse(gate, "playback");

@@ -16,7 +16,8 @@ export const dynamic = "force-dynamic";
  * log says who looked at what and when, and that is team information rather
  * than project content.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const ctx = await requireProject(req, params.id, "project.read_activity");
   if (isFailure(ctx)) return ctx.response;
 

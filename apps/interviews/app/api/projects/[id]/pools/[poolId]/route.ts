@@ -4,7 +4,8 @@ import { drawOf, forgetPool, setRandomize } from "@/lib/pools";
 
 export const dynamic = "force-dynamic";
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string; poolId: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; poolId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "questions.edit");
   if (isFailure(gate)) return gate.response;
   const body = await req.json().catch(() => ({}));
@@ -34,7 +35,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
  * shown in positional order — because a pool is a way of drawing questions,
  * not a place questions live. Deleting the grouping must not delete the work.
  */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string; poolId: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string; poolId: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "questions.edit");
   if (isFailure(gate)) return gate.response;
   const db = gate.db;

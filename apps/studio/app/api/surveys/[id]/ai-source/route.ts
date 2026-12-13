@@ -22,7 +22,8 @@ export const dynamic = "force-dynamic";
  * means for THEM right now (who would provide the AI, or why it could not be
  * used) — no key, no header. PUT is the owner's: it decides who pays.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
   const { data } = await gate.db.from("surveys").select("settings").eq("id", params.id).maybeSingle();
@@ -31,7 +32,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return NextResponse.json({ source, canChange: gate.role === "owner" || gate.viaAdmin, youWouldUse: you }, { headers: { "cache-control": "no-store" } });
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* "billing.set_budget" is the owner-only decision about what the project's money is for; who provides the AI is the same decision */
   const gate = await requireProject(req, params.id, "billing.set_budget");
   if (isFailure(gate)) return gate.response;

@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
  * that migration every counter was live's, so a database without the
  * `is_test` column answers as LIVE and says so.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* quota COUNTS are fieldwork progress (`fieldwork.read`, 0062) — every role that held `responses.read` holds it */
   const gate = await requireProject(req, params.id, "fieldwork.read");
   if (isFailure(gate)) return gate.response;

@@ -50,7 +50,8 @@ function surveyUrl(req: NextRequest, client: string, study: string, token: strin
   return url;
 }
 
-export async function GET(req: NextRequest, { params }: { params: { client: string; study: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ client: string; study: string }> }) {
+  const params = await paramsPromise;
   const { client, study } = params;
   const flood = limited("entry", clientIp(req.headers) ?? "");
   if (flood) return flood;

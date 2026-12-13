@@ -42,7 +42,8 @@ const NEEDS_MIGRATION =
 const NEEDS_GUARD_MIGRATION =
   "Autosave's stale-write guard needs supabase/migrations/0004_revisions.sql applied. Your work is safe — nothing was overwritten — but this save was not applied, to avoid silently disabling the protection that stops one editor's save from clobbering another's. Use Save version until then.";
 
-export const PUT = observed(async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export const PUT = observed(async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   /* P7: the lock holder, or with co-editing on a second editor beside them (see requireDraftRight) */
   const gate = await requireDraftRight(req, params.id);
   if (isFailure(gate)) return gate.response;
@@ -256,7 +257,8 @@ export const PUT = observed(async function PUT(req: NextRequest, { params }: { p
   return NextResponse.json({ error: NEEDS_GUARD_MIGRATION }, { status: 501 });
 }, { app: "studio", route: "/api/surveys/[id]/draft" });
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
 
@@ -284,7 +286,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 }
 
 /** Discard the draft and fall back to the current version. */
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireEditRight(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
 

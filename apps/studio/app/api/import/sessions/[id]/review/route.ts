@@ -37,7 +37,8 @@ async function load(authed: Authed, id: string) {
   return { s, store, pairs: r.report.sideBySide ?? [], by: isFailure(authed) ? null : authed.userId };
 }
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   /* a signed-out caller reaches only the sandbox fixture's anonymous import */
   if (isFailure(authed)) { const anon = await importSessionStore(null).get(params.id).catch(() => null); if (!anon || anon.customerId !== null) return authed.response; }
@@ -47,7 +48,8 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   return NextResponse.json({ accepted: r.accepted, dropped: r.dropped, total: l.pairs.length });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const authed = await requireUser(req);
   if (isFailure(authed)) { const anon = await importSessionStore(null).get(params.id).catch(() => null); if (!anon || anon.customerId !== null) return authed.response; }
   const l = await load(authed, params.id);

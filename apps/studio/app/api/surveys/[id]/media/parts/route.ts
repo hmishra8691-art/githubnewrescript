@@ -16,7 +16,8 @@ export const runtime = "nodejs";
  * store's list of parts and fresh signed URLs for the rest; `complete: true`
  * means nothing is missing and the browser should confirm.
  */
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireEditRight(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
 

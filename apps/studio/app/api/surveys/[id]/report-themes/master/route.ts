@@ -22,7 +22,8 @@ export const maxDuration = 30;
 const MAX_FILE = 20 * 1024 * 1024;
 const MAX_STORED = 4 * 1024 * 1024;
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "analytics.edit");
   if (isFailure(gate)) return gate.response;
   let form: FormData;

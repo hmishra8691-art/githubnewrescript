@@ -38,7 +38,8 @@ export const runtime = "nodejs";
  */
 const KINDS: readonly MediaKind[] = ["question_video", "question_audio", "localization_audio", "survey_asset"];
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireEditRight(req, params.id, "survey.edit");
   if (isFailure(gate)) return gate.response;
 
@@ -99,7 +100,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
  * A failure here is not fatal: the recorder falls back to its own constants
  * and the upload is still judged on the server.
  */
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
+  const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
 
