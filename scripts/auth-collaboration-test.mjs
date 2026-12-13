@@ -31,6 +31,7 @@ const STALE = 900, ABSOLUTE = 43200, LIFETIME = 43200;
 const LOCK_STALE = 180, LOCK_MAX = 28800;
 
 const reset = async () => {
+  await db.query("set rescript.audit_maintenance = 'on'"); // audit_logs is append-only from 0126 on
   await db.query(`truncate public.project_presence, public.project_edit_locks, public.project_comments,
     public.notifications, public.project_invitations, public.project_members, public.login_attempts,
     public.user_sessions, public.audit_logs, public.responses, public.surveys, public.profiles,

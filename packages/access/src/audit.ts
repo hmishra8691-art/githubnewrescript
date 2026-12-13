@@ -30,6 +30,10 @@ export const AUDIT_EVENTS = [
   "user.logged_out",
   "user.profile_updated",
   "user.password_changed",
+  /* the reset-by-e-mail path (2026-12-13): a link was sent, and a link was used. Neither was recorded before, so a
+     password changed through a reset left nothing in the log. The detail never holds the token or the address. */
+  "user.password_reset_requested",
+  "user.password_reset_completed",
   "user.mfa_enabled",
   "user.mfa_disabled",
   "user.mfa_recovery_used",
@@ -51,6 +55,12 @@ export const AUDIT_EVENTS = [
   "account.enabled",
   "account.unlocked",
   "account.role_changed",
+  /* a workspace administrator (0126) may read their own workspace's security log; a platform administrator grants it */
+  "account.workspace_admin_granted",
+  "account.workspace_admin_revoked",
+  /* the security log itself: a copy taken out of it, and rows removed by retention (written by the database) */
+  "audit.exported",
+  "audit.purged",
   /*
    * The workspace access policy — session timeouts, lockout thresholds, the
    * baseline role. `public.access_settings` has been read on every login
@@ -298,6 +308,12 @@ export function describeEvent(r: AuditRow): string {
     case "user.logged_out": return `${who} signed out`;
     case "user.profile_updated": return `${who} updated their profile`;
     case "user.password_changed": return `${who} changed their password`;
+    case "user.password_reset_requested": return `A password reset link was sent for ${who === "A user" || who === "The system" ? "an account" : who}`;
+    case "user.password_reset_completed": return `${who} set a new password from a reset link${d.sessionsEnded ? "; every session on the account was ended" : ""}`;
+    case "account.workspace_admin_granted": return `${who} made ${target || "an account"} a workspace administrator`;
+    case "account.workspace_admin_revoked": return `${who} removed ${target || "an account"} as a workspace administrator`;
+    case "audit.exported": return `${who} exported the security log${d.rows !== undefined ? ` (${str(d.rows)} row${Number(d.rows) === 1 ? "" : "s"})` : ""}`;
+    case "audit.purged": return `${who === "A user" ? "An administrator" : who} removed ${str(d.rows) || "?"} security log row${Number(d.rows) === 1 ? "" : "s"} older than ${str(d.before).slice(0, 10) || "the retention date"}`;
     case "user.mfa_enabled": return `${who} turned on two-step sign-in`;
     case "user.mfa_disabled": return `${who} turned off two-step sign-in`;
     case "user.mfa_recovery_used": return `${who} signed in with a recovery code`;
@@ -432,6 +448,22 @@ export function describeEvent(r: AuditRow): string {
     case "responses.purged": return `${who} permanently purged response data${d.count ? ` (${str(d.count)} rows)` : ""}`;
     case "survey.exported": return `${who} exported the survey${d.format ? ` as ${str(d.format).toUpperCase()}` : ""}`;
 
+    /* 2026-12-13: these thirteen had no sentence and read as "<name> — billing.rate_changed" in a log. The wording
+       uses only the amount where a row carries one; the rest of the detail differs by call site. */
+    case "billing.credits_assigned": return `${who} assigned credits${d.amount !== undefined ? ` (${str(d.amount)})` : ""}`;
+    case "billing.credits_adjusted": return `${who} adjusted a credit balance${d.amount !== undefined ? ` (${str(d.amount)})` : ""}`;
+    case "billing.usage_reversed": return `${who} reversed a usage charge`;
+    case "billing.config_changed": return `${who} changed the billing configuration`;
+    case "billing.rate_changed": return `${who} changed a billing rate`;
+    case "billing.event_changed": return `${who} changed a billable event`;
+    case "billing.credit_requested": return `${who} asked for credits${d.amount !== undefined ? ` (${str(d.amount)})` : ""}`;
+    case "billing.credit_request_decided": return `${who} decided a credit request`;
+    case "billing.wallet_changed": return `${who} changed a wallet's settings`;
+    case "billing.credits_transferred": return `${who} transferred credits${d.amount !== undefined ? ` (${str(d.amount)})` : ""}`;
+    case "billing.transfer_reversed": return `${who} reversed a credit transfer`;
+    case "help.escalated": return `${who} handed a Help conversation to the support team`;
+    case "support.ticket_updated": return `${who} updated a support ticket`;
+
     case "study_run.start": return `${who} started a study run${d.autonomy ? ` at “${str(d.autonomy).replace(/_/g, " ")}”` : ""}`;
     case "study_run.autonomy": return `${who} changed the study run's autonomy${d.autonomy ? ` to “${str(d.autonomy).replace(/_/g, " ")}”` : ""}`;
     case "study_run.approve": return `${who} approved a step of the study run`;
@@ -457,6 +489,55 @@ export function auditCategory(action: string): AuditCategory {
   if (action.startsWith("recruitment.") || action.startsWith("panel.") || action.startsWith("study_run.")) return "survey";
   if (action.startsWith("survey.") || action.startsWith("script.") || action.startsWith("version.") || action.startsWith("deployment.") || action.startsWith("quota.")) return "survey";
   return "access";
+}
+
+/**
+ * THE SECURITY LOG (2026-12-13) — which events a security reviewer reads.
+ *
+ * The audit trail records everything a project team wants to look back on, most of it editing. A customer's
+ * security review asks a narrower question: who got in, who was let in, who changed what people may do, and what
+ * left the building. Decided here beside the vocabulary, by event, so a new event has to be placed on one side or
+ * the other; a prefix rule would have swept `survey.saved` in with `survey.exported`.
+ */
+const SECURITY_PREFIXES = ["user.", "session.", "account.", "workspace.", "api_key.", "audit.", "privacy."];
+const SECURITY_EVENTS: readonly AuditEvent[] = [
+  /* who may see a project */
+  "project.deleted", "project.shared", "project.access_removed", "project.permission_changed",
+  "project.ownership_transferred", "project.invitation_sent", "project.invitation_accepted",
+  "project.invitation_revoked", "project.invitation_resent", "project.access_expired", "project.ai_source_changed",
+  "lock.force_released",
+  /* data leaving, or going for good */
+  "responses.exported", "responses.deleted", "responses.purged", "responses.imported", "survey.exported",
+  "analytics.report_shared", "analytics.share_revoked", "analytics.share_viewer_rules", "analytics.share_accessed",
+  "analytics.export_generated", "analytics.report_downloaded",
+  "portal.access_changed", "portal.individual_viewed",
+  /* where alerts and data are sent, and with which secret */
+  "notify.channel_added", "notify.channel_removed", "panel.secret_changed",
+];
+
+export function isSecurityEvent(action: string): boolean {
+  return SECURITY_PREFIXES.some((p) => action.startsWith(p)) || (SECURITY_EVENTS as readonly string[]).includes(action);
+}
+
+/** The events of the vocabulary that belong in the security log, for a query that filters by action. */
+export const SECURITY_EVENT_LIST: readonly AuditEvent[] = AUDIT_EVENTS.filter((e) => isSecurityEvent(e));
+
+/**
+ * The few a reviewer should not have to hunt for: a refused or unusual sign-in, a protection switched off, access
+ * widened at the top, something removed for good. "attention" means "look at this one", not "this is wrong".
+ */
+const ATTENTION: readonly AuditEvent[] = [
+  "user.login_failed", "user.login_blocked", "user.login_locked", "user.mfa_disabled", "user.mfa_recovery_used",
+  "user.login_without_mfa", "user.password_reset_completed",
+  "session.taken_over", "session.revoked",
+  "account.disabled", "account.role_changed", "account.workspace_admin_granted",
+  "workspace.access_policy_changed",
+  "project.deleted", "project.ownership_transferred", "lock.force_released",
+  "responses.purged", "privacy.erasure", "api_key.created", "audit.purged",
+];
+export type AuditSeverity = "attention" | "normal";
+export function auditSeverity(action: string): AuditSeverity {
+  return (ATTENTION as readonly string[]).includes(action) ? "attention" : "normal";
 }
 
 /**

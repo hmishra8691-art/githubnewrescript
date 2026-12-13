@@ -58,6 +58,13 @@ export async function GET(req: NextRequest) {
     for (const c of cs ?? []) workspaces.set(c.id, c.name);
   }
 
+  /* workspace administrators (0126). Read on its own, so the accounts list still answers on a database the
+     migration has not reached: there the column is missing and the switch is reported as unavailable. */
+  const wsAdmins = new Set<string>();
+  const wsRead = await db.from("profiles").select("id").eq("workspace_admin", true).limit(2000);
+  const workspaceAdminAvailable = !wsRead.error;
+  for (const r of wsRead.data ?? []) wsAdmins.add(r.id);
+
   const otherAdmins = (data ?? []).filter((p) => p.role === "platform_admin" && p.status === "active" && p.id !== admin.userId).length;
 
   return NextResponse.json({
@@ -70,6 +77,7 @@ export async function GET(req: NextRequest) {
       const isLastAdmin = p.role === "platform_admin" && p.status === "active" && otherAdmins === 0;
       return {
         userId: p.id,
+        workspaceAdmin: wsAdmins.has(p.id),
         userCode: p.user_code,
         name: p.full_name,
         email: p.email,
@@ -100,6 +108,7 @@ export async function GET(req: NextRequest) {
       };
     }),
     platformRoles: PLATFORM_ROLES,
+    workspaceAdminAvailable,
   }, { headers: { "cache-control": "no-store" } });
 }
 
@@ -199,6 +208,30 @@ export async function POST(req: NextRequest) {
         detail: { targetName: person.full_name, targetUserCode: person.user_code, role, from: person.role, reason },
       });
       return NextResponse.json({ ok: true, role, message: `${person.full_name} is now ${role.replace("_", " ")}.` });
+    }
+    case "set_workspace_admin": {
+      /* 0126: may read their own workspace's security log. Grants nothing on projects and nothing platform-wide. */
+      const on = body?.value === true;
+      if (on && !person.customer_id) {
+        return NextResponse.json({ error: `${person.full_name} belongs to no workspace, so there is no workspace to administer.` }, { status: 409 });
+      }
+      const { error: wsErr } = await db.from("profiles").update({ workspace_admin: on, updated_at: new Date().toISOString() }).eq("id", userId);
+      if (wsErr) {
+        const missing = /workspace_admin|schema cache|does not exist/i.test(wsErr.message);
+        return NextResponse.json(
+          { error: missing ? "Workspace administrators need migration 0126 applied to this database." : wsErr.message, code: missing ? "migration_required" : undefined },
+          { status: missing ? 503 : 500 },
+        );
+      }
+      await audit({
+        action: on ? "account.workspace_admin_granted" : "account.workspace_admin_revoked",
+        userId: admin.userId, sessionId: admin.sessionId, customerId: person.customer_id,
+        detail: { targetName: person.full_name, targetUserCode: person.user_code, reason },
+      });
+      return NextResponse.json({
+        ok: true, workspaceAdmin: on,
+        message: on ? `${person.full_name} can now read their workspace's security log.` : `${person.full_name} is no longer a workspace administrator.`,
+      });
     }
     default:
       return NextResponse.json({ error: `Unknown action "${action}".` }, { status: 400 });

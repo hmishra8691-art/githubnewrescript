@@ -57,6 +57,7 @@ async function reset() {
   await admin.query("delete from public.project_edit_locks where survey_id in (select id from public.surveys where customer_id = $1)", [CUST]);
   await admin.query("delete from public.surveys where customer_id = $1", [CUST]);
   await admin.query("delete from public.user_sessions where user_id = any($1::uuid[])", [Array.from({ length: N }, (_, i) => userId(i))]);
+  await admin.query("set rescript.audit_maintenance = 'on'"); // audit_logs is append-only from 0126 on
   await admin.query("delete from public.audit_logs where user_id = any($1::uuid[])", [Array.from({ length: N }, (_, i) => userId(i))]);
   await admin.query("delete from public.profiles where id = any($1::uuid[])", [Array.from({ length: N }, (_, i) => userId(i))]);
   await admin.query("delete from auth.users where id = any($1::uuid[])", [Array.from({ length: N }, (_, i) => userId(i))]);

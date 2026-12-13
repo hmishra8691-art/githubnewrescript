@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { parseIdentifier } from "@rescript/access";
 import { findAccount, ipHashOf, recordAttempt, supabaseService } from "@/lib/authServer";
+import { audit } from "@/lib/guard";
 import { sendMail } from "@/lib/mail";
 import { passwordResetEmail } from "@rescript/mail";
 import { passwordTooShort, STAFF_PASSWORD_MIN } from "@/lib/passwordRule";
@@ -131,6 +132,11 @@ export async function POST(req: NextRequest) {
     if (!sent.sent) {
       console.error("[rescript:auth] reset email not sent", { email: masked, reason: sent.reason, detail: "detail" in sent ? sent.detail : undefined });
     }
+    /* in the security log: that a link was asked for and whether it went out — never the token or the address */
+    await audit({
+      action: "user.password_reset_requested", userId: account.id, ipHash: ipHashOf(req),
+      detail: { mailed: sent.sent === true },
+    });
   } catch (e) {
     console.error("[rescript:auth] reset failed", { email: masked, error: (e as Error).message });
   }
@@ -237,6 +243,7 @@ export async function PUT(req: NextRequest) {
   }
 
   await recordAttempt({ identifier: row.email, userId: row.user_id, ipHash: ipHashOf(req), success: true, reason: "password_reset_completed" });
+  await audit({ action: "user.password_reset_completed", userId: row.user_id, ipHash: ipHashOf(req), detail: { sessionsEnded: true } });
 
   return NextResponse.json({
     ok: true,

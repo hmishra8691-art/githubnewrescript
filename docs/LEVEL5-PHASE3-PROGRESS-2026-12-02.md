@@ -1709,6 +1709,79 @@ Not done:
 - `zod`, `image-size` and `unzipper` advisories remain, accepted with dates.
 
 
+## Security plan P1: the audit log as a workspace security log (13 December, 0372)
+
+The audit trail already existed (143 events, 149 call sites, a project Activity tab). It could not answer a
+customer's security review. This patch makes it a record of one workspace that its own administrator can read,
+export and check.
+
+What was wrong, and what changed:
+
+- **Most rows named no workspace.** Migration 0126 gives every new row its workspace in the database (the
+  project's, else the actor's), and does the same for the rows already there.
+- **Deleting a project deleted its history.** `audit_logs.survey_id` was `on delete cascade`. The foreign keys to
+  `surveys` and `customers` are dropped; the ids stay as facts about the past. The log shows "(deleted project)".
+- **A row could be changed or removed.** `audit_logs` is append-only: UPDATE, DELETE and TRUNCATE are refused by
+  triggers. The one way round is a setting the migration's backfill, `rescript_audit_purge` and the test scripts
+  set; it cannot be set through the REST API.
+- **A change would not have shown.** Each row carries its position in its workspace's chain, the hash of the row
+  before it and a SHA-256 of its own fields. `rescript_audit_verify` recomputes them and names the first row that
+  does not add up.
+- **Nobody at the customer could be allowed to read it.** `profiles.workspace_admin` (a flag, not a sixth role):
+  a platform administrator grants it on the Administration page. It lets a person read their own workspace's
+  security log and nothing else.
+- **Any member could read their workspace's rows through the database API.** The policy `audit_read` from 0001
+  allowed it and nothing had removed it. It mattered little while few rows named a workspace; with every row
+  naming one it would have exposed the whole log to every member. 0126 drops it. Found by the new SQL test.
+- **A password reset left nothing in the log.** Two new events: a reset link sent, a reset link used.
+- **Thirteen events had no sentence** (eleven billing events, two support events) and read as
+  "<name> — billing.rate_changed". They have one now.
+
+What exists now:
+
+- `GET /api/security/audit`: one page of the caller's workspace, newest first. Filters: security events only
+  (default) or everything, kind, event, actor, project, dates. `?format=csv` downloads up to 10,000 rows and writes
+  `audit.exported` to the log. `?verify=1` checks the chain. A platform administrator may name another workspace,
+  or `none` for rows that belong to no workspace.
+- `/security/audit`: the page. Linked from Security for anyone the server will show it to.
+- `rescript_audit_purge(workspace, before, actor)`: retention. Refuses any date inside the last 365 days and
+  writes `audit.purged` to the same log.
+- `scripts/audit-log-sql-test.sql`: 29 assertions against a real Postgres; now a step of the `migrations` job.
+
+Not done:
+
+- **Migration 0126 is not applied anywhere but the local test database.** Until it is, the route answers 503
+  "needs migration 0126" and the page says so. Nothing else changes behaviour before then.
+- **The route was not run against a database.** This workspace has Postgres but no PostgREST, which is how the
+  Studio talks to it. The SQL was tested in Postgres, the rules in unit tests, and the page in a browser with the
+  API answers written by the test. The route's own queries (filters, paging, the export loop) are covered by none
+  of the three.
+- **Tamper-evident, not tamper-proof.** The database owner can drop a trigger. A changed row and a row removed
+  from the middle are found; rows removed from the end of a chain are not, because the newest hash is not kept
+  anywhere outside the database.
+- **Rows that existed before 0126 are sealed by 0126.** Their hashes say nothing about what happened to them
+  earlier. Rows of projects already deleted are already gone.
+- **The log has no source address a person can read.** `ip_hash` is stored on sign-in and reset events only, as
+  a hash; no country, no device, no user agent. Most of the 149 call sites pass no address at all.
+- **Ten events of the vocabulary are never written** (`session.started`, `session.expired`, `project.opened`,
+  `lock.expired`, `script.removed`, `script.enabled`, `responses.modified`, `analytics.share_accessed`,
+  `study_run.autonomy`, `study_run.approve`). Not changed. `session.expired` and `analytics.share_accessed` are the
+  two a security reviewer would miss.
+- **A failed audit write is still only logged to the console.** The action it describes goes ahead.
+- **No retention schedule and no screen for it.** `rescript_audit_purge` is called by nothing.
+- **No streaming to a customer's SIEM**, no webhook on "attention" events, no e-mail alert.
+- **A workspace administrator can do nothing but read this log.** Managing members, sessions or the access
+  policy of a workspace is still platform-administrator only.
+- **A transaction at REPEATABLE READ or SERIALIZABLE** that inserts while another insert for the same workspace
+  commits fails on the unique index (and the event is lost, as any failed audit write is). The application writes
+  at READ COMMITTED.
+- `scripts/lock-concurrency-test.mjs` and `scripts/auth-collaboration-test.mjs` were edited to set the maintenance
+  switch before they reset their tables and were not run: they import `pg` from a path this workspace lacks. The
+  statement they run was run by hand in psql.
+- The database linter will list one more security-definer function executable by a signed-in role
+  (`rescript_is_workspace_admin()`, no argument, answers only about the caller): the policy needs it.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1823,3 +1896,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 12 December, 0369: `dependency-audit.mjs --self-test` 11 cases; the gate on the real audit: 31 advisories, 0 problems (4 packages accepted); schema 20, engine 3,118, import 249, renderer 24, Studio 1,401, runtime 183, exporters 166, designs 154, analytics export 54, all passing on the overridden versions; the respondent app served its home page and stylesheet in development mode.
 - 12 December, 0370: Studio 1,411 (`securityHeaders.test.ts` 10); `scripts/security-headers-browser-test.mjs` 13 checks on a running Studio (headers on a page, an API answer, a redirect and a shared report; cross-site POST, PUT, PATCH, DELETE and a "null" origin refused; own origin and no-Origin callers reach the handler; the report endpoint; five public pages opened with nothing blocked by the enforced part and nothing reported by the report-only part); `pnpm audit:code` passes end to end; engine `waves.test.ts` 4, analytics `delivery.test.ts` 6; the Studio type-checks.
 - 13 December, 0371 (Next.js 15.5.29, React 19.3): schema 20, engine 3,118, import 249, renderer 24, Studio 1,411, runtime 183, interviews app 4; `pnpm audit:code` passes; all three apps and the renderer type-check; production builds as described above. Browser, on the production servers (`next start`): respondent app `voice-dock-browser-test` 7, `live-room-page-test` 10, `qsf-script-runtime-test` 7, `qsf-verification-page-test` 9, `qsf-pending-page-test` 11; Studio `security-headers-browser-test` 13, `session-analysis-browser-test` 15, `builder-editor-nov13-test` 9, `canvas-test` 38, `block-actions-test` 14, `blocks-test` (all its checks), `e2e-smoke` (all its checks), `report-builder-test` 26 (the whole suite, which never finished on the development server here), `crosstab-quick-tables-test` 6. Not passing: `copilot-test`, `analytics-test` (outdated lists), `live-session-test` (browser closed).
+- 13 December, 0372 (security log): Postgres 16, every migration applied (0002 onward twice), `scripts/audit-log-sql-test.sql` 29 of 29 (run twice), `scripts/access-sql-test.sql` 44 of 44; 320 rows inserted from eight sessions at once took 320 distinct chain positions and verified; backfill run on four old-style rows. Access 137, Studio 1,420 (`securityLog.test.ts` 9), schema 20, engine 3,118, import 249, renderer 24, runtime 183; Studio type-checks; `pnpm audit:code` passes (375 handlers); Studio production build; browser `scripts/security-log-page-test.mjs` 14 (the real page, API answers written by the test). The route was not run against a database.
