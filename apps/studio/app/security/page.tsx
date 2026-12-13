@@ -140,6 +140,15 @@ export default function SecurityPage() {
   const user = state.kind === "signed_in" ? state.user : null;
   const policy = data?.policy;
 
+  /* the workspace security log is offered only to someone the server will show it to (a workspace or platform
+     administrator); for everyone else the question is answered 403 and no link appears */
+  const [canReadLog, setCanReadLog] = React.useState(false);
+  React.useEffect(() => {
+    let live = true;
+    void api("/api/security/audit?limit=1").then((r) => { if (live) setCanReadLog(r.ok); });
+    return () => { live = false; };
+  }, []);
+
   return (
     <div className="acct-shell">
       <AccountHeader active="security" user={user} onSignOut={signOut} />
@@ -159,6 +168,13 @@ export default function SecurityPage() {
 
       {error && <div className="auth-note err">{error}</div>}
       {note && !error && <div className="auth-note ok">{note}</div>}
+
+      {canReadLog && (
+        <p style={{ fontSize: 14, margin: "4px 0 8px" }}>
+          <a href="/security/audit" data-testid="security-log-link">Workspace security log</a>
+          <span className="muted"> — sign-ins, access changes, exports and deletions across your workspace</span>
+        </p>
+      )}
 
       <div className="row" style={{ margin: "6px 0 10px" }}>
         <strong className="grow">Sessions on this account</strong>

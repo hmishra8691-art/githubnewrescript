@@ -32,6 +32,8 @@ end $$;
  * be refused by. Fixed UUIDs: a failing check should name a row a human can go
  * and look at, not a value that changed on the last run.
  */
+-- audit_logs is append-only from 0126 on; a test resetting its own fixture says so (ignored before 0126)
+set rescript.audit_maintenance = 'on';
 do $$
 begin
   delete from public.project_edit_locks where survey_id in
@@ -57,6 +59,7 @@ begin
   delete from public.customers where id in
     ('cccc0000-0000-0000-0000-00000000000a','cccc0000-0000-0000-0000-00000000000b');
 end $$;
+reset rescript.audit_maintenance;
 
 insert into public.customers (id, slug, name) values
   ('cccc0000-0000-0000-0000-00000000000a', 'acme-test', 'Acme Research'),

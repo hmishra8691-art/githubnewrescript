@@ -56,11 +56,15 @@ interface AccountRow {
   session: { sessionId: string; status: string; since: string; lastActivity: string; device: string | null } | null;
   isSelf: boolean;
   immutableReason: string | null;
+  /** may read their own workspace's security log (migration 0126) */
+  workspaceAdmin?: boolean;
 }
 
 interface AccountsPayload {
   accounts: AccountRow[];
   platformRoles: string[];
+  /** false on a database migration 0126 has not reached: the switch is not offered there */
+  workspaceAdminAvailable?: boolean;
 }
 
 const STATUS_WORDS: Record<string, string> = {
@@ -175,12 +179,12 @@ export default function AdminPage() {
    * anything to report — so the confirmation sentence is written here from
    * what was asked for rather than read back from the response.
    */
-  const accountAction = async (row: AccountRow, action: "disable" | "enable" | "unlock" | "set_role" | "reset_mfa", role?: string) => {
+  const accountAction = async (row: AccountRow, action: "disable" | "enable" | "unlock" | "set_role" | "reset_mfa" | "set_workspace_admin", role?: string, value?: boolean) => {
     setBusy(`${row.userId}:${action}`);
     try {
-      const r = await api<{ ok: true; sessionsEnded?: number; role?: string }>("/api/admin/accounts", {
+      const r = await api<{ ok: true; sessionsEnded?: number; role?: string; message?: string }>("/api/admin/accounts", {
         method: "POST",
-        json: { userId: row.userId, action, role },
+        json: { userId: row.userId, action, role, value },
       });
       if (!r.ok) { setError(r.error); setNote(null); return; }
       setError(null);
@@ -194,6 +198,8 @@ export default function AdminPage() {
               ? `The sign-in lockout on ${row.name} has been cleared.`
               : action === "reset_mfa"
                 ? `${row.name}'s two-step sign-in was reset; they set it up again at their next sign-in.`
+              : action === "set_workspace_admin"
+                ? r.data.message ?? `${row.name}'s workspace administrator setting was changed.`
               : `${row.name} is now ${ROLE_WORDS[r.data.role ?? role ?? ""] ?? r.data.role ?? role}.`,
       );
       await loadAccounts(query);
@@ -498,6 +504,20 @@ export default function AdminPage() {
                             >
                               Reset 2-step
                             </button>
+                            {accounts.workspaceAdminAvailable && (
+                              <button
+                                className="btn small"
+                                data-testid="admin-workspace-admin"
+                                aria-pressed={!!a.workspaceAdmin}
+                                disabled={busy !== null}
+                                title={a.workspaceAdmin
+                                  ? "A workspace administrator: can read their own workspace's security log. Click to remove."
+                                  : "Let this person read their own workspace's security log. Grants nothing on projects."}
+                                onClick={() => void accountAction(a, "set_workspace_admin", undefined, !a.workspaceAdmin)}
+                              >
+                                {a.workspaceAdmin ? "Workspace admin ✓" : "Make workspace admin"}
+                              </button>
+                            )}
                           </div>
                           {a.immutableReason && (
                             <span className="locked-field">

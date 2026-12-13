@@ -154,3 +154,6 @@ jobs:
           off=$(psql -Atc "select string_agg(c.relname, ', ') from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity")
           if [ -n "$off" ]; then echo "::error::tables without row-level security: $off"; exit 1; fi
           echo "anon can execute nothing but the share resolver; every table has RLS"
+      # 0126: the audit log's promises are triggers, an index and a policy, so they are tested where those run
+      - name: The security audit log, against the migrated database
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/audit-log-sql-test.sql
