@@ -1,0 +1,17 @@
+# Who must review a change (security plan P1 item 13). This file only has an effect once the repository's branch
+# protection requires review from code owners — a GitHub setting, not something a commit can switch on.
+#
+# One owner today. When the team grows, the security-sensitive paths below should get a second named reviewer.
+*                                   @hmishra8691-art
+
+# Authentication, authorization, sessions, tenancy, database policies, CI and the security gates
+/packages/access/                   @hmishra8691-art
+/packages/identity/                 @hmishra8691-art
+/apps/studio/lib/guard.ts           @hmishra8691-art
+/apps/studio/lib/authServer.ts      @hmishra8691-art
+/apps/studio/middleware.ts          @hmishra8691-art
+/apps/runtime/middleware.ts         @hmishra8691-art
+/supabase/                          @hmishra8691-art
+/.github/                           @hmishra8691-art
+/security/                          @hmishra8691-art
+/scripts/*-audit.mjs                @hmishra8691-art

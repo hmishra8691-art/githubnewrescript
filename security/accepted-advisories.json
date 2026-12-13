@@ -1,0 +1,29 @@
+{
+  "note": "Known advisories in production dependencies that are accepted for a limited time. scripts/dependency-audit.mjs fails the build on any high or critical advisory that is not listed here, and on any entry whose date has passed. Each entry says why it is accepted and what removes it.",
+  "accepted": [
+    {
+      "package": "next",
+      "until": "2027-01-31",
+      "reason": "Next.js 14.2 is behind the patched 15.5 line; the fixes are not back-ported. The upgrade is a major version and is the next item of the security plan (P0 item 3). The apps do not use next/image, the Pages Router, Server Actions or rewrites, which several of the advisories need. Others are denial-of-service issues in the App Router, which the apps do use; those stay open until the upgrade.",
+      "removedBy": "Upgrading the three apps to a patched Next.js release"
+    },
+    {
+      "package": "image-size",
+      "until": "2027-06-30",
+      "reason": "A dependency of pptxgenjs 4.0.1 (the latest), which pins image-size 1.x; the fix is in 2.x, a different API. The slide exports pass images as data: URIs with explicit sizes, and pptxgenjs measures an image only when it is given a file path, so the vulnerable parsers are not reached.",
+      "removedBy": "A pptxgenjs release on image-size 2.x, or replacing the slide library"
+    },
+    {
+      "package": "zod",
+      "until": "2027-03-31",
+      "reason": "Fixed only in zod 4.6.6; the platform is on 3.x and the schema package (11,000 lines) has to be migrated. The advisory is memory exhaustion while validating an oversized collection; nothing in the code caps a request body, so the only bound today is the hosting platform's own limit on a function's request.",
+      "removedBy": "Migrating to zod 4"
+    },
+    {
+      "package": "unzipper",
+      "until": "2027-06-30",
+      "reason": "A dependency of exceljs 4.4.0 (the latest), which pins unzipper 0.10.x. The advisory is a zip-slip in unzipper's Extract; exceljs reads a workbook with unzipper's Parse stream only and writes nothing to disk, so it is not reached. The patched 0.12.5 cannot simply be forced: it requires '@aws-sdk/client-s3' for an S3 helper, and the apps' bundler then fails every route that imports the spreadsheet library (tried on 12 December; the Studio answered 500).",
+      "removedBy": "An exceljs release on a patched unzipper, or an alias for the S3 helper in the three apps' bundler settings, tested with a production build"
+    }
+  ]
+}

@@ -86,6 +86,11 @@ jobs:
       - name: Code audits — authorisation, app guards, the piping sweep, dependency boundaries
         run: pnpm audit:code
 
+      # Security plan P0 item 9: a high or critical advisory in a production dependency fails the build unless
+      # security/accepted-advisories.json accepts its package with a reason and a date that has not passed.
+      - name: Dependency audit — no unaccepted high or critical advisory
+        run: pnpm audit:deps
+
       - name: Public reference pages are current
         run: node scripts/gen-public-docs.mjs --check
 

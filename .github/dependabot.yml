@@ -1,0 +1,21 @@
+# Dependency update pull requests (security plan P0 item 9).
+#
+# Security updates are opened as soon as an advisory is published; version updates come once a week, grouped so
+# that one review covers the minor and patch bumps. Major versions come as their own pull request: they need a
+# person to read the changelog. The dependency audit in verify.yml is the gate; this is what keeps the gate green.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday

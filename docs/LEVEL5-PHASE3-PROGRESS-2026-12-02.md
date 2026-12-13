@@ -1598,6 +1598,39 @@ Not done:
 - Not run against a database or in a browser.
 
 
+## Security plan P0, part 1: dependencies and repository hygiene (12 December, 0369)
+
+The security assessment of 12 December found 43 known advisories in production dependencies (`pnpm audit --prod`:
+3 critical, 20 high, 18 moderate, 2 low) and no dependency scanning, update configuration, code owners or
+disclosure policy.
+
+- Patched by version overrides (root `package.json`, `pnpm.overrides`): brace-expansion 1.1.22 / 2.1.8, postcss
+  8.5.35, source-map-js 1.3.0, uuid 11.1.1. 43 advisories become 31.
+- `scripts/dependency-audit.mjs` (`pnpm audit:deps`, a step of `verify.yml`): a high or critical advisory fails the
+  build unless `security/accepted-advisories.json` accepts its package with a reason and a date that has not passed.
+- `.github/dependabot.yml` (weekly, grouped minor and patch; GitHub Actions too), `.github/CODEOWNERS`,
+  `SECURITY.md` (how to report, the fix deadlines by severity, what guards the code, what is not in place).
+
+Not done:
+
+- Next.js is still 14.2.35: 26 advisories, 3 critical. Accepted until 31 January 2027; the upgrade to the patched
+  15.5 line is the next patch. Whether the critical ones can be reached on the current hosting was not verified.
+- zod stays on 3.x (one high advisory, fixed only in 4.6.6): a migration of the schema package, accepted until 31
+  March 2027. Nothing in the code caps a request body.
+- unzipper (one high, a zip-slip in its Extract) stays at 0.10.14 under exceljs. Forcing the patched 0.12.5 was
+  tried and taken back: it requires `@aws-sdk/client-s3` for an S3 helper, and the Studio's bundler then failed
+  every route that imports the spreadsheet library (500). The unit suites did not show this; starting the Studio
+  did. exceljs reads workbooks with unzipper's Parse stream only, so the advisory is not reached. Accepted until
+  30 June 2027.
+- image-size (two high) stays: pptxgenjs pins 1.x. The slide exports pass data: URIs with sizes, and pptxgenjs
+  measures only file paths, so the parsers are not reached. glob (one moderate, under archiver) stays.
+- Branch protection, required review, secret scanning and private vulnerability reporting are GitHub settings; none
+  was switched on or checked from here. CODEOWNERS does nothing until review from code owners is required.
+- There is no security contact address and no `/.well-known/security.txt`.
+- The CI workflow was not run on GitHub; the gate was run locally. A production build of the apps was not made:
+  the respondent app was started in development mode and served a page and its stylesheet with the new postcss.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1709,3 +1742,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 10 December, 0366: engine 3,114 (`surveySource.test.ts` 5, one new), import 249, renderer 24, schema 20, Studio 1,399, runtime 183; benchmark `source_round_trip` 39 of 39 fixtures identical (35 of 39 before); the five Qualtrics fixtures compared one by one.
 - 11 December, 0367: engine 3,118 (`emptySelections.test.ts` 4), analytics 1,099 in all folders (`multiBase.test.ts` 5; three existing tests moved to the new base), import 249, renderer 24, schema 20, Studio 1,401 (`passwordRule.test.ts` 2), runtime 183, templates 205, exporters 166, quality 159, interviews 184, designs 154, reportvideo 10; both apps type-check; benchmark: no regression; the audit's independent statistics check re-run on the everyone-asked base: 70 of 70; auth audit 374 handlers 0 problems, tenancy 0 problems, 125 migrations in sequence, public docs current.
 - 11 December, 0368: quality 162 (`server.test.ts` 12, three new: one download then 50 small checks, the cases never served from memory, the limit), runtime 183, Studio 1,401; the respondent app type-checks.
+- 12 December, 0369: `dependency-audit.mjs --self-test` 11 cases; the gate on the real audit: 31 advisories, 0 problems (4 packages accepted); schema 20, engine 3,118, import 249, renderer 24, Studio 1,401, runtime 183, exporters 166, designs 154, analytics export 54, all passing on the overridden versions; the respondent app served its home page and stylesheet in development mode.
