@@ -26,7 +26,6 @@ type Node = { type?: string; id?: string; fields?: { name: string; source: strin
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const WAVE_NODE = "wave_field";
 
-export const wavePlanOf = (def: Def): WavePlan | null => def.waves ?? null;
 
 const trackedVar = (v: VariableDef) => !!v.questionId && !v.derived && v.responseType !== "system" && v.loopVar === undefined;
 /** the variables of these questions (all asked questions when none are named) as they are asked now */

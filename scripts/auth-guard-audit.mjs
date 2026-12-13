@@ -58,6 +58,7 @@ const PUBLIC = {
   "auth/password/route.ts": "a password reset is for people who cannot sign in; answers identically for unknown addresses",
   "auth/logout/route.ts": "signing out must never fail, including from an already-dead session",
   "auth/heartbeat/route.ts": "validates the session cookie itself and answers 401 without the guard's shape",
+  "csp-report/route.ts": "the browser reports a Content-Security-Policy violation without credentials, often from the login page; it stores nothing, reads 8 KB at most and logs at most 20 short lines a minute (security plan P0 item 5)",
   "health/route.ts": "uptime monitors and the synthetic check have no account (P1-13); it answers only check names, ok and timings — no data, no configuration values",
   "localization/export/route.ts":
     "a pure transform of the document in the request body into a spreadsheet: reads no data, spends no provider, keeps nothing",

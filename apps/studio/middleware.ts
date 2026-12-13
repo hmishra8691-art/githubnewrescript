@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { originVerdict, studioSecurityHeaders } from "./lib/securityHeaders";
 
 /**
  * PAGE ROUTING FOR SIGNED-OUT VISITORS.
@@ -41,13 +42,30 @@ import { NextResponse, type NextRequest } from "next/server";
 /* `/book` is an interview invitee's booking page (Q6, 0107): the token in its address is the credential, checked by /api/book/[token]. */
 const PUBLIC_PATHS = ["/login", "/signup", "/forgot", "/reset", "/sandbox", "/share", "/book", "/d", "/docs", "/docs-media", "/robots.txt", "/sitemap.xml"];
 
+/*
+ * THE BROWSER SECURITY HEADERS AND THE ORIGIN CHECK (security plan P0 items 5 and 6, 2026-12-12) are decided in
+ * lib/securityHeaders.ts and applied here, to every response this function returns — pages, redirects and the API.
+ * The origin check is the one thing this file does to the API: a state-changing request that names another site as
+ * its origin is answered 403 in JSON before any handler runs. It is a second lock beside the SameSite cookie, not
+ * the authorization (that is still lib/guard.ts, against the database, on every request).
+ */
+function secured(req: NextRequest, res: NextResponse): NextResponse {
+  const https = req.nextUrl.protocol === "https:" || req.headers.get("x-forwarded-proto") === "https";
+  for (const [k, v] of Object.entries(studioSecurityHeaders(process.env, { pathname: req.nextUrl.pathname, https }))) res.headers.set(k, v);
+  return res;
+}
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  // never interfere with the API: those routes answer 401 in JSON, which is
+  const verdict = originVerdict(process.env, { method: req.method, pathname, origin: req.headers.get("origin"), host: req.headers.get("x-forwarded-host") ?? req.headers.get("host") });
+  if (verdict.reason === "report_only" || !verdict.allowed) console.warn(`[rescript:origin] ${verdict.allowed ? "would refuse" : "refused"} ${req.method} ${pathname} from ${String(verdict.origin).slice(0, 120)}`);
+  if (!verdict.allowed) return secured(req, NextResponse.json({ error: "This request did not come from the Studio.", code: "cross_origin" }, { status: 403 }));
+
+  // never interfere with the API beyond that: those routes answer 401 in JSON, which is
   // what a client can actually act on. A redirect would turn every expired
   // request into an HTML login page arriving where JSON was expected.
-  if (pathname.startsWith("/api/")) return NextResponse.next();
+  if (pathname.startsWith("/api/")) return secured(req, NextResponse.next());
 
   const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const hasCookie = !!req.cookies.get("rescript_session")?.value;
@@ -56,7 +74,7 @@ export function middleware(req: NextRequest) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
     url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
-    return NextResponse.redirect(url);
+    return secured(req, NextResponse.redirect(url));
   }
 
   /*
@@ -82,7 +100,7 @@ export function middleware(req: NextRequest) {
    * cookie, never on its presence. Absence is a fact it can verify.
    */
 
-  return NextResponse.next();
+  return secured(req, NextResponse.next());
 }
 
 export const config = {

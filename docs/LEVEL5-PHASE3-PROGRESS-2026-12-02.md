@@ -1631,6 +1631,45 @@ Not done:
   the respondent app was started in development mode and served a page and its stylesheet with the new postcss.
 
 
+## Security plan P0, part 2: the Studio's security headers and origin check (12 December, 0370)
+
+The Studio sent no browser security header, and its API took a state-changing request from any origin that could
+make a browser send the session cookie. `apps/studio/lib/securityHeaders.ts`, applied in the middleware to pages,
+redirects and API answers:
+
+- Headers: `X-Content-Type-Options`, `Referrer-Policy`, `Strict-Transport-Security` (https only),
+  `Permissions-Policy` (camera, microphone, location and screen capture for the Studio and the apps it frames),
+  `X-Frame-Options` and `frame-ancestors 'self'` everywhere except `/share` and `/book`.
+- Content-Security-Policy in two parts: `object-src`, `base-uri`, `form-action` and `frame-ancestors` enforced now;
+  the full policy sent as Report-Only, with violations logged as `[rescript:csp]` by `/api/csp-report`.
+  `STUDIO_CSP=enforce` enforces all of it.
+- Origin check: POST, PUT, PATCH and DELETE to `/api` from a page of another site are answered 403
+  (`cross_origin`) before any handler. No Origin header (a server, a script, the public API) passes.
+  `STUDIO_ORIGIN_CHECK=report|off` relaxes it.
+
+Also in this patch, found while making `pnpm audit:code` pass from end to end (it did not, so the `verify` workflow
+could not have been green):
+
+- `surveys/[id]/design-reviews` read `?id=`, which on Vercel is replaced by the path's survey id; it reads
+  `?review=` now. No client used it yet.
+- Two exports nothing used (`deliveryLanguages`, `wavePlanOf`) are removed.
+
+Not done:
+
+- The full policy is NOT enforced. `script-src` keeps `'unsafe-inline'` and `'unsafe-eval'` (Next.js 14 writes
+  inline scripts without a nonce), so the policy does not stop an injected inline script.
+- The editor, analytics and admin pages were not opened under the policy: the Studio sandbox could not be driven
+  in a browser here (the dev server is killed for memory once a browser runs beside it; `session-analysis-browser-
+  test.mjs` did not complete). What the report-only policy would block on those pages is unknown until it runs on
+  staging or production for a week.
+- The check trusts the Host the request names. Behind a proxy that rewrites Host, set `STUDIO_PUBLIC_URL`.
+- A sign-in or other request with no Origin header is not checked; a cross-site GET is not checked.
+- The respondent and interviews apps are unchanged (the respondent app already has its own policy).
+- `/api/csp-report` logs to the server log only; nothing collects or summarises the lines.
+- Sign-in was not completed in the browser test: there is no database here, so the handler answered 500 after the
+  check let the request through.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1743,3 +1782,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 11 December, 0367: engine 3,118 (`emptySelections.test.ts` 4), analytics 1,099 in all folders (`multiBase.test.ts` 5; three existing tests moved to the new base), import 249, renderer 24, schema 20, Studio 1,401 (`passwordRule.test.ts` 2), runtime 183, templates 205, exporters 166, quality 159, interviews 184, designs 154, reportvideo 10; both apps type-check; benchmark: no regression; the audit's independent statistics check re-run on the everyone-asked base: 70 of 70; auth audit 374 handlers 0 problems, tenancy 0 problems, 125 migrations in sequence, public docs current.
 - 11 December, 0368: quality 162 (`server.test.ts` 12, three new: one download then 50 small checks, the cases never served from memory, the limit), runtime 183, Studio 1,401; the respondent app type-checks.
 - 12 December, 0369: `dependency-audit.mjs --self-test` 11 cases; the gate on the real audit: 31 advisories, 0 problems (4 packages accepted); schema 20, engine 3,118, import 249, renderer 24, Studio 1,401, runtime 183, exporters 166, designs 154, analytics export 54, all passing on the overridden versions; the respondent app served its home page and stylesheet in development mode.
+- 12 December, 0370: Studio 1,411 (`securityHeaders.test.ts` 10); `scripts/security-headers-browser-test.mjs` 13 checks on a running Studio (headers on a page, an API answer, a redirect and a shared report; cross-site POST, PUT, PATCH, DELETE and a "null" origin refused; own origin and no-Origin callers reach the handler; the report endpoint; five public pages opened with nothing blocked by the enforced part and nothing reported by the report-only part); `pnpm audit:code` passes end to end; engine `waves.test.ts` 4, analytics `delivery.test.ts` 6; the Studio type-checks.

@@ -40,7 +40,6 @@ const FILLERS: Record<string, readonly string[]> = {
   nl: ["eh", "ehm", "uhm", "hm"],
   hi: ["अं", "उम्म", "हम्म", "um", "uh", "hmm"],
 };
-export const deliveryLanguages = (): string[] => Object.keys(FILLERS);
 
 export const PAUSE_MIN = 0.7, LONG_PAUSE = 2.0, LATE_START = 2.5, MIN_WORDS = 8, MIN_TURNS = 5;
 

@@ -42,7 +42,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const gate = await requireProject(req, params.id, "project.read");
   if (isFailure(gate)) return gate.response;
-  const one = new URL(req.url).searchParams.get("id");
+  /* `?review=`, not `?id=`: [id] is this route's own path segment, and on Vercel the path value replaces a query
+     parameter of the same name — the lookup below then ran with the SURVEY's id and answered "Unknown review"
+     (route-param audit, found 12 December 2026; no client read one review yet) */
+  const one = new URL(req.url).searchParams.get("review");
   if (one) {
     if (!UUID.test(one)) return json({ error: "Unknown review." }, 404);
     const { data, error } = await gate.db.from("design_reviews").select("id, overall, scores, review, definition_hash, version_label, created_at").eq("survey_id", params.id).eq("id", one).maybeSingle();
