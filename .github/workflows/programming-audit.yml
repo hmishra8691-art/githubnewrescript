@@ -53,7 +53,7 @@ jobs:
           for i in $(seq 1 60); do curl -sf http://localhost:3001/preview > /dev/null && break; sleep 1; done
       - name: Browser harness
         run: RUNTIME_URL=http://localhost:3001 AUDIT_JSON=browser-audit.json node scripts/programming-audit-browser.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: programming-audit
