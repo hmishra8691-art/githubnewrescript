@@ -103,7 +103,10 @@ export const GET = observed(async function GET(req: NextRequest, { params: param
       action: "responses.exported", userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId,
       entity: "responses", entityId: null,
-      detail: { format, dataset, include, quality: withQuality },
+      /* `via=tab` is what the Data tab sends when it loads its table. It is recorded all the same (the whole
+         dataset leaves the server either way) and only changes the sentence in the log; a caller that lies
+         about it is still on record as having read the data. */
+      detail: { format, dataset, include, quality: withQuality, ...(req.nextUrl.searchParams.get("via") === "tab" ? { via: "data_tab" } : {}) },
     });
   }
 
