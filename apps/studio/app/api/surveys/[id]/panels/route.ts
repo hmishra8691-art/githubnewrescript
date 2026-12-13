@@ -113,7 +113,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       const db = await surveyDb(params.id);
       const { error } = sealed ? await db.from("panel_secrets").upsert({ survey_id: params.id, panel_key: key, secret_sealed: sealed.sealed, secret_key_id: sealed.keyId, hint, updated_by: userId, updated_at: new Date().toISOString() }) : await db.from("panel_secrets").delete().eq("survey_id", params.id).eq("panel_key", key);
       if (error) return noStore({ error: /panel_secrets|does not exist|schema cache/i.test(error.message) ? "Panel secrets need migration 0072." : error.message }, /panel_secrets|does not exist|schema cache/i.test(error.message) ? 503 : 500);
-      await audit({ action: "panel.secret_changed", userId, customerId, surveyId: params.id, entity: "panel", entityId: params.id, detail: { panel: key, cleared: clear } }).catch(() => {});
+      await audit({ req, action: "panel.secret_changed", userId, customerId, surveyId: params.id, entity: "panel", entityId: params.id, detail: { panel: key, cleared: clear } }).catch(() => {});
     }
     return noStore({ ok: true, secret: clear ? null : { set: true, hint } });
   }

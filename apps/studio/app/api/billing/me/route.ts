@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
       reason: "Wallet top-up",
       message: note || null,
     });
-    await audit({
+    await audit({ req,
       action: "billing.credit_requested", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId,
       entity: "credit_request", entityId: request.id, detail: { amount, scope: "wallet" },
     });

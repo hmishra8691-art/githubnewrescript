@@ -34,7 +34,7 @@ export async function PUT(req: NextRequest) {
     if (!stored || !stored.length) for (const r of DEFAULT_RATES) await gate.meter.store.saveRate(r);
     await gate.meter.store.saveRate(parsed.data);
     gate.meter.invalidate();
-    if (gate.user) await audit({ action: "billing.rate_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "billing_rate", entityId: parsed.data.id, detail: parsed.data });
+    if (gate.user) await audit({ req, action: "billing.rate_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "billing_rate", entityId: parsed.data.id, detail: parsed.data });
     return NextResponse.json({ ok: true, rate: parsed.data, rates: await gate.meter.rates() });
   } catch (e) { return billingError(e); }
 }
@@ -49,7 +49,7 @@ export async function DELETE(req: NextRequest) {
     if (!stored || !stored.length) for (const r of DEFAULT_RATES) await gate.meter.store.saveRate(r);
     await gate.meter.store.deleteRate(id);
     gate.meter.invalidate();
-    if (gate.user) await audit({ action: "billing.rate_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "billing_rate", entityId: id, detail: { deleted: true } });
+    if (gate.user) await audit({ req, action: "billing.rate_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "billing_rate", entityId: id, detail: { deleted: true } });
     return NextResponse.json({ ok: true, rates: await gate.meter.rates() });
   } catch (e) { return billingError(e); }
 }

@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   if (isFailure(gate)) return gate.response;
   const s = (k: string, n = 200) => (typeof body[k] === "string" ? String(body[k]).slice(0, n) : undefined);
   const num = (k: string) => (Number.isFinite(Number(body[k])) ? Number(body[k]) : undefined);
-  await audit({
+  await audit({ req,
     action: "survey.imported", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId, customerId: gate.survey.customer_id ?? gate.user.customerId,
     detail: { mode: "merge", fileName: s("fileName"), label: s("label"), format: s("format", 20), platform: s("platform", 20), scope: s("scope", 20), fingerprint: s("fingerprint", 40), questions: num("questions"), review: num("review") },
   });

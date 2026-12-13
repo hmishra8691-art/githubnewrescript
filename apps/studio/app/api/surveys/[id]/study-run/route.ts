@@ -88,7 +88,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     const run = createStudyRun(params.id, body!.autonomy as Autonomy, now, by);
     const { error } = await gate.db.from("study_runs").insert({ survey_id: params.id, autonomy: run.autonomy, stage: run.stage, run, created_by: by });
     if (error) return json({ error: missing(error.message) ? MISSING_0119 : error.message }, missing(error.message) ? 503 : 500);
-    void audit({ action: "study_run.start", userId: by, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "study_run", entityId: params.id, detail: { autonomy: run.autonomy } });
+    void audit({ req, action: "study_run.start", userId: by, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "study_run", entityId: params.id, detail: { autonomy: run.autonomy } });
     return json({ run, resume: resumePoint(run) });
   }
 
@@ -118,6 +118,6 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   const { data, error } = await gate.db.from("study_runs").update({ run, autonomy: run.autonomy, stage: run.stage, updated_at: now.toISOString() }).eq("id", a.row.id).eq("updated_at", a.row.updated_at).select("id").maybeSingle();
   if (error) return json({ error: error.message }, 500);
   if (!data) return json({ error: "The study run changed while this was being decided; read it again." }, 409);
-  if (action === "approve" || action === "autonomy") void audit({ action: `study_run.${action}`, userId: by, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "study_run", entityId: a.row.id, detail: action === "approve" ? { pendingId: body?.pendingId } : { autonomy: run.autonomy } });
+  if (action === "approve" || action === "autonomy") void audit({ req, action: `study_run.${action}`, userId: by, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "study_run", entityId: a.row.id, detail: action === "approve" ? { pendingId: body?.pendingId } : { autonomy: run.autonomy } });
   return json({ run, resume: resumePoint(run) });
 }

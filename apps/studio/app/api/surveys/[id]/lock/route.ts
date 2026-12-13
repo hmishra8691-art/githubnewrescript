@@ -134,7 +134,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       );
     }
 
-    await audit({
+    await audit({ req,
       action: "lock.acquired", userId: user.userId, sessionId: user.sessionId,
       surveyId: params.id, customerId: user.customerId,
       detail: {
@@ -191,7 +191,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       p_survey: params.id, p_session: user.sessionId, p_reason: String(body?.reason ?? "released"),
     });
     if (released) {
-      await audit({
+      await audit({ req,
         action: "lock.released", userId: user.userId, sessionId: user.sessionId,
         surveyId: params.id, customerId: user.customerId, detail: {},
       });
@@ -223,7 +223,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     if (r?.released) {
       // §30 is explicit that this must be recorded — it is somebody's work
       // being interrupted, and the log is how that conversation gets had
-      await audit({
+      await audit({ req,
         action: "lock.force_released", userId: user.userId, sessionId: user.sessionId,
         surveyId: params.id, customerId: user.customerId,
         detail: { targetName: r.was_held_by_name, targetUserId: r.was_held_by, reason: body?.reason ?? null, viaAdmin: ctx.viaAdmin },
@@ -250,7 +250,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     if (!lock || status !== "held") {
       return NextResponse.json({ requested: false, note: "The project is already available for editing.", ...shape(lock, user.sessionId, policy) });
     }
-    await audit({
+    await audit({ req,
       action: "lock.requested", userId: user.userId, sessionId: user.sessionId,
       surveyId: params.id, customerId: user.customerId,
       detail: { targetName: lock.lockedByName, message: String(body?.message ?? "").slice(0, 500) || null },

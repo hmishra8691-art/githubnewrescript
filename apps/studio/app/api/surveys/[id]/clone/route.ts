@@ -162,12 +162,12 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
 
   /* Two records: one on the original saying it was copied, one on the copy
      saying how it began. Either alone is still a true sentence. */
-  await audit({
+  await audit({ req,
     action: "project.cloned", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId,
     surveyId: params.id, entity: "survey", entityId: params.id,
     detail: { newProjectId: created.id, newCode: code, newTitle: title, entities: result.counts, referencesRewritten: result.rewritten },
   });
-  await audit({
+  await audit({ req,
     action: "project.created", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId,
     surveyId: created.id, entity: "survey", entityId: created.id,
     detail: { code, title, clonedFrom: params.id, clonedFromCode: src.code, clonedFromTitle: src.title },

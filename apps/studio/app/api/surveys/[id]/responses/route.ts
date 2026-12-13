@@ -99,7 +99,7 @@ export const GET = observed(async function GET(req: NextRequest, { params: param
       "export",
     );
     if (blocked) return blocked;
-    await audit({
+    await audit({ req,
       action: "responses.exported", userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId,
       entity: "responses", entityId: null,

@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
   // any project invitation already waiting for this address becomes real (§22)
   const { data: claimed } = await db.rpc("rescript_claim_invitations", { p_user: created.userId });
 
-  await audit({
+  await audit({ req,
     action: "user.logged_in", userId: created.userId, sessionId: result?.session_id,
     customerId: profile.customer_id, ipHash: ipHashOf(req),
     detail: { device: deviceOf(req), viaSignup: true },

@@ -31,7 +31,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     if (!p || typeof p.id !== "string" || typeof p.kind !== "string") return NextResponse.json({ error: "Send the proposal you are deciding." }, { status: 400 });
     const d = decideProposal(p, body.decide.decision === "accept" ? "accept" : "reject", String(body.decide.reason ?? ""), gate.user.userId);
     if ("error" in d) return NextResponse.json(d, { status: 400 });
-    await audit({ action: "fieldwork.proposal_decided", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "fieldwork_proposal", entityId: null, detail: { ...d, saw: p.saw, propose: p.propose } });
+    await audit({ req, action: "fieldwork.proposal_decided", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "fieldwork_proposal", entityId: null, detail: { ...d, saw: p.saw, propose: p.propose } });
     return NextResponse.json({ ok: true, decision: d });
   }
 

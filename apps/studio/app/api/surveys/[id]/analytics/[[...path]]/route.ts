@@ -551,7 +551,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       const pkg = buildReproducible(runDef, ds, runAnalysis(runDef, ds), { title: runDef.name });
       const buf = await zipReproducible(pkg);
       const file = `${String(runDef.name).replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) || "analysis"}_reproduce.zip`;
-      void audit({ action: "responses.exported", userId: ctx.user.userId, sessionId: ctx.user.sessionId, surveyId: ctx.surveyId, customerId: ctx.user.customerId, entity: "analytics", entityId: typeof body.analysisId === "string" ? body.analysisId : null, detail: { via: "reproducible_export", analysis: runDef.name, kind: runDef.kind, rows: pkg.rows, columns: pkg.columns.filter((c) => c !== "case"), scripted: pkg.scripted, environment: def.dataset.environment } });
+      void audit({ req, action: "responses.exported", userId: ctx.user.userId, sessionId: ctx.user.sessionId, surveyId: ctx.surveyId, customerId: ctx.user.customerId, entity: "analytics", entityId: typeof body.analysisId === "string" ? body.analysisId : null, detail: { via: "reproducible_export", analysis: runDef.name, kind: runDef.kind, rows: pkg.rows, columns: pkg.columns.filter((c) => c !== "case"), scripted: pkg.scripted, environment: def.dataset.environment } });
       return new NextResponse(new Uint8Array(buf), { status: 200, headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${file}"`, "cache-control": "no-store", "x-rescript-repro": encodeURIComponent(JSON.stringify({ scripted: pkg.scripted, checks: pkg.checks.length, rows: pkg.rows, notes: pkg.notes })) } });
     } catch (e) { const ref = Math.random().toString(36).slice(2, 8); console.error(`[analytics] reproducible export failed (${ref}):`, e); return bad(`The reproducible export could not be built (ref ${ref}).`, 500); }
   }
@@ -1020,7 +1020,7 @@ export async function PUT(req: NextRequest, { params: paramsPromise }: { params:
     const loaded = await loadDefinition(db, surveyId); if ("error" in loaded) return bad(loaded.error, loaded.status);
     const r = await editPlan(db, surveyId, loaded, { actions: body.actions, baseRevision: typeof body.baseRevision === "number" ? body.baseRevision : null, userId: gateEdit.user.userId });
     if (!r.ok) return json({ error: r.error, results: r.results ?? [], ...(r.conflict ? { conflict: true, revision: r.revision } : {}) }, r.status);
-    void audit({ action: "survey.modified", userId: gateEdit.user.userId, sessionId: gateEdit.user.sessionId, surveyId, customerId: gateEdit.user.customerId, detail: { summary: `analysis plan edited in Data Analytics: ${r.results.filter((x) => x.ok).map((x) => x.description).join("; ").slice(0, 400)}`, fromRevision: loaded.revision } });
+    void audit({ req, action: "survey.modified", userId: gateEdit.user.userId, sessionId: gateEdit.user.sessionId, surveyId, customerId: gateEdit.user.customerId, detail: { summary: `analysis plan edited in Data Analytics: ${r.results.filter((x) => x.ok).map((x) => x.description).join("; ").slice(0, 400)}`, fromRevision: loaded.revision } });
     return json(r);
   }
   if (!head || !(head in COLLECTIONS) || !itemId || !isUuid(itemId) || head === "shares") return bad("Unknown analytics endpoint.", 404);

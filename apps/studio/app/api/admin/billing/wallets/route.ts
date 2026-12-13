@@ -151,7 +151,7 @@ export async function POST(req: NextRequest) {
       const limit = body?.limit == null ? null : Number(body.limit);
       const spending = await gate.meter.setSpending(subjectId, customerId, { mode: mode as never, budgetLimit: limit, subjectKind });
       if (gate.user) {
-        await audit({
+        await audit({ req,
           action: "billing.project_budget_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId,
           surveyId: body.surveyId, entity: "project_spending", entityId: body.surveyId,
           detail: { mode, limit: spending.budgetLimit, spent: spending.spent, state: spending.state, byAdmin: true },
@@ -188,7 +188,7 @@ export async function PATCH(req: NextRequest) {
   if (!Object.keys(patch).length) return NextResponse.json({ error: "nothing to change" }, { status: 400 });
   try {
     const wallet = await gate.meter.store.setWallet(body.walletId, patch);
-    if (gate.user) await audit({ action: "billing.wallet_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, surveyId: wallet.surveyId ?? undefined, entity: "wallet", entityId: wallet.id, detail: patch });
+    if (gate.user) await audit({ req, action: "billing.wallet_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, surveyId: wallet.surveyId ?? undefined, entity: "wallet", entityId: wallet.id, detail: patch });
     return NextResponse.json({ ok: true, wallet });
   } catch (e) { return billingError(e); }
 }

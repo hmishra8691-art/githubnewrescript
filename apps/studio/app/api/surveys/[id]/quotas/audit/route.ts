@@ -26,7 +26,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     return NextResponse.json({ error: "action must be created, modified or deleted" }, { status: 400 });
   }
   if (typeof body.quotaId !== "string" || !body.quotaId) return NextResponse.json({ error: "quotaId is required" }, { status: 400 });
-  await audit({
+  await audit({ req,
     action: `quota.${kind}` as AuditEvent,
     userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,

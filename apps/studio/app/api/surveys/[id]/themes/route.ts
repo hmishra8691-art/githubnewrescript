@@ -83,7 +83,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     : await db.from("themes").insert(row).select("id, name, created_at").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await audit({
+  await audit({ req,
     action: "survey.modified", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "theme", entityId: data.id,

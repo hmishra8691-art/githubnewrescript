@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   try {
     const r = await gate.meter.reverse(eventId, gate.user?.userId ?? null, note);
     if (!r) return NextResponse.json({ error: "That usage event cannot be reversed (unknown, or already a reversal)." }, { status: 409 });
-    if (gate.user) await audit({ action: "billing.usage_reversed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, surveyId: r.reversal.surveyId ?? undefined, entity: "usage_event", entityId: eventId, detail: { note, amount: -r.reversal.customerCharge } });
+    if (gate.user) await audit({ req, action: "billing.usage_reversed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, surveyId: r.reversal.surveyId ?? undefined, entity: "usage_event", entityId: eventId, detail: { note, amount: -r.reversal.customerCharge } });
     return NextResponse.json({ ok: true, reversal: r.reversal, entry: r.entry });
   } catch (e) { return billingError(e); }
 }

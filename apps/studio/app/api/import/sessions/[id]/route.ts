@@ -64,7 +64,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     }
   }
   const next = await store.update(s.id, { status: "applied", surveyId, appliedAt: new Date().toISOString() });
-  if (caller.user && surveyId) await audit({ action: "survey.import_applied", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId, customerId: s.customerId, detail: { importSession: s.id, fileName: s.fileName, mode: s.into } }).catch(() => {});
+  if (caller.user && surveyId) await audit({ req, action: "survey.import_applied", userId: caller.user.userId, sessionId: caller.user.sessionId, surveyId, customerId: s.customerId, detail: { importSession: s.id, fileName: s.fileName, mode: s.into } }).catch(() => {});
   /* I11: the general choices made on this import join the workspace's tallies. Best effort: never fails the apply */
   const learned = await learnFromApplied(importLessonStore(s.customerId), s, caller.user?.userId ?? null).catch(() => null);
   return NextResponse.json({ session: next ? summarize(next) : null, ...(learned ? { learned } : {}) });

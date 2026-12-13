@@ -45,7 +45,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     const planDef = await loadDefinition(planDb as never, params.id);
     if ("error" in planDef) return NextResponse.json({ error: planDef.error }, { status: planDef.status });
     const { after: _after, ...check } = checkPlan(planDef.def as never, read.plan);
-    await audit({ action: "tool.called", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "tool", entityId: null, detail: { phase: "plan_check", steps: check.steps.map((x) => ({ tool: x.tool, outcome: x.outcome })), approval: check.approval, ok: check.ok } });
+    await audit({ req, action: "tool.called", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "tool", entityId: null, detail: { phase: "plan_check", steps: check.steps.map((x) => ({ tool: x.tool, outcome: x.outcome })), approval: check.approval, ok: check.ok } });
     return NextResponse.json({ mode: "plan_check", goal: read.plan.goal, ...check, assumptions: read.plan.assumptions, questions: read.plan.questions }, { status: check.ok ? 200 : 422 });
   }
   const tool = toolByName(String(body?.tool ?? ""));
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   const mode = body?.mode === "execute" ? "execute" : "dry_run";
   const caller: ToolCallRecord["caller"] = typeof body?.agent === "string" && body.agent.trim() ? { kind: "agent", userId: gate.user.userId, agent: body.agent.trim().slice(0, 60) } : { kind: "person", userId: gate.user.userId };
   const record = async (r: ToolCallRecord) => {
-    await audit({ action: "tool.called", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "tool", entityId: null, detail: r as unknown as Record<string, unknown> });
+    await audit({ req, action: "tool.called", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "tool", entityId: null, detail: r as unknown as Record<string, unknown> });
   };
 
   /* the capability the tool needs, as its own route would check it */

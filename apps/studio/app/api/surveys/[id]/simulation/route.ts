@@ -63,7 +63,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     const { error: e2 } = await db.rpc("rescript_soft_delete_responses", { p_survey: params.id, p_ids: ids, p_by: by, p_reason: `simulated test responses${runId ? ` (run ${runId})` : ""} cleared` });
     if (e2) return json({ error: e2.message }, 500);
     const quotas = await recountQuotas(db, undefined, params.id, true).catch(() => null);
-    await audit({ action: "responses.deleted", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "responses", entityId: null, detail: { operation: "clear_simulation", environment: "TEST", runId, count: ids.length } });
+    await audit({ req, action: "responses.deleted", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "responses", entityId: null, detail: { operation: "clear_simulation", environment: "TEST", runId, count: ids.length } });
     return json({ ok: true, cleared: ids.length, quotas });
   }
 
@@ -86,6 +86,6 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     return json({ error: error.message }, 500);
   }
   const quotas = await recountQuotas(db, loaded.def, params.id, true).catch(() => null);
-  await audit({ action: "responses.imported", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "responses", entityId: null, detail: { operation: "simulation", environment: "TEST", runId: report.runId, count: rows.length, seed: raw.seed ?? null, verdict: report.verdict.ok ? "ok" : `${report.verdict.problems.length} problem(s)` } });
+  await audit({ req, action: "responses.imported", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "responses", entityId: null, detail: { operation: "simulation", environment: "TEST", runId: report.runId, count: rows.length, seed: raw.seed ?? null, verdict: report.verdict.ok ? "ok" : `${report.verdict.problems.length} problem(s)` } });
   return json({ ok: true, runId: report.runId, stored: rows.length, result: data ?? null, quotas, verdict: report.verdict, endings: report.endings });
 }

@@ -37,7 +37,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   }
   const out = exportSurvey(parsed.data, format);
   const check = await verifyExport(parsed.data, out).catch((e) => ({ readable: false, questions: { sent: 0, readBack: 0, same: 0 }, differences: [`The read-back could not run: ${(e as Error).message}`], sentence: "The file was written; reading it back failed." }));
-  await audit({
+  await audit({ req,
     action: "survey.exported", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId, entity: "survey", entityId: params.id,
     detail: { format, version: parsed.data.meta.version, questions: out.written.questions, lost: out.losses.filter((l) => l.kind === "lost").length, weaker: out.losses.filter((l) => l.kind === "weaker").length },

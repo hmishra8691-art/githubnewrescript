@@ -84,7 +84,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     if (isFailure(gate)) return gate.response;
     const ctx = projectLookup(gate);
     const spending = await getMeter().setSpending(params.id, ctx.customerId, { mode: mode as SpendingMode, budgetLimit: limit ?? null });
-    await audit({
+    await audit({ req,
       action: "billing.project_budget_changed", userId: gate.user.userId, sessionId: gate.user.sessionId,
       surveyId: params.id, customerId: gate.user.customerId, entity: "project_spending", entityId: params.id,
       detail: { mode, limit: spending.budgetLimit, spent: spending.spent, state: spending.state },
@@ -111,6 +111,6 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   const ctx = projectLookup(gate);
   const wallet = await meter.walletFor(ctx, true);
   const r = await meter.store.createCreditRequest({ customerId: ctx.customerId, surveyId: params.id, walletId: wallet?.id ?? null, userId: gate.user.userId, requestedAmount: amount, reason, message: message || null });
-  await audit({ action: "billing.credit_requested", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "credit_request", entityId: r.id, detail: { amount, reason } });
+  await audit({ req, action: "billing.credit_requested", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "credit_request", entityId: r.id, detail: { amount, reason } });
   return NextResponse.json({ ok: true, request: r });
 }

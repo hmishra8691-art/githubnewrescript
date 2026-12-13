@@ -72,6 +72,6 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   if (!saved) return json({ error: "Someone saved this report while you were restoring. Open the history again.", code: "stale" }, 409);
   const s = saved as { name: string; definition: ReportLike; updated_at: string };
   const rec = await recordSave(db, { surveyId: params.id, reportId, userId: gate.user.userId, kind: "restore", restoredFrom: n, before: { name: c.name, definition: c.definition, updatedAt: c.updated_at }, after: { name: s.name, definition: s.definition, updatedAt: s.updated_at } });
-  void audit({ action: "analytics.report_modified", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "analytics", entityId: reportId, detail: { name: s.name, restored: n } });
+  void audit({ req, action: "analytics.report_modified", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "analytics", entityId: reportId, detail: { name: s.name, restored: n } });
   return json({ item: saved, revision: rec.revision, restored: n });
 }

@@ -206,7 +206,7 @@ export async function POST(req: NextRequest) {
     if (error) return noStore({ error: error.message }, 400);
     const row = Array.isArray(data) ? data[0] : data;
 
-    await audit({
+    await audit({ req,
       action: "fraud.case.resolve", userId: actor.userId, customerId: actor.customerId,
       entity: "fraud_case", entityId: caseId, detail: { status, note: note ?? undefined },
     });
@@ -254,7 +254,7 @@ export async function POST(req: NextRequest) {
       .update({ status: status === "upheld" ? "upheld" : "cleared", last_seen_at: new Date().toISOString() })
       .eq("id", clusterId).eq("customer_id", actor.customerId);
 
-    await audit({
+    await audit({ req,
       action: "fraud.cluster.resolve", userId: actor.userId, customerId: actor.customerId,
       entity: "fraud_network_cluster", entityId: clusterId,
       detail: { status, resolved: resolved.length, failed: failed.length, note: note ?? undefined },

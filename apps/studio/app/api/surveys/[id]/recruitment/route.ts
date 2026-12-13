@@ -503,7 +503,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
         throw new Error(error.message);
       }
       const criteria = [...new Set(Object.values(check.mapping).map((m) => m.criterion))].sort();
-      await audit({
+      await audit({ req,
         action: "recruitment.mapping_set", userId: actor.userId, customerId: actor.customerId, surveyId: params.id,
         entity: "recruitment_project", entityId: projectId,
         /* the parameter NAMES, never a respondent's values — this is a configuration change, not sample data */
@@ -560,7 +560,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       await store.recordEvent(projectId, "AllocationProposed", `alloc:${projectId}:${revision}`,
         { revision, vendors: result.vendors, completes: result.total_completes, cost: result.total_cost }, actor.userId);
       if (canTransition(status, "allocated")) await db.from("recruitment_projects").update({ status: "allocated" }).eq("id", projectId);
-      await audit({
+      await audit({ req,
         action: "recruitment.allocation_proposed", userId: actor.userId, customerId: actor.customerId, surveyId: params.id,
         entity: "recruitment_project", entityId: projectId,
         detail: { revision, vendors: result.vendors, completes: result.total_completes, cost: result.total_cost },
@@ -584,7 +584,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
         .eq("id", projectId).eq("status", status);
       if (error) throw new Error(error.message);
       await store.recordEvent(projectId, "AllocationApproved", `auth:${projectId}:${revision}`, { revision, completes, cost }, actor.userId);
-      await audit({
+      await audit({ req,
         action: "recruitment.allocation_authorized", userId: actor.userId, customerId: actor.customerId, surveyId: params.id,
         entity: "recruitment_project", entityId: projectId, detail: { revision, completes, cost },
       });
@@ -639,7 +639,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
           { committed: commit.committed, budget: commit.budget, shareBps: commit.share_bps }, actor.userId);
       }
       if (canTransition(status, "fielding")) await db.from("recruitment_projects").update({ status: "fielding" }).eq("id", projectId);
-      await audit({
+      await audit({ req,
         action: "recruitment.order_placed", userId: actor.userId, customerId: actor.customerId, surveyId: params.id,
         entity: "recruitment_order", entityId: data.id as string, detail: { completes, cpi, integrationId },
       });
@@ -668,7 +668,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
         vendorRef: body.vendorRef ? String(body.vendorRef).slice(0, 200) : null,
       });
       if (result?.applied) {
-        await audit({
+        await audit({ req,
           action: "recruitment.progress_recorded", userId: actor.userId, customerId: actor.customerId, surveyId: params.id,
           entity: "recruitment_order", entityId: orderId, detail: { delivered, accepted, spend: result.spend },
         });
@@ -908,7 +908,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
           ? { weights: project.weights as { cost: number; quality: number; speed: number } } : {}),
       });
 
-      await audit({
+      await audit({ req,
         action: "recruitment.reallocation_proposed", userId: actor.userId, customerId: actor.customerId, surveyId: params.id,
         entity: "recruitment_project", entityId: projectId,
         detail: {

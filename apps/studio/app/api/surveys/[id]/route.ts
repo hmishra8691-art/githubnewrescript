@@ -71,7 +71,7 @@ export async function PATCH(req: NextRequest, { params: paramsPromise }: { param
     );
   }
   /* in the project's Activity log (dashboard brief §8): it used to be written without the survey or the person, so the log never showed it */
-  await audit({ action: "survey.status_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: survey.customer_id, entity: "survey", entityId: params.id, detail: { from: survey.status, to: status } });
+  await audit({ req, action: "survey.status_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: survey.customer_id, entity: "survey", entityId: params.id, detail: { from: survey.status, to: status } });
   return NextResponse.json({ ok: true, status });
 }
 
@@ -135,7 +135,7 @@ export async function DELETE(req: NextRequest, { params: paramsPromise }: { para
   const { data: deleted, error } = await db.rpc("rescript_delete_project", { p_survey_id: params.id });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!deleted) return NextResponse.json({ error: "not found" }, { status: 404 });
-  await audit({
+  await audit({ req,
     action: "project.deleted", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: null, customerId: gate.user.customerId,
     entity: "survey", entityId: params.id,

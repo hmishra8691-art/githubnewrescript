@@ -225,7 +225,7 @@ export async function PATCH(req: NextRequest, { params: paramsPromise }: { param
     }
   }
 
-  await audit({
+  await audit({ req,
     action: "project.permission_changed", userId: ctx.user.userId, sessionId: ctx.user.sessionId,
     surveyId: params.id, customerId: ctx.user.customerId,
     detail: {
@@ -320,7 +320,7 @@ export async function DELETE(req: NextRequest, { params: paramsPromise }: { para
     if (profile?.user_code) await revoke("user_code", profile.user_code);
   }
 
-  await audit({
+  await audit({ req,
     action: "project.access_removed", userId: ctx.user.userId, sessionId: ctx.user.sessionId,
     surveyId: params.id, customerId: ctx.user.customerId,
     detail: { targetName: person?.full_name, targetUserCode: person?.user_code },

@@ -55,7 +55,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     );
   }
 
-  await audit({
+  await audit({ req,
     action: "project.ownership_transferred", userId: ctx.user.userId, sessionId: ctx.user.sessionId,
     surveyId: params.id, customerId: ctx.user.customerId,
     detail: { targetName: person.full_name, targetUserCode: person.user_code, previousOwner },

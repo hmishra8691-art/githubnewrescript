@@ -273,7 +273,7 @@ export async function PATCH(req: NextRequest, { params: paramsPromise }: { param
   const changed = Object.keys(patch).filter((k) => k !== "settings");
   const froze = "locked" in patch && patch.locked !== before.locked;
 
-  await audit({
+  await audit({ req,
     action: "survey.modified",
     userId: ctx?.user.userId ?? null,
     sessionId: ctx?.user.sessionId ?? null,

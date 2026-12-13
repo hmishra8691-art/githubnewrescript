@@ -24,12 +24,12 @@ const ME = {
 const ev = (id, action, text, extra = {}) => ({
   id, at: `2026-12-13T10:${String(id % 60).padStart(2, "0")}:00.000Z`, action, text, category: "identity", severity: "normal",
   actorName: "Sarah Lee", actorCode: "USR-10001", actorId: "u-1", projectCode: null, projectTitle: null, projectId: null,
-  sessionId: null, ipHash: null, seq: id, hash: "ab", ...extra,
+  sessionId: null, device: null, country: null, ipHash: null, seq: id, hash: "ab", ...extra,
 });
 const PAGE_1 = [
   ev(9, "user.login_failed", "A failed sign-in attempt for USR-10002", { severity: "attention", actorName: null, actorCode: null }),
   ev(8, "responses.exported", "Sarah Lee exported response data as CSV", { category: "data", projectCode: "ST-1", projectTitle: "Brand tracker <b>x</b>" }),
-  ev(7, "user.logged_in", "Sarah Lee signed in"),
+  ev(7, "user.logged_in", "Sarah Lee signed in", { device: "Chrome on macOS", country: "IN" }),
 ];
 const PAGE_2 = [ev(6, "project.deleted", "Sarah Lee deleted a project", { category: "access", severity: "attention", projectTitle: "(deleted project)" })];
 
@@ -78,6 +78,10 @@ try {
   assert.equal(await rows.nth(0).locator(".chip.warn").count(), 1);
   assert.equal(await rows.nth(2).locator(".chip.warn").count(), 0);
   ok("three rows, newest first; the refused sign-in is marked for review and the ordinary sign-in is not");
+
+  assert.equal((await rows.nth(2).locator('[data-testid="seclog-from"]').textContent()).replace(/\s+/g, " ").trim(), "Chrome on macOSIN");
+  assert.equal((await rows.nth(0).locator('[data-testid="seclog-from"]').textContent()).trim(), "—");
+  ok("a row that recorded where it came from shows the device and the reported country; one that did not shows a dash");
 
   assert.match(await rows.nth(1).textContent(), /Brand tracker <b>x<\/b>/);
   assert.equal(await rows.nth(1).locator("b").count(), 0);

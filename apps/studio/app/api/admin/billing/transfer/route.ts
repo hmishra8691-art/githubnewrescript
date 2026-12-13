@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
       if (!id || !note) return NextResponse.json({ error: "transferId and a note are required" }, { status: 400 });
       const r = await gate.meter.reverseTransfer(id, by, note);
       if (!r.ok) return NextResponse.json({ error: r.message, code: `transfer_${r.reason}` }, { status: r.reason === "insufficient_available" ? 402 : 409 });
-      if (gate.user) await audit({ action: "billing.transfer_reversed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "credit_transfer", entityId: r.transfer.id, detail: { reversalOf: id, amount: r.transfer.amount, note } });
+      if (gate.user) await audit({ req, action: "billing.transfer_reversed", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "credit_transfer", entityId: r.transfer.id, detail: { reversalOf: id, amount: r.transfer.amount, note } });
       return NextResponse.json({ ok: true, transfer: r.transfer, source: r.source, destination: r.destination });
     }
     const source = parseRef(body?.source), destination = parseRef(body?.destination);
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     if (!dst) return NextResponse.json({ error: `The destination ${destination.type} does not exist.` }, { status: 404 });
     const r = await gate.meter.transfer({ sourceWalletId: src.id, destinationWalletId: dst.id, amount, reason, note, by });
     if (!r.ok) return NextResponse.json({ error: r.message, code: `transfer_${r.reason}`, available: r.available ?? null }, { status: r.reason === "insufficient_available" ? 402 : 400 });
-    if (gate.user) await audit({ action: "billing.credits_transferred", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "credit_transfer", entityId: r.transfer.id, detail: { code: r.transfer.code, source, destination, amount, reason, note } });
+    if (gate.user) await audit({ req, action: "billing.credits_transferred", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, entity: "credit_transfer", entityId: r.transfer.id, detail: { code: r.transfer.code, source, destination, amount, reason, note } });
     return NextResponse.json({ ok: true, transfer: r.transfer, source: r.source, destination: r.destination });
   } catch (e) { return billingError(e); }
 }

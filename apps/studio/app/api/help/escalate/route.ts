@@ -125,6 +125,6 @@ export async function POST(req: NextRequest) {
     console.error("[rescript:help] escalation not delivered", JSON.stringify({ reference, storeError, mail: !!to }));
     return json({ error: `The hand-off could not be delivered: ${storeError ?? "there is no database for tickets"}${to ? "" : ", and no support e-mail address (SUPPORT_EMAIL) is set"}.`, code: "not_configured" }, 503);
   }
-  await audit({ action: "help.escalated", userId: user.userId, customerId: user.customerId ?? null, surveyId, entity: "support_ticket", entityId: reference, detail: { reference, stored, emailed, turns: draft.transcript.length } });
+  await audit({ req, action: "help.escalated", userId: user.userId, customerId: user.customerId ?? null, surveyId, entity: "support_ticket", entityId: reference, detail: { reference, stored, emailed, turns: draft.transcript.length } });
   return json({ ok: true, reference, stored, emailed, shared: sharedSummary({ turns: draft.transcript.length, attempts: draft.attempts.length, hasDiagnostics: !!draft.diagnostics, hasContext: !!context }) });
 }

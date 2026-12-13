@@ -195,7 +195,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
           .insert({ survey_id: params.id, user_id: person.id, role, added_by: user.userId, updated_at: new Date().toISOString(), ...extra });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-    await audit({
+    await audit({ req,
       action: current && changes.length ? "project.permission_changed" : "project.shared", userId: user.userId, sessionId: user.sessionId,
       surveyId: params.id, customerId: user.customerId,
       detail: {
@@ -346,7 +346,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  await audit({
+  await audit({ req,
     action: "project.invitation_sent", userId: user.userId, sessionId: user.sessionId,
     surveyId: params.id, customerId: user.customerId,
     detail: { targetEmail: identifier.value, role: roleName, invitationId: invitation?.id, expiresAt: grantWanted.expiresAt ?? null },
@@ -440,7 +440,7 @@ export async function DELETE(req: NextRequest, { params: paramsPromise }: { para
   if (inv.accepted_at) return NextResponse.json({ error: "That invitation was already accepted. Remove their access instead." }, { status: 409 });
 
   await platformDb().from("project_invitations").update({ revoked_at: new Date().toISOString() }).eq("id", invitationId);
-  await audit({
+  await audit({ req,
     action: "project.invitation_revoked", userId: ctx.user.userId, sessionId: ctx.user.sessionId,
     surveyId: params.id, customerId: ctx.user.customerId, detail: { targetEmail: inv.email },
   });
@@ -485,7 +485,7 @@ export async function PATCH(req: NextRequest, { params: paramsPromise }: { param
     .eq("id", inv.id).is("accepted_at", null).is("revoked_at", null);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await audit({
+  await audit({ req,
     action: "project.invitation_resent", userId: user.userId, sessionId: user.sessionId,
     surveyId: params.id, customerId: user.customerId, detail: { targetEmail: inv.email, invitationId: inv.id, count },
   });

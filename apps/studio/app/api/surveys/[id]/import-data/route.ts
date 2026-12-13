@@ -92,7 +92,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     return NextResponse.json({ error: `Nothing was stored: ${error.message}` }, { status: 500 });
   }
   const event = await meter.settle(hold, { quantity: rows.length, metadata: { batch } }).catch((e) => { console.error("[rescript:billing] migration stored but not settled", JSON.stringify({ surveyId: params.id, batch, error: (e as Error).message })); return null; });
-  await audit({
+  await audit({ req,
     action: "responses.imported", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId,
     entity: "survey", entityId: params.id,
     detail: { kind: "migration", batch, rows: rows.length, environment, file: file.name.slice(0, 120), version: loaded.version, charged: event?.customerCharge ?? null },

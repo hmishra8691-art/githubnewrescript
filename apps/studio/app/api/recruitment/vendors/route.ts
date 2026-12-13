@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
         ...(body.notes !== undefined ? { notes: body.notes === null ? null : String(body.notes).slice(0, 1000) } : {}),
         ...(body.enabled !== undefined ? { enabled: body.enabled === true } : {}),
       }, actor.userId);
-      await audit({
+      await audit({ req,
         action: "recruitment.vendor_configured", userId: actor.userId, customerId: actor.customerId,
         entity: "vendor_integration", entityId: row.id,
         detail: { vendor: vendors.find((v) => v.id === vendorId)?.name ?? vendorId, mode: row.mode, markupBps: row.markupBps },
@@ -228,7 +228,7 @@ export async function POST(req: NextRequest) {
         ...(body.validFrom ? { validFrom: String(body.validFrom) } : {}),
         ...(body.validTo ? { validTo: String(body.validTo) } : {}),
       }, actor.userId);
-      await audit({
+      await audit({ req,
         action: "recruitment.pricing_added", userId: actor.userId, customerId: actor.customerId,
         entity: "vendor_pricing", entityId: row.id ?? null,
         detail: { market, cpi, source, integrationId },

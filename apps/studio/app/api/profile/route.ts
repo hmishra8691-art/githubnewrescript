@@ -104,7 +104,7 @@ export async function PATCH(req: NextRequest) {
   const { error } = await db.from("profiles").update(update).eq("id", user.userId);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  await audit({ action: "user.profile_updated", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, detail: { fields: Object.keys(update).filter((k) => k !== "updated_at") } });
+  await audit({ req, action: "user.profile_updated", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, detail: { fields: Object.keys(update).filter((k) => k !== "updated_at") } });
   return NextResponse.json({
     ok: true,
     // said plainly rather than silently ignored, so a caller learns why
@@ -136,6 +136,6 @@ export async function PUT(req: NextRequest) {
   const { error } = await setPassword(user.userId, next);
   if (error) return NextResponse.json({ error }, { status: 400 });
 
-  await audit({ action: "user.password_changed", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId });
+  await audit({ req, action: "user.password_changed", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId });
   return NextResponse.json({ ok: true });
 }

@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
 
   if (error) return noStore({ error: error.message }, 400);
 
-  await audit({
+  await audit({ req,
     action: "recruitment.vendor_configured", userId: actor.userId, customerId: actor.customerId,
     entity: "commercial_margin", entityId: String((data as { id: string }).id),
     detail: { scope, marginBps: Math.round(marginBps), market, note: note ?? undefined },
@@ -151,7 +151,7 @@ export async function DELETE(req: NextRequest) {
     .eq("id", id).eq("customer_id", actor.customerId).is("effective_to", null);
   if (error) return noStore({ error: error.message }, 400);
 
-  await audit({
+  await audit({ req,
     action: "recruitment.vendor_configured", userId: actor.userId, customerId: actor.customerId,
     entity: "commercial_margin", entityId: id, detail: { ended: true },
   });

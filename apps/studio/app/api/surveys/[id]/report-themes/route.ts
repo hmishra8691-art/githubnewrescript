@@ -122,7 +122,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     const r = await applySelection(db as never, params.id, { theme: theme ?? null, structure: structure ?? null, keepTheme: theme === undefined, keepStructure: structure === undefined, userId: ctx.user.userId });
     if (!r.ok) return json({ error: r.error, code: r.code }, r.status);
     /* recorded as a report change: the project's documents will look different from their next version */
-    await audit({ action: "analytics.report_modified", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "report_theme", entityId: params.id, detail: { reportTheme: r.selection.theme?.name ?? null, ref: r.selection.ref, version: r.selection.version, structure: r.selection.structure?.order ?? null } });
+    await audit({ req, action: "analytics.report_modified", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId: params.id, customerId: gate.user.customerId, entity: "report_theme", entityId: params.id, detail: { reportTheme: r.selection.theme?.name ?? null, ref: r.selection.ref, version: r.selection.version, structure: r.selection.structure?.order ?? null } });
     return json({ applied: r.selection });
   }
 

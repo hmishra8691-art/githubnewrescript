@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       const walletId = r.walletId ?? (await gate.meter.walletFor({ customerId: r.customerId, surveyId: r.surveyId }, true))?.id;
       if (walletId) ({ wallet } = await gate.meter.credit(walletId, amount, { reason: "credit_request_approved", note: note ?? `Request ${r.id}`, by: gate.user?.userId ?? null }));
     }
-    if (gate.user) await audit({ action: "billing.credit_request_decided", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, surveyId: r.surveyId ?? undefined, entity: "credit_request", entityId: id, detail: { decision, amount, note } });
+    if (gate.user) await audit({ req, action: "billing.credit_request_decided", userId: gate.user.userId, sessionId: gate.user.sessionId, customerId: gate.user.customerId, surveyId: r.surveyId ?? undefined, entity: "credit_request", entityId: id, detail: { decision, amount, note } });
     return NextResponse.json({ ok: true, request: decided, wallet });
   } catch (e) { return billingError(e); }
 }

@@ -287,7 +287,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     );
   }
   }
-  await audit({
+  await audit({ req,
     action: "version.created", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "survey_version", entityId: ver.id,

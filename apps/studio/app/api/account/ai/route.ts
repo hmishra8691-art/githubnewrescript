@@ -35,8 +35,8 @@ export async function PUT(req: NextRequest) {
   if (!body) return NextResponse.json({ error: "Send the settings as JSON." }, { status: 400 });
   const r = await saveSetting(user.userId, body as never, await byokDeps(user));
   if (!r.ok) return NextResponse.json({ error: r.message, code: r.code, ...(r.errors ? { problems: r.errors } : {}) }, { status: r.status, headers: { "cache-control": "no-store" } });
-  if (r.credentialSaved) await audit({ action: "user.ai_credential_saved", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, entity: "ai_credential", detail: { provider: r.provider, feature: r.feature } });
-  await audit({ action: "user.ai_connection_changed", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, entity: "ai_feature", entityId: user.userId, detail: { feature: r.feature, mode: r.mode, provider: r.provider ?? null, model: r.model ?? null } });
+  if (r.credentialSaved) await audit({ req, action: "user.ai_credential_saved", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, entity: "ai_credential", detail: { provider: r.provider, feature: r.feature } });
+  await audit({ req, action: "user.ai_connection_changed", userId: user.userId, sessionId: user.sessionId, customerId: user.customerId, entity: "ai_feature", entityId: user.userId, detail: { feature: r.feature, mode: r.mode, provider: r.provider ?? null, model: r.model ?? null } });
   return NextResponse.json({ ok: true, ...(await overview(user.userId, await byokDeps(user))) }, { headers: { "cache-control": "no-store" } });
   });
 }

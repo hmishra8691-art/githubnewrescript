@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   const s = (k: string, n = 300) => (typeof body[k] === "string" ? String(body[k]).slice(0, n) : undefined);
   const num = (k: string) => (Number.isFinite(Number(body[k])) ? Number(body[k]) : undefined);
   const strs = (k: string) => (Array.isArray(body[k]) ? (body[k] as unknown[]).map(String).slice(0, 60) : undefined);
-  await audit({
+  await audit({ req,
     action: "survey.ai_changed", userId: gate.user.userId, sessionId: gate.user.sessionId, surveyId, customerId: gate.survey.customer_id ?? gate.user.customerId,
     detail: { n: num("n"), request: s("request", 500), summary: s("summary", 500), created: strs("created"), modified: strs("modified"), removed: strs("removed"), excluded: strs("excluded"), reverted: body.reverted === true },
   });

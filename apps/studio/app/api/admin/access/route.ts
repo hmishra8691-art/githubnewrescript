@@ -169,7 +169,7 @@ export async function PUT(req: NextRequest) {
    * — "who shortened the session lifetime to five minutes" has to be
    * answerable.
    */
-  await audit({
+  await audit({ req,
     action: "workspace.access_policy_changed",
     userId: gate.userId, sessionId: gate.sessionId, customerId: gate.customerId,
     entity: "access_settings", entityId: gate.customerId,

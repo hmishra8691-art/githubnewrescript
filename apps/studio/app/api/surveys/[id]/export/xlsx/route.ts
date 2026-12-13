@@ -35,7 +35,7 @@ export async function GET(req: NextRequest, { params: paramsPromise }: { params:
    * route from the day it was written and nothing was ever written down, so
    * "who took a copy of this study, and when" had no answer.
    */
-  await audit({
+  await audit({ req,
     action: "survey.exported", userId: gate.user.userId, sessionId: gate.user.sessionId,
     surveyId: params.id, customerId: gate.user.customerId,
     entity: "survey_version", entityId: ver.id,

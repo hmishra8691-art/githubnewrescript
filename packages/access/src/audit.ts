@@ -339,7 +339,7 @@ export function describeEvent(r: AuditRow): string {
     case "user.ai_connection_changed": return `${who} set ${str(d.feature) || "an AI feature"} to ${d.mode === "user" ? `their own provider (${str(d.provider)}${d.model ? ` · ${str(d.model)}` : ""})` : "the platform's AI"}`;
 
     case "session.started": return `${who} started a session${d.device ? ` on ${str(d.device)}` : ""}`;
-    case "session.expired": return `${who}'s session expired after inactivity`;
+    case "session.expired": return `${who}'s session expired${d.device ? ` (${str(d.device)})` : ""}${d.lastSeenAt ? `; last active ${str(d.lastSeenAt).slice(0, 16).replace("T", " ")} UTC` : ""}`;
     case "session.revoked": return `${who} revoked ${target ? `${target}'s` : "a"} session`;
     case "session.taken_over": return `${who} signed in and displaced their previous session`;
 
@@ -420,7 +420,9 @@ export function describeEvent(r: AuditRow): string {
     case "analytics.schedule_run": return `${who} ran the report schedule “${str(d.name)}” now (${str(d.status)})`;
     case "analytics.theme_imported": return `${who} imported the PowerPoint master “${str(d.name)}” as a deck theme`;
     case "analytics.share_viewer_rules": return d.rules ? `${who} set who sees which part of a share link (${str(d.rules)} rule${d.rules === 1 ? "" : "s"})` : `${who} removed the viewer rules from a share link`;
-    case "analytics.share_accessed": return `A shared report “${str(d.name)}” was opened${d.viewer ? ` by ${str(d.viewer)}` : ""}`;
+    case "analytics.share_accessed": return d.denied
+      ? `The shared report “${str(d.name)}” was refused to ${d.viewer ? str(d.viewer) : "a visitor"}${d.why ? ` (${str(d.why)})` : ""}`
+      : `The shared report “${str(d.name)}” was opened${d.viewer ? ` by ${str(d.viewer)}` : " by a visitor"}`;
     case "analytics.export_failed": return `${who} tried to export “${str(d.name)}” as ${str(d.format || "").toUpperCase()} and the file could not be built (ref ${str(d.ref)})`;
     case "analytics.export_generated": return `${who} generated a ${str(d.format || "").toUpperCase()} export of “${str(d.name)}”`;
     case "analytics.report_downloaded": return `A ${str(d.format || "").toUpperCase()} of “${str(d.name)}” was downloaded${d.viewer ? ` by ${str(d.viewer)}` : " from a share link"}`;
