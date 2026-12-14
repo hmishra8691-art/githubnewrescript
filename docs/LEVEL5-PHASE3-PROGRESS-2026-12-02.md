@@ -1875,6 +1875,26 @@ Not done:
 - The memory of switched-off versions is per instance; a cold start reads those definitions once more.
 
 
+## The browser matrix never ran on Firefox or WebKit (14 December, 0376)
+
+The `browser matrix` workflow walks one respondent interview on Chromium, Firefox and WebKit. The Firefox and
+WebKit jobs have been red on every pull request. The log of one says "Playwright is not installed": the suites'
+loader (`scripts/lib/playwright.mjs`) accepted the Playwright package only if **Chromium** was installed, and each
+job installs only its own browser. So the walk has only ever run on Chromium; the two red jobs failed before
+opening a page.
+
+The loader now accepts the package when any of the three browsers is installed.
+
+Not done:
+
+- **Not run on Firefox or WebKit.** This workspace has Chromium only. The loader was checked with a browsers
+  folder holding only a WebKit build (accepted) and an empty one (refused, naming what it looked for). Whether the
+  interview itself passes on those two engines is unknown until the workflow runs; it has never been observed.
+- If the walk then fails on either engine, that is a first real finding about respondents on Safari or Firefox,
+  or a fault in the test, and is not fixed here.
+- The workflow is not a required check.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1993,3 +2013,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 13 December, 0373: access 137, Studio 1,421 (`securityLog.test.ts` 10, one new); Studio type-checks; auth audit 375 handlers, 0 problems. On production (read-only): migration 0126 recorded, 3,185 audit rows all sealed, 11 chains verified with nothing broken; the exported file (426 rows) checked for shape, order, seals and wording.
 - 13 December, 0374: Studio 1,430 (`auditWrite.test.ts` 8; `securityLog.test.ts` 11, one new), access 137, schema 20, engine 3,118, import 249, renderer 24, runtime 183; Studio type-checks; `pnpm audit:code` passes; Studio production build; browser `security-log-page-test.mjs` 15 and `security-headers-browser-test.mjs` 13 on the production server.
 - 13 December, 0375: Studio 1,438 (`opsAlert.test.ts` 3, `qualitySweep.test.ts` 5); Studio type-checks; `pnpm audit:code` passes. Not run in a browser or against a database.
+- 14 December, 0376: the loader launches Chromium here; with only a WebKit build present it accepts the package; with none it refuses. No suite was run on Firefox or WebKit.
