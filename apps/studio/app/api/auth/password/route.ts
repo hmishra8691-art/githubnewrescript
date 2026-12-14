@@ -7,6 +7,8 @@ import { audit } from "@/lib/guard";
 import { sendMail } from "@/lib/mail";
 import { passwordResetEmail } from "@rescript/mail";
 import { passwordTooShort, STAFF_PASSWORD_MIN } from "@/lib/passwordRule";
+import { passwordRefusalMessage } from "@/lib/sso/required";
+import { passwordRuleFor } from "@/lib/sso/requiredServer";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +59,16 @@ export async function POST(req: NextRequest) {
 
   const masked = account.email.replace(/(.{2}).*(@.*)/, "$1***$2");
   try {
+    /*
+     * SINGLE SIGN-ON REQUIRED (patch 3): an account that may not sign in with a password is not mailed a way to
+     * set one. The caller gets the same answer as ever; the security log says no link went out and why.
+     */
+    const rule = await passwordRuleFor(account);
+    if (!rule.allowed) {
+      await audit({ req, action: "user.password_reset_requested", userId: account.id, ipHash: ipHashOf(req), customerId: account.customer_id, detail: { mailed: false, reason: "sso_required" } });
+      return NextResponse.json(SAME_ANSWER);
+    }
+
     /* the same-answer contract holds here: a configuration problem is the
      * operator's to see in the log, never the caller's to infer from a
      * different response */
@@ -214,6 +226,13 @@ export async function PUT(req: NextRequest) {
   if (!row) return invalid();
   if (row.used_at) return invalid();
   if (Date.parse(row.expires_at) < Date.now()) return invalid();
+
+  /* a link mailed before the organisation switched passwords off is not a way round the switch */
+  const owner = await db.from("profiles").select("id, email, customer_id").eq("id", row.user_id).maybeSingle();
+  if (owner.data) {
+    const rule = await passwordRuleFor(owner.data as { id: string; email: string | null; customer_id: string | null });
+    if (!rule.allowed) return NextResponse.json({ error: passwordRefusalMessage(rule.reason), code: "sso_required" }, { status: 403 });
+  }
 
   const { setPassword } = await import("@/lib/authServer");
   const result = await setPassword(row.user_id, password);

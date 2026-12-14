@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { platformDb } from "@/lib/db";
 import { audit, isFailure, requireUser } from "@/lib/guard";
 import { checkOidcSettings } from "@/lib/sso/decide";
+import { canRequireSso } from "@/lib/sso/required";
+import { breakGlassCandidates } from "@/lib/sso/requiredServer";
 import {
   connectionView, forgetOidcConfigurations, loadConnection, missingMigration, sealClientSecret, setAttemptCookie, ssoRedirectUri,
   ssoUnavailable, startAttempt, CONNECTION_COLUMNS, type ConnectionRow,
@@ -17,8 +19,12 @@ export const runtime = "nodejs";
  *   GET                              the connection (never its secret), the redirect address to register at the
  *                                    provider, and whether this server can do single sign-on at all
  *   PUT { issuer, clientId, clientSecret? }   save the provider's details; an empty secret keeps the stored one
- *   PUT { mode: "off" | "allowed" }  switch it. "allowed" needs a verified domain and a test that passed with the
- *                                    settings as they are. "required" arrives with patch 3 and is refused here.
+ *   PUT { mode: "off" | "allowed" | "required" }
+ *                                    switch it. "allowed" needs a verified domain and a test that passed with the
+ *                                    settings as they are. "required" (passwords off, patch 3) needs those and a
+ *                                    break-glass account that would work: an active workspace administrator with
+ *                                    two-step sign-in set up (lib/sso/required.ts). Going back is never refused.
+ *   PUT { guestsMayUsePassword }     under "required": whether accounts outside the verified domains keep a password
  *   POST { action: "test" }          start a test sign-in: answers with the provider's address to open. Nobody is
  *                                    signed in by a test; its result is written to the connection and the log.
  *   ?workspace=<id>                  a platform administrator only
@@ -56,19 +62,39 @@ export async function PUT(req: NextRequest) {
   /* ---- the switch */
   if (body.mode !== undefined) {
     const mode = String(body.mode);
-    if (mode === "required") return noStore({ error: "\"Required\" is not available yet: it needs break-glass accounts, which arrive in a later update." }, 409);
-    if (mode !== "off" && mode !== "allowed") return noStore({ error: "mode is \"off\" or \"allowed\"." }, 400);
+    if (mode !== "off" && mode !== "allowed" && mode !== "required") return noStore({ error: "mode is \"off\", \"allowed\" or \"required\"." }, 400);
     if (!existing) return noStore({ error: "Enter the provider's details first." }, 409);
-    if (mode === "allowed") {
+    if (mode !== "off") {
       const view = connectionView(existing)!;
-      if (!view.testedWithCurrentSettings) return noStore({ error: "Run a test sign-in first. It has to pass with the settings as they are now." }, 409);
       const { count } = await db.from("sso_domains").select("id", { count: "exact", head: true }).eq("customer_id", scope.workspaceId).eq("status", "verified");
-      if (!count) return noStore({ error: "Verify at least one e-mail domain first: single sign-on only signs in addresses in a verified domain." }, 409);
+      if (mode === "allowed") {
+        if (!view.testedWithCurrentSettings) return noStore({ error: "Run a test sign-in first. It has to pass with the settings as they are now." }, 409);
+        if (!count) return noStore({ error: "Verify at least one e-mail domain first: single sign-on only signs in addresses in a verified domain." }, 409);
+      } else {
+        /* passwords off: refused unless somebody could still get in on the day the provider cannot be reached */
+        const cands = await breakGlassCandidates(scope.workspaceId);
+        if (cands.error) return noStore(cands.migration ? { error: "Requiring single sign-on needs migration 0128 applied to this database.", code: "migration_required" } : { error: cands.error }, cands.migration ? 503 : 500);
+        const may = canRequireSso({ verifiedDomains: count ?? 0, testedWithCurrentSettings: view.testedWithCurrentSettings, candidates: cands.rows });
+        if (!may.ok) return noStore({ error: may.error, code: "not_ready" }, 409);
+      }
     }
     const { data, error } = await db.from("sso_connections").update({ mode, updated_by: user.userId }).eq("id", existing.id).select(CONNECTION_COLUMNS).maybeSingle();
     if (error) return noStore({ error: error.message }, 500);
     if (existing.mode !== mode) {
       await audit({ req, action: "sso.mode_changed", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "sso_connection", entityId: existing.id, detail: { from: existing.mode, to: mode } });
+    }
+    return noStore({ ok: true, connection: connectionView(data as unknown as ConnectionRow) });
+  }
+
+  /* ---- accounts outside the organisation's domains, when single sign-on is required */
+  if (body.guestsMayUsePassword !== undefined) {
+    if (typeof body.guestsMayUsePassword !== "boolean") return noStore({ error: "guestsMayUsePassword is true or false." }, 400);
+    if (!existing) return noStore({ error: "Enter the provider's details first." }, 409);
+    const allowed = body.guestsMayUsePassword;
+    const { data, error } = await db.from("sso_connections").update({ guests_may_use_password: allowed, updated_by: user.userId }).eq("id", existing.id).select(CONNECTION_COLUMNS).maybeSingle();
+    if (error) return noStore({ error: error.message }, 500);
+    if ((existing.guests_may_use_password !== false) !== allowed) {
+      await audit({ req, action: "sso.guests_changed", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "sso_connection", entityId: existing.id, detail: { allowed } });
     }
     return noStore({ ok: true, connection: connectionView(data as unknown as ConnectionRow) });
   }

@@ -74,6 +74,11 @@ export const AUDIT_EVENTS = [
   "sso.test_passed",
   "sso.test_failed",
   "sso.login_refused",
+  /* single sign-on required (2026-12-14, migration 0128): who keeps a password for emergencies, such an account
+     signing in with it, and whether accounts outside the organisation's domains may still use a password */
+  "sso.break_glass_changed",
+  "sso.break_glass_login",
+  "sso.guests_changed",
   /*
    * The workspace access policy — session timeouts, lockout thresholds, the
    * baseline role. `public.access_settings` has been read on every login
@@ -323,6 +328,8 @@ export function describeEvent(r: AuditRow): string {
         unknown_account: "no such account", bad_password: "wrong password",
         bad_mfa_code: "right password, wrong two-step code", bad_recovery_code: "right password, wrong recovery code",
         mfa_replayed: "right password, a two-step code that was already used",
+        sso_required: "a password was tried, but the organisation signs in through single sign-on only",
+        sso_guest_refused: "right password, but the organisation allows sign-in through its single sign-on only",
       };
       const reason = why[str(d.reason)];
       return `A failed sign-in attempt for ${str(d.identifier) || "an account"}${reason ? ` (${reason})` : ""}`;
@@ -331,12 +338,23 @@ export function describeEvent(r: AuditRow): string {
     case "user.logged_out": return `${who} signed out`;
     case "user.profile_updated": return `${who} updated their profile`;
     case "user.password_changed": return `${who} changed their password`;
-    case "user.password_reset_requested": return `A password reset link was sent for ${who === "A user" || who === "The system" ? "an account" : who}`;
+    case "user.password_reset_requested": {
+      const whom = who === "A user" || who === "The system" ? "an account" : who;
+      /* `mailed: false` used to read "was sent" as well */
+      if (d.reason === "sso_required") return `A password reset link was asked for ${whom} and not sent: the organisation signs in through single sign-on only`;
+      return d.mailed === false ? `A password reset link was asked for ${whom}, but the e-mail could not be sent` : `A password reset link was sent for ${whom}`;
+    }
     case "user.password_reset_completed": return `${who} set a new password from a reset link${d.sessionsEnded ? "; every session on the account was ended" : ""}`;
     case "account.workspace_admin_granted": return `${who} made ${target || "an account"} a workspace administrator`;
     case "account.workspace_admin_revoked": return `${who} removed ${target || "an account"} as a workspace administrator`;
     case "sso.connection_saved": return `${who} saved the single sign-on provider (${str(d.issuer) || "?"})${d.secretChanged ? ", with a new client secret" : ""}${d.switchedOff ? "; single sign-on was switched off until it is tested again" : ""}`;
-    case "sso.mode_changed": return `${who} switched single sign-on from ${str(d.from) || "?"} to ${str(d.to) || "?"}`;
+    case "sso.mode_changed": {
+      const word = (m: unknown) => (m === "required" ? "required (passwords off)" : m === "allowed" ? "allowed (passwords also work)" : str(m) || "?");
+      return `${who} switched single sign-on from ${word(d.from)} to ${word(d.to)}`;
+    }
+    case "sso.break_glass_changed": return d.breakGlass ? `${who} made ${target || "an account"} a break-glass account: it keeps a password when single sign-on is required` : `${who} removed ${target || "an account"} as a break-glass account`;
+    case "sso.break_glass_login": return `${who} signed in with a password as a break-glass account, while the workspace requires single sign-on`;
+    case "sso.guests_changed": return d.allowed ? `${who} allowed accounts outside the organisation's e-mail domains to sign in with a password` : `${who} stopped accounts outside the organisation's e-mail domains from signing in with a password`;
     case "sso.test_passed": return `${who} ran a test sign-in through single sign-on and it passed`;
     case "sso.test_failed": return `${who} ran a test sign-in through single sign-on and it failed (${str(d.code).replace(/_/g, " ") || "?"})`;
     case "sso.login_refused": return `A sign-in through single sign-on was refused${d.identifier ? ` for ${str(d.identifier)}` : ""} (${str(d.code).replace(/_/g, " ") || "?"})`;
@@ -580,7 +598,7 @@ const ATTENTION: readonly AuditEvent[] = [
   "workspace.access_policy_changed",
   "project.deleted", "project.ownership_transferred", "lock.force_released",
   "responses.purged", "privacy.erasure", "api_key.created", "audit.purged",
-  "sso.domain_lost", "sso.domain_removed", "sso.connection_saved", "sso.mode_changed", "sso.test_failed", "sso.login_refused",
+  "sso.domain_lost", "sso.domain_removed", "sso.connection_saved", "sso.mode_changed", "sso.test_failed", "sso.login_refused", "sso.break_glass_changed", "sso.break_glass_login", "sso.guests_changed",
 ];
 export type AuditSeverity = "attention" | "normal";
 export function auditSeverity(action: string): AuditSeverity {

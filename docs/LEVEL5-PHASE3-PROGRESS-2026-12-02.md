@@ -2026,6 +2026,82 @@ Not done:
   be seen.
 
 
+## Single sign-on, patch 3 of 6: e-mail-first sign-in, "required", and break-glass accounts (14 December, 0381)
+
+Since 0380 the owner's test sign-in against Okta passed on production and single sign-on is switched on for one
+workspace ("allowed"). The owner reports that a real sign-in through Okta works. This patch adds the third state.
+
+**The three states.** Off: passwords only. Allowed: both. Required: for accounts whose address is in one of the
+workspace's verified domains, a ResLens password no longer signs in, cannot be reset by e-mail, cannot be redeemed
+from a reset link mailed earlier, and cannot be changed in the profile. The rule is about the account's OWN
+workspace, decided in `lib/sso/required.ts` and read from the database in `lib/sso/requiredServer.ts`.
+
+**Break-glass accounts** (migration 0128, one column: `profiles.sso_break_glass`). A workspace administrator who
+keeps a password for the day the identity provider cannot be reached. Its password sign-in always asks for
+ResLens's own two-step sign-in, from the day it is chosen, whatever the workspace's two-step policy says; that is
+also how it SETS two-step UP (the first password sign-in after being chosen walks through it), because there is
+no page for setting two-step up outside sign-in. Under "required", each such sign-in writes its own row in the
+security log (`sso.break_glass_login`, marked for attention).
+
+**Before "required" is accepted** the server checks: a verified domain, a test that passed with the settings as
+they are, and at least one break-glass account that would work (active, workspace administrator, two-step set
+up). Each refusal names the one thing to do. The last break-glass account that would work cannot be removed while
+single sign-on is required. Going back to "allowed" is never refused.
+
+**Accounts outside the verified domains** (an outside consultant) keep their password under "required" unless the
+workspace unticks that on the setup page; then they are refused, and told so only after their password proved
+right, so that a stranger cannot learn the account exists.
+
+**When the password is refused.** For an address in a verified domain: before the password is looked at, with
+"Your organisation signs in to ResLens through single sign-on". An address in that domain with no account gets
+the same answer. It is not counted as a failed attempt.
+
+**The sign-in page, e-mail first.** When an e-mail address is in the first box the page asks the server where it
+signs in (a new `probe` on `/api/auth/sso/start`: no request to the provider, no attempt). Allowed: a "Continue
+with single sign-on" button appears beside the password, and the address plus Enter with no password goes to the
+provider. Required: the password box goes away, the main button goes to the provider, and a small link brings the
+password box back for break-glass accounts. A password typed first is sent without asking; if the server refuses
+it the page switches over. A User ID is never asked about. The three field ids the older browser scripts use are
+unchanged.
+
+**The setup page** has a fourth step: the workspace's administrators, who is a break-glass account and whether
+each would work, the choice for outside accounts, and the switch (with a confirmation).
+
+**The security log** gains `sso.break_glass_changed`, `sso.break_glass_login`, `sso.guests_changed`; a refused
+password reads "a password was tried, but the organisation signs in through single sign-on only"; "switched
+single sign-on from allowed (passwords also work) to required (passwords off)". Also corrected: a reset link that
+was asked for and NOT mailed used to read "was sent".
+
+Not done:
+
+- **Not run against a database or a provider.** The decision is unit-tested and the pages are tested in a browser
+  with written API answers. The sign-in route, the reset route, the profile route, the connection route's switch
+  and the break-glass route have not been run: there is no PostgREST here. Nothing in this patch has been seen
+  working on staging or production.
+- **Migration 0128 is not applied anywhere.** Until it is, the break-glass list answers "needs migration 0128"
+  and "required" cannot be switched on; sign-in is unaffected.
+- **The sign-up hole is still open and matters more now.** Anyone who knows an organisation's name can still
+  create an account inside its workspace as an editor (found 14 December, not fixed). Under "required", such an
+  account with an outside address counts as an outside account and keeps its password, unless the workspace
+  unticks that choice. Until sign-up is fixed, a workspace that requires single sign-on should untick it.
+- **A break-glass account can stop working without anyone being stopped.** A platform administrator can remove
+  the workspace-administrator role from, or disable, the last break-glass account, and two-step sign-in can be
+  reset for it; none of those is refused. The setup page then shows a red warning, and a platform administrator
+  can switch the workspace back. Nobody is e-mailed.
+- **A User ID gives a little away.** Typing the User ID of an account held to single sign-on answers "use single
+  sign-on" without a password, which confirms that User ID exists. User IDs are sequential, so this is small; it
+  is not closed.
+- **Sessions are not ended when "required" is switched on.** Someone signed in with a password stays signed in
+  until that session ends in the usual way.
+- **Saving changed provider details still switches single sign-on off**, from "required" as from "allowed", so
+  passwords work again until it is tested and switched back. That is deliberate (untested settings must not be
+  the only way in) and it is written to the log.
+- **No separate page for the e-mail step.** Both boxes are still on one page; the password box is hidden only
+  after the server has said the organisation requires single sign-on. `/login/sso` remains.
+- **Accounts are still not created on first sign-in** (patch 4), SAML is patch 5, and the expiry warnings, setup
+  guide and Security Overview are patch 6.
+- **API keys are untouched.** "Required" is about people signing in; a workspace's API keys keep working.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2149,3 +2225,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 14 December, 0378: Postgres 16 with every migration applied (0127 twice), `scripts/sso-sql-test.sql` 21 of 21, `audit-log-sql-test.sql` 29 of 29; Studio 1,453 (`sso/domains.test.ts` 8, `sso/domainCheck.test.ts` 4, `workspaceScope.test.ts` 2), access 137; Studio type-checks; `pnpm audit:code` passes (378 handlers).
 - 14 December, 0379: Studio 1,480 (`sso/oidc.test.ts` 16, a real exchange against a provider the test starts; `sso/decide.test.ts` 11); access 137; Studio type-checks; `pnpm audit:code` passes (381 handlers); `pnpm audit:deps` 0 problems; Studio production build; browser on the production server: `sso-setup-page-test.mjs` 15 (run three times), `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13.
 - 14 December, 0380: Studio 1,482 (`sso/oidc.test.ts` 18, two new: a provider that does not decode the header, and a 401 challenge); the first of the two fails with the library's own header and passes with this one; Studio type-checks.
+- 14 December, 0381: Postgres 16, migration 0128 applied twice, `scripts/sso-sql-test.sql` 23 of 23 (two new); access 137; Studio 1,496 (`sso/required.test.ts` 8, `sso/signInStep.test.ts` 6); Studio type-checks; `pnpm audit:code` passes; Studio production build; browser on the production server, API answers written by the test: `sso-required-page-test.mjs` 16 (run twice), `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No route of this patch was run against a database.

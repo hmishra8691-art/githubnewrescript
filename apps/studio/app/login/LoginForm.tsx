@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { isSsoOutcomeCode, personMessage } from "@/lib/sso/messages";
+import { looksLikeEmail, probeFor, signInView, submitStep, type SsoProbe } from "@/lib/sso/signInStep";
 
 /**
  * SIGN IN.
@@ -11,6 +12,12 @@ import { isSsoOutcomeCode, personMessage } from "@/lib/sso/messages";
  * password and is still not in, so the screen has to answer three questions
  * without being asked — where is the other session, is it still being used,
  * and what do I do now.
+ *
+ * E-MAIL FIRST (2026-12-14, single sign-on patch 3). Once an e-mail address is in the first box the page asks the
+ * server where that address signs in. If its organisation uses single sign-on, a "Continue with single sign-on"
+ * button appears; if the organisation has switched passwords off, the password box goes away and the main button
+ * goes to the organisation's sign-in page. An address and Enter, with no password, is enough. Someone who types a
+ * password first is never held up by the question: the password is sent, and the server says if it is not allowed.
  */
 
 /** Why we are looking at this screen, when we arrived from somewhere else. */
@@ -92,6 +99,37 @@ export default function LoginForm() {
   const [mfaPass, setMfaPass] = React.useState<string | null>(null);
   /** shown once after setting the app up; the page waits until they are saved */
   const [recoveryCodes, setRecoveryCodes] = React.useState<string[] | null>(null);
+  /* single sign-on: what the server said about the address in the box, and a break-glass account asking for the password box */
+  const [probe, setProbe] = React.useState<SsoProbe | null>(null);
+  const [passwordInstead, setPasswordInstead] = React.useState(false);
+  const asked = React.useRef<string>("");
+
+  /** Ask where an address signs in. Any failure means "no single sign-on": the password form is always a safe answer. */
+  const ask = React.useCallback(async (raw: string): Promise<SsoProbe | null> => {
+    const email = raw.trim().toLowerCase();
+    if (!looksLikeEmail(email)) return null;
+    let answer: SsoProbe = { email, sso: false, required: false };
+    try {
+      const r = await fetch("/api/auth/sso/start", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, probe: true }) });
+      const d = (await r.json().catch(() => ({}))) as { sso?: boolean; required?: boolean };
+      answer = { email, sso: d.sso === true, required: d.sso === true && d.required === true };
+    } catch { /* treated as no single sign-on */ }
+    setProbe(answer);
+    return answer;
+  }, []);
+
+  /** Leave for the organisation's sign-in page. Comes back only when that could not be started. */
+  const goSso = async () => {
+    try {
+      const r = await fetch("/api/auth/sso/start", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: identifier.trim(), next }) });
+      const d = (await r.json().catch(() => ({}))) as { sso?: boolean; url?: string };
+      if (d.sso && typeof d.url === "string" && /^https:\/\//.test(d.url)) { window.location.href = d.url; return true; }
+      setError("Your organisation's sign-in page could not be reached just now. Try again in a moment.");
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
+    }
+    return false;
+  };
 
   /*
    * The query string is read from `window.location` in an effect rather than
@@ -137,6 +175,12 @@ export default function LoginForm() {
     setNotice(null);
     let leaving = false;
     try {
+      /* e-mail first: an address with no password is asked about, and goes to single sign-on where there is one */
+      if (!force && !mfa) {
+        let step = submitStep(identifier, password, probe, passwordInstead);
+        if (step === "ask") step = submitStep(identifier, password, await ask(identifier), passwordInstead);
+        if (step === "sso") { leaving = await goSso(); return; }
+      }
       /*
        * Deliberately a bare `fetch` rather than the `api()` helper: a 429
        * carries its wait in the `retry-after` HEADER and the helper hands back
@@ -196,6 +240,12 @@ export default function LoginForm() {
         return;
       }
 
+      /* the organisation switched passwords off, and this page had not asked yet (a password typed or filled in first) */
+      if (res.status === 403 && data?.code === "sso_required" && looksLikeEmail(identifier)) {
+        setProbe({ email: identifier.trim().toLowerCase(), sso: true, required: true });
+        setPasswordInstead(false);
+        setPassword("");
+      }
       setError(data?.error ?? `Sign-in failed (${res.status}).`);
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
@@ -209,6 +259,8 @@ export default function LoginForm() {
   const since = whenLabel(conflict?.existing.since);
   const lastActive = whenLabel(conflict?.existing.lastActive);
   const statusWord = conflict?.existing.status ? STATUS_WORDS[conflict.existing.status] : null;
+  const view = signInView(identifier, probe, passwordInstead);
+  const ssoDomain = probeFor(identifier, probe)?.email.split("@")[1] ?? "";
 
   return (
     <div className="auth-shell split">
@@ -314,10 +366,20 @@ export default function LoginForm() {
               autoFocus
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
+              onBlur={() => {
+                const v = identifier.trim().toLowerCase();
+                if (looksLikeEmail(v) && asked.current !== v) { asked.current = v; setPasswordInstead(false); void ask(v); }
+              }}
             />
           </div>
 
-          <div className="auth-field">
+          {!view.showPassword && (
+            <div className="auth-note info" data-testid="login-sso-required">
+              <strong>{ssoDomain}</strong> signs in to ResLens through its own single sign-on. Continue, and you will be sent to your organisation's sign-in page.
+            </div>
+          )}
+
+          <div className="auth-field" hidden={!view.showPassword}>
             <label htmlFor="login-password">Password</label>
             <input
               id="login-password"
@@ -358,9 +420,22 @@ export default function LoginForm() {
               data-testid="login-submit"
               disabled={busy || retryIn > 0}
             >
-              {busy ? "Signing in…" : retryIn > 0 ? `Try again in ${retryIn}s` : "Sign in"}
+              {busy ? "Signing in…" : retryIn > 0 ? `Try again in ${retryIn}s` : view.primary === "sso" ? "Continue with single sign-on" : "Sign in"}
             </button>
+            {view.offerSso && !mfa && (
+              <button className="btn" type="button" data-testid="login-sso-continue" disabled={busy}
+                onClick={async () => { setBusy(true); setError(null); const left = await goSso(); if (!left) setBusy(false); }}>
+                Continue with single sign-on
+              </button>
+            )}
           </div>
+          {view.offerPasswordInstead && (
+            <div style={{ marginTop: 8 }}>
+              <button type="button" className="ax-linkbtn" style={{ fontSize: 12.5 }} data-testid="login-password-instead" onClick={() => setPasswordInstead(true)}>
+                Use a password instead (emergency access accounts only)
+              </button>
+            </div>
+          )}
         </form>
 
         <div className="auth-alt">

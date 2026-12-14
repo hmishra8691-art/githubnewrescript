@@ -10,6 +10,9 @@ import {
 } from "@/lib/authServer";
 import { audit } from "@/lib/guard";
 import { secondFactor } from "@/lib/mfa";
+import { domainOfEmail } from "@/lib/sso/domains";
+import { passwordRefusalMessage } from "@/lib/sso/required";
+import { domainRequiresSso, passwordRuleFor } from "@/lib/sso/requiredServer";
 
 export const dynamic = "force-dynamic";
 
@@ -139,6 +142,21 @@ export async function POST(req: NextRequest) {
   // "no such account" and "wrong password" answer identically: the difference
   // is an account-enumeration oracle
   const GENERIC = "That User ID or email address and password do not match.";
+  /*
+   * SINGLE SIGN-ON REQUIRED (patch 3, lib/sso/required.ts). Decided BEFORE the password is looked at: where an
+   * organisation has switched passwords off, a password is not a credential, and checking it would keep it alive
+   * as something to guess. Saying "use single sign-on" for an address in such a domain gives nothing away: the
+   * sign-in page asks the same of any address, account or not, which is why an address with NO account in that
+   * domain gets the same answer here. It is not counted as a failed attempt: nothing was tried.
+   */
+  const SSO_ONLY = () => NextResponse.json({ error: passwordRefusalMessage("sso_required"), code: "sso_required" }, { status: 403 });
+  if (!account && identifier.kind === "email" && await domainRequiresSso(domainOfEmail(identifier.value))) return SSO_ONLY();
+  const rule = account ? await passwordRuleFor(account) : null;
+  if (account && rule && !rule.allowed && rule.reason === "sso_required") {
+    await audit({ req, action: "user.login_failed", userId: null, ipHash, customerId: account.customer_id, detail: { identifier: rawIdentifier, reason: "sso_required" } });
+    return SSO_ONLY();
+  }
+
   if (!account) {
     await recordAttempt({ identifier: throttleKey, ipHash, success: false, reason: "unknown_account" });
     await audit({ req, action: "user.login_failed", userId: null, ipHash, detail: { identifier: rawIdentifier, reason: "unknown_account" } });
@@ -175,8 +193,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  /*
+   * An account outside the organisation's domains, in a workspace that allows nobody in by password. Said only
+   * AFTER the password proved right: this address is not in a public domain, so answering earlier would tell a
+   * stranger that the account exists.
+   */
+  if (rule && !rule.allowed) {
+    await audit({ req, action: "user.login_failed", userId: null, ipHash, customerId: account.customer_id, detail: { identifier: rawIdentifier, reason: "sso_guest_refused" } });
+    return NextResponse.json({ error: passwordRefusalMessage("guest_refused"), code: "sso_guest_refused" }, { status: 403 });
+  }
+  /* the emergency route past single sign-on. A break-glass account is asked for ResLens's own two-step sign-in in
+     every state, whatever the workspace's policy: its first password sign-in after being chosen sets it up. */
+  const breakGlass = rule?.allowed === true && rule.breakGlass;
+
   /* ---------------------------------------------------------- 3b. the second factor (P1-07, lib/mfa.ts) */
-  const second = await secondFactor({ account: { id: account.id, email: account.email, role: account.role ?? null, customer_id: account.customer_id ?? null }, policy: policies.mfa, body: body ?? {}, ipHash, throttleKey, req });
+  const second = await secondFactor({ account: { id: account.id, email: account.email, role: account.role ?? null, customer_id: account.customer_id ?? null }, policy: rule?.allowed && rule.twoStep ? { ...policies.mfa, require: "everyone" } : policies.mfa, body: body ?? {}, ipHash, throttleKey, req });
   if (!second.pass) return second.response;
 
   /* ---------------------------------------------------------- 4. the session */
@@ -267,6 +298,8 @@ export async function POST(req: NextRequest) {
     userId: account.id, sessionId: result.session_id, ipHash, customerId: account.customer_id,
     detail: { device, identifierKind: identifier.kind },
   });
+  /* its own line in the security log, marked for attention: a password was used where single sign-on is the rule */
+  if (breakGlass) await audit({ req, action: "sso.break_glass_login", userId: account.id, sessionId: result.session_id, ipHash, customerId: account.customer_id, detail: { device } });
 
   // an invitation sent before this person had an account takes effect now (§22)
   const { data: claimed } = await db.rpc("rescript_claim_invitations", { p_user: account.id });
