@@ -66,7 +66,7 @@ export async function secondFactorCore(args: { account: Account; policy: MfaPoli
 
   const fail = async (reason: string, message: string) => {
     await deps.recordAttempt({ identifier: args.throttleKey, userId: account.id, ipHash: args.ipHash, success: false, reason });
-    await deps.audit({ action: "user.login_failed", userId: null, ipHash: args.ipHash, customerId: account.customer_id, detail: { reason } });
+    await deps.audit({ action: "user.login_failed", userId: null, ipHash: args.ipHash, customerId: account.customer_id, detail: { reason, identifier: account.email } });
     return deny(401, { error: message, code: reason, mfa: row ? "challenge" : "enrol" });
   };
 

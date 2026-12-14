@@ -151,3 +151,12 @@ test("sentences for the two events that were never written", () => {
   assert.equal(row("analytics.share_accessed", { name: "Wave 2" }, null), "The shared report “Wave 2” was opened by a visitor");
   assert.equal(row("analytics.share_accessed", { name: "Wave 2", denied: true }, null), "The shared report “Wave 2” was refused to a visitor");
 });
+
+test("a failed sign-in says for whom and why", () => {
+  const row = (detail: Record<string, unknown>) => describeEvent({ id: 1, action: "user.login_failed", entity: null, entityId: null, userId: null, detail, createdAt: "x" });
+  assert.equal(row({ identifier: "sarah@example.test", reason: "bad_password" }), "A failed sign-in attempt for sarah@example.test (wrong password)");
+  assert.equal(row({ identifier: "sarah@example.test", reason: "bad_mfa_code" }), "A failed sign-in attempt for sarah@example.test (right password, wrong two-step code)");
+  assert.equal(row({ identifier: "nobody", reason: "unknown_account" }), "A failed sign-in attempt for nobody (no such account)");
+  assert.equal(row({ reason: "bad_mfa_code" }), "A failed sign-in attempt for an account (right password, wrong two-step code)", "the row already on production");
+  assert.equal(row({ identifier: "x", reason: "something_new" }), "A failed sign-in attempt for x");
+});

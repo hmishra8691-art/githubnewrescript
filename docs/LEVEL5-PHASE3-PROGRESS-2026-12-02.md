@@ -1895,6 +1895,27 @@ Not done:
 - The workflow is not a required check.
 
 
+## A failed two-step sign-in says who, why and from where (14 December, 0377)
+
+Patches 0374 and 0375 are deployed. On production a sign-in now shows "Chrome on macOS" and "IN" in the security
+log's From column: the first sight of the request source on a real database. The row before it was wrong in
+three ways. It read "A failed sign-in attempt for an account", marked for review, with nothing under From. It was
+a wrong two-step code typed after a correct password.
+
+- The two-step step writes its rows from a library, not from the route, so it did not carry the request. It does
+  now, and its rows have a source.
+- The row names the account (its e-mail address, as a wrong-password row names what was typed).
+- The sentence says why: no such account, wrong password, right password and wrong two-step code, wrong recovery
+  code, or a two-step code already used. A reviewer can tell a mistyped code from a guessed password.
+
+Not done:
+
+- The row already on production keeps no account and no source; it now reads "... for an account (right
+  password, wrong two-step code)".
+- Not run against a database or in a browser; the sentences are unit-tested.
+- The other audit calls made from libraries (about a dozen) still carry no source.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2014,3 +2035,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 13 December, 0374: Studio 1,430 (`auditWrite.test.ts` 8; `securityLog.test.ts` 11, one new), access 137, schema 20, engine 3,118, import 249, renderer 24, runtime 183; Studio type-checks; `pnpm audit:code` passes; Studio production build; browser `security-log-page-test.mjs` 15 and `security-headers-browser-test.mjs` 13 on the production server.
 - 13 December, 0375: Studio 1,438 (`opsAlert.test.ts` 3, `qualitySweep.test.ts` 5); Studio type-checks; `pnpm audit:code` passes. Not run in a browser or against a database.
 - 14 December, 0376: the loader launches Chromium here; with only a WebKit build present it accepts the package; with none it refuses. No suite was run on Firefox or WebKit.
+- 14 December, 0377: access 137, Studio 1,439 (`securityLog.test.ts` 12, one new); Studio type-checks; auth audit 375 handlers, 0 problems. On production (read-only): the sign-in row of 14 December carries `source: { device, country }`.
