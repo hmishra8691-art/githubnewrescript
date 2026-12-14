@@ -23,7 +23,7 @@
     "@rescript/schema": "workspace:*",
     "@rescript/storage": "workspace:*",
     "@supabase/supabase-js": "^2.45.4",
-    "next": "^15.5.29",
+    "next": "^16.5.1",
     "react": "^19.1.10",
     "react-dom": "^19.1.10",
     "server-only": "^0.0.1"
