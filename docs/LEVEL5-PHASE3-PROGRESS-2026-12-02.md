@@ -1949,6 +1949,54 @@ Not done:
 - Whether a host other than Vercel lets the app make DNS lookups was not checked.
 
 
+## Single sign-on, patch 2 of 6: OpenID Connect sign-in, the test button and the setup page (14 December, 0379)
+
+A workspace administrator can now connect an OpenID Connect provider, test it, and switch single sign-on on
+beside passwords. A person whose address is in a verified domain of such a workspace can sign in through it.
+
+- **The exchange** (`lib/sso/oidc.ts`): authorization code with PKCE, a state and a nonce per attempt, the
+  library `openid-client` 6.9.1 (passes the dependency gate). The ID token's signature is checked against the
+  provider's keys: the library leaves that off for this flow, and the first run of the test showed a token signed
+  with a stranger's key being accepted. It is on now.
+- **Who may be signed in** (`lib/sso/decide.ts`): the address must be in a domain the connection's own workspace
+  has verified; the account must exist, be in that workspace and be active; after the first sign-in a person is
+  matched by the provider's id. Disabling an account in ResLens wins over the provider.
+- **Routes**: `/api/security/sso/connection` (the provider's details, the switch, the test), `/api/auth/sso/start`
+  (which provider an address signs in at) and `/api/auth/sso/callback` (the provider's answer). The client secret
+  is sealed with the server key and never returned. Every request to a provider goes through the guarded fetch,
+  which refuses private addresses. An attempt travels in a sealed cookie for ten minutes; nothing about it is
+  stored.
+- **Pages**: `/security/sso` (domains, provider, test, switch) and `/login/sso` (the address, then the provider),
+  with a link on the sign-in page. A redirect back carries a short code, never a sentence.
+- **Security log**: provider saved, mode changed, test passed, test failed, sign-in refused (with its reason),
+  and "signed in through single sign-on".
+- An SSO sign-in creates the ordinary session through `rescript_login`. Two-step codes are not asked.
+
+Not done:
+
+- **Not tried with a real provider.** No Okta, Entra or Google account was available. The exchange was run for
+  real against a provider the test starts on localhost (16 cases, including forged, expired and replayed
+  answers). Each provider's own quirks are untested until the owner connects one.
+- **The routes were not run against a database.** The decision, the exchange and the tables are tested; the
+  routes' own queries and the session creation after an SSO sign-in are not. The pages were run in a browser
+  with the API answers and the provider written by the test.
+- **Needs** migration 0127, `STUDIO_PUBLIC_URL` (the app's https address) and `INTEGRATIONS_SECRET_KEY` on the
+  server. Without them the setup page says what is missing.
+- **"Required" is refused** (patch 3). **New people are not created** on first sign-in (patch 4): they need an
+  invitation first. **SAML** is patch 5.
+- **An SSO sign-in always replaces an existing session.** The password form asks first; a redirect from the
+  provider has nobody to ask.
+- **`/api/auth/sso/start` is not rate-limited**, and it answers faster for an unknown domain than for a known
+  one (it contacts the provider), so timing can tell them apart.
+- **The provider's name and address are not copied to the account.** A changed address at the provider is kept on
+  the identity row only; the account's own e-mail is unchanged.
+- **Entra** sends the sign-in name, not a verified e-mail claim; it is accepted when it is shaped like an address
+  and its domain is verified for the workspace. Within one workspace its own identity administrator can therefore
+  sign in as any of that workspace's accounts, as with any SSO.
+- The session-creation code is a second copy of what the password route does, not shared with it.
+- `openid-client` adds `jose` and `oauth4webapi` to the Studio's dependencies.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2070,3 +2118,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 14 December, 0376: the loader launches Chromium here; with only a WebKit build present it accepts the package; with none it refuses. No suite was run on Firefox or WebKit.
 - 14 December, 0377: access 137, Studio 1,439 (`securityLog.test.ts` 12, one new); Studio type-checks; auth audit 375 handlers, 0 problems. On production (read-only): the sign-in row of 14 December carries `source: { device, country }`.
 - 14 December, 0378: Postgres 16 with every migration applied (0127 twice), `scripts/sso-sql-test.sql` 21 of 21, `audit-log-sql-test.sql` 29 of 29; Studio 1,453 (`sso/domains.test.ts` 8, `sso/domainCheck.test.ts` 4, `workspaceScope.test.ts` 2), access 137; Studio type-checks; `pnpm audit:code` passes (378 handlers).
+- 14 December, 0379: Studio 1,480 (`sso/oidc.test.ts` 16, a real exchange against a provider the test starts; `sso/decide.test.ts` 11); access 137; Studio type-checks; `pnpm audit:code` passes (381 handlers); `pnpm audit:deps` 0 problems; Studio production build; browser on the production server: `sso-setup-page-test.mjs` 15 (run three times), `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13.

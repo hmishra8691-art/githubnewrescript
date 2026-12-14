@@ -175,6 +175,13 @@ export default function SecurityPage() {
           <span className="muted"> — sign-ins, access changes, exports and deletions across your workspace</span>
         </p>
       )}
+      {/* the same people who may read the log may set up single sign-on (a workspace or platform administrator) */}
+      {canReadLog && (
+        <p style={{ fontSize: 14, margin: "4px 0 8px" }}>
+          <a href="/security/sso" data-testid="security-sso-link">Single sign-on</a>
+          <span className="muted"> — let your organisation sign in through its identity provider</span>
+        </p>
+      )}
 
       <div className="row" style={{ margin: "6px 0 10px" }}>
         <strong className="grow">Sessions on this account</strong>
