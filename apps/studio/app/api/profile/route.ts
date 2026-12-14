@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { countAcross, platformDb } from "@/lib/db";
 import { setPassword, verifyPassword } from "@/lib/authServer";
 import { audit, isFailure, requireUser } from "@/lib/guard";
+import { passwordRuleFor } from "@/lib/sso/requiredServer";
 import { passwordTooShort, PASSWORD_LENGTH_MESSAGE } from "@/lib/passwordRule";
 
 export const dynamic = "force-dynamic";
@@ -127,6 +128,10 @@ export async function PUT(req: NextRequest) {
 
   if (passwordTooShort(next)) return NextResponse.json({ error: PASSWORD_LENGTH_MESSAGE, problems: { newPassword: PASSWORD_LENGTH_MESSAGE } }, { status: 400 });
   if (next !== confirm) return NextResponse.json({ error: "The two passwords do not match.", problems: { confirmPassword: "The two passwords do not match." } }, { status: 400 });
+
+  /* single sign-on required (patch 3): there is no password to change for an account that may not use one */
+  const rule = await passwordRuleFor({ id: user.userId, email: user.email, customer_id: user.customerId });
+  if (!rule.allowed) return NextResponse.json({ error: "Your organisation signs in through single sign-on, so this account has no ResLens password to change.", code: "sso_required" }, { status: 409 });
 
   const verified = await verifyPassword(user.email, current);
   if (!verified) {

@@ -83,6 +83,11 @@ select pg_temp.check_eq('row-level security is on for all three, with no policy'
      from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relname in ('sso_connections','sso_domains','sso_identities')),
   'sso_connections:true:0 sso_domains:true:0 sso_identities:true:0');
 
+select pg_temp.check_eq('a signed-in database role cannot make itself a break-glass account (0128)',
+  has_column_privilege('authenticated', 'public.profiles', 'sso_break_glass', 'update')::text, 'false');
+select pg_temp.check_eq('nobody is a break-glass account unless made one',
+  (select column_default || '/' || is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'sso_break_glass'), 'false/NO');
+
 -- removing a workspace removes its SSO setup
 delete from public.customers where id = 'cccc3333-0000-0000-0000-00000000000a';
 select pg_temp.check_eq('a deleted workspace leaves no domain and no connection behind',

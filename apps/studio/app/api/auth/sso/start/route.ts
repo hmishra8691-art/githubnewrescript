@@ -10,8 +10,13 @@ export const runtime = "nodejs";
 /**
  * SINGLE SIGN-ON: WHERE DOES THIS ADDRESS SIGN IN? (2026-12-14; docs/SSO-DESIGN-2026-12-14.md, patch 2)
  *
- *   POST { email, next? }  ->  { sso: true, url }   the address's domain is verified for a workspace with single
- *                                                   sign-on switched on: open `url` (the workspace's provider)
+ *   POST { email, next? }  ->  { sso: true, url, required }
+ *                                                   the address's domain is verified for a workspace with single
+ *                                                   sign-on switched on: open `url` (the workspace's provider).
+ *                                                   `required`: that workspace has switched passwords off.
+ *   POST { email, probe: true }  ->  { sso: true, required }   the same question without starting anything: no
+ *                                                   request to the provider, no attempt. The sign-in page asks
+ *                                                   it to decide whether to show a password box (patch 3).
  *                          ->  { sso: false }       anything else: no such domain, not verified, switched off, a
  *                                                   provider that cannot be reached, a server not set up for it
  *
@@ -31,12 +36,14 @@ export async function POST(req: NextRequest) {
     if (!owner?.customer_id) return NO();
     const { row } = await loadConnection(owner.customer_id);
     if (!row || row.mode === "off" || row.protocol !== "oidc") return NO();
+    const required = row.mode === "required";
+    if (body?.probe === true) return NextResponse.json({ sso: true, required }, { headers: { "cache-control": "no-store" } });
     const started = await startAttempt(row, { purpose: "login", returnTo: safeReturnPath(body?.next) });
     if (!started.ok) {
       console.error("[rescript:sso] a sign-in could not be started", { connectionId: row.id, code: started.code, detail: started.detail.slice(0, 200) });
       return NO();
     }
-    const res = NextResponse.json({ sso: true, url: started.url }, { headers: { "cache-control": "no-store" } });
+    const res = NextResponse.json({ sso: true, url: started.url, required }, { headers: { "cache-control": "no-store" } });
     setAttemptCookie(res, started.cookie);
     return res;
   } catch (e) {

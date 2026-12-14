@@ -68,6 +68,7 @@ export function connectionView(c: ConnectionRow | null) {
     protocol: c.protocol, mode: c.mode, issuer: c.oidc_issuer, clientId: c.oidc_client_id,
     hasSecret: !!c.oidc_client_secret_sealed, secretSetAt: c.oidc_secret_set_at,
     testedAt: c.tested_at, testedWithCurrentSettings: !!c.tested_at && c.tested_settings_hash === currentSettingsHash(c),
+    guestsMayUsePassword: c.guests_may_use_password !== false,
     updatedAt: c.updated_at,
   };
 }

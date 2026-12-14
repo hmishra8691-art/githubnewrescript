@@ -11,6 +11,9 @@ import { api, useSession } from "@/lib/useSession";
  * provider's details, run a test sign-in, and only then switch it on. The page never shows the client secret after
  * it is saved, and a test signs nobody in.
  *
+ * A fourth, optional step (patch 3): make single sign-on the only way in. It asks for break-glass accounts first,
+ * workspace administrators who keep a password and two-step sign-in for the day the provider cannot be reached.
+ *
  * For a workspace administrator (their own workspace) or a platform administrator.
  */
 
@@ -22,7 +25,10 @@ interface DomainView {
 interface ConnectionView {
   protocol: string; mode: "off" | "allowed" | "required"; issuer: string | null; clientId: string | null;
   hasSecret: boolean; secretSetAt: string | null; testedAt: string | null; testedWithCurrentSettings: boolean;
+  guestsMayUsePassword?: boolean;
 }
+interface BreakGlassAccount { userId: string; name: string; email: string | null; status: string; workspaceAdmin: boolean; breakGlass: boolean; hasTwoStep: boolean; usable: boolean; you: boolean }
+interface BreakGlassPayload { accounts: BreakGlassAccount[]; usable: number }
 interface ConnectionPayload { connection: ConnectionView | null; redirectUri: string | null; unavailable: string | null }
 
 const STATUS_WORDS: Record<string, string> = { pending: "Waiting for the DNS record", verified: "Verified", lapsed: "No longer verified" };
@@ -41,6 +47,8 @@ export default function SsoSetupPage() {
   const [issuer, setIssuer] = React.useState("");
   const [clientId, setClientId] = React.useState("");
   const [secret, setSecret] = React.useState("");
+  const [glass, setGlass] = React.useState<BreakGlassPayload | null>(null);
+  const [glassError, setGlassError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
     const [d, c] = await Promise.all([api<{ domains: DomainView[] }>("/api/security/sso/domains"), api<ConnectionPayload>("/api/security/sso/connection")]);
@@ -56,6 +64,8 @@ export default function SsoSetupPage() {
       setIssuer((v) => v || c.data.connection?.issuer || "");
       setClientId((v) => v || c.data.connection?.clientId || "");
     } else if (c.status !== 401) setError(c.error);
+    const g = await api<BreakGlassPayload>("/api/security/sso/break-glass");
+    if (g.ok) { setGlass(g.data); setGlassError(null); } else if (g.status !== 401) { setGlass(null); setGlassError(g.error); }
   }, []);
 
   React.useEffect(() => { void load(); }, [load]);
@@ -104,10 +114,23 @@ export default function SsoSetupPage() {
     if (!r.ok) { setTestResult({ ok: false, text: r.error }); return; }
     window.location.href = r.data.url;
   });
-  const setMode = (mode: "off" | "allowed") => run("mode", async () => {
+  const setMode = (mode: "off" | "allowed" | "required") => run("mode", async () => {
+    if (mode === "required" && !window.confirm("Make single sign-on the only way in?\n\nPeople in your verified domains will no longer be able to sign in with a password or reset one. Break-glass accounts keep theirs. You can switch back at any time.")) return;
     const r = await api<{ connection: ConnectionView }>("/api/security/sso/connection", { method: "PUT", json: { mode } });
     if (!r.ok) { setError(r.error); return; }
-    setNote(mode === "allowed" ? "Single sign-on is on. People in your verified domains can use it; passwords still work." : "Single sign-on is off.");
+    setNote(mode === "required" ? "Single sign-on is now required. Passwords are off for people in your verified domains; break-glass accounts keep theirs."
+      : mode === "allowed" ? "Single sign-on is on. People in your verified domains can use it; passwords still work." : "Single sign-on is off.");
+    await load();
+  });
+  const setBreakGlass = (a: BreakGlassAccount, on: boolean) => run(`glass:${a.userId}`, async () => {
+    const r = await api<{ warning?: string }>("/api/security/sso/break-glass", { method: "PUT", json: { userId: a.userId, breakGlass: on } });
+    if (!r.ok) { setError(r.error); return; }
+    setNote(r.data.warning ?? (on ? `${a.name} is now a break-glass account.` : `${a.name} is no longer a break-glass account.`));
+    await load();
+  });
+  const setGuests = (allowed: boolean) => run("guests", async () => {
+    const r = await api("/api/security/sso/connection", { method: "PUT", json: { guestsMayUsePassword: allowed } });
+    if (!r.ok) { setError(r.error); return; }
     await load();
   });
 
@@ -124,7 +147,7 @@ export default function SsoSetupPage() {
       </div>
       <p className="muted" style={{ fontSize: 14, lineHeight: 1.55, maxWidth: 760, marginTop: 0 }}>
         Let people in your organisation sign in to ResLens through your identity provider (Okta, Microsoft Entra ID,
-        Google Workspace and others that speak OpenID Connect). Passwords keep working beside it.
+        Google Workspace and others that speak OpenID Connect). Passwords keep working beside it unless you choose otherwise in step 4.
       </p>
 
       {refused && <div className="auth-note err" data-testid="sso-refused">{refused}</div>}
@@ -208,17 +231,67 @@ export default function SsoSetupPage() {
           </div>
           <div className="row" style={{ gap: 8, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
             <span data-testid="sso-mode" data-mode={c?.mode ?? "off"}>
-              Single sign-on is <strong>{c?.mode === "allowed" ? "on (passwords also work)" : c?.mode === "required" ? "required" : "off"}</strong>.
+              Single sign-on is <strong>{c?.mode === "allowed" ? "on (passwords also work)" : c?.mode === "required" ? "required (passwords off)" : "off"}</strong>.
             </span>
-            {c?.mode === "allowed"
+            {c?.mode === "allowed" || c?.mode === "required"
               ? <button className="btn small danger" data-testid="sso-switch-off" disabled={busy !== null} onClick={() => void setMode("off")}>Switch off</button>
               : <button className="btn small primary" data-testid="sso-switch-on" disabled={busy !== null || !c?.testedWithCurrentSettings || verified === 0}
                   title={!c ? "Save the provider first" : verified === 0 ? "Verify a domain first" : !c.testedWithCurrentSettings ? "Run a test sign-in that passes first" : undefined}
                   onClick={() => void setMode("allowed")}>Switch on</button>}
           </div>
           <p className="muted" style={{ fontSize: 13, maxWidth: 760 }}>
-            Making single sign-on the only way in (passwords off) is not available yet. For now, people who are new to ResLens still need an invitation before single sign-on will sign them in.
+            Single sign-on signs in people who already have a ResLens account in this workspace. Creating accounts automatically on first sign-in is not available yet.
           </p>
+
+          {/* ---------------------------------------------------------------- 4. the only way in */}
+          <h2 style={{ fontSize: 16, margin: "22px 0 4px" }}>4. Make it the only way in (optional)</h2>
+          <p className="muted" style={{ fontSize: 14, maxWidth: 760, marginTop: 0 }}>
+            When single sign-on is required, people in your verified domains can no longer sign in with a ResLens password or reset one.
+            First choose at least one <strong>break-glass account</strong>: a workspace administrator who keeps a password, always with two-step sign-in,
+            so that somebody can still get in and switch this back on a day your identity provider cannot be reached. Every sign-in with one is marked in the security log.
+            A break-glass account sets two-step sign-in up the first time it signs in with its password after being chosen.
+          </p>
+          {glassError && <div className="auth-note err" data-testid="sso-glass-error">{glassError}</div>}
+          {glass && (
+            <table className="grid" data-testid="sso-glass" style={{ maxWidth: 760, fontSize: 13.5 }}>
+              <thead><tr><th>Workspace administrator</th><th>Two-step sign-in</th><th>Break-glass</th><th /></tr></thead>
+              <tbody>
+                {glass.accounts.length === 0 && <tr><td colSpan={4} className="muted">This workspace has no workspace administrator yet.</td></tr>}
+                {glass.accounts.map((a) => (
+                  <tr key={a.userId} data-testid="sso-glass-row" data-usable={a.usable ? "yes" : "no"}>
+                    <td>{a.name}{a.you ? " (you)" : ""}{a.email ? <div className="muted" style={{ fontSize: 12.5 }}>{a.email}</div> : null}</td>
+                    <td>{a.hasTwoStep ? "Set up" : (a.breakGlass ? "Not set up. It is set up the next time this account signs in with its password (not through single sign-on)." : "Not set up")}</td>
+                    <td>
+                      {!a.breakGlass ? "No" : a.usable ? <span className="chip on">Yes</span>
+                        : <span className="chip warn">Yes, but would not work: {a.status !== "active" ? "the account is disabled" : !a.workspaceAdmin ? "no longer a workspace administrator" : "two-step sign-in is not set up"}</span>}
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      <button className="btn small" data-testid="sso-glass-toggle" disabled={busy !== null || (!a.breakGlass && (!a.workspaceAdmin || a.status !== "active"))} onClick={() => void setBreakGlass(a, !a.breakGlass)}>
+                        {a.breakGlass ? "Remove" : "Make break-glass"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {c?.mode === "required" && glass && glass.usable === 0 && (
+            <div className="auth-note err" data-testid="sso-glass-none">No break-glass account would work right now. If your identity provider fails, nobody in this workspace can sign in. Fix one above, or switch back to "on (passwords also work)".</div>
+          )}
+          <label className="row" style={{ gap: 8, alignItems: "center", margin: "12px 0 0", fontSize: 14, maxWidth: 760 }}>
+            <input type="checkbox" data-testid="sso-guests" disabled={busy !== null || !c} checked={c?.guestsMayUsePassword !== false} onChange={(e) => void setGuests(e.target.checked)} />
+            <span>Accounts outside your verified domains (outside consultants, for example) may still sign in with a password and two-step sign-in rules as usual.</span>
+          </label>
+          <div className="row" style={{ gap: 8, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
+            {c?.mode === "required"
+              ? <button className="btn small" data-testid="sso-unrequire" disabled={busy !== null} onClick={() => void setMode("allowed")}>Allow passwords again</button>
+              : <button className="btn small danger" data-testid="sso-require" disabled={busy !== null || c?.mode !== "allowed" || !glass || glass.usable === 0}
+                  title={c?.mode !== "allowed" ? "Switch single sign-on on first" : !glass || glass.usable === 0 ? "Choose a break-glass account that has two-step sign-in set up first" : undefined}
+                  onClick={() => void setMode("required")}>Require single sign-on</button>}
+            <span className="muted" style={{ fontSize: 13 }}>
+              {c?.mode === "required" ? "Passwords are off for people in your verified domains." : c?.mode !== "allowed" ? "Switch single sign-on on first." : !glass || glass.usable === 0 ? "Choose a break-glass account with two-step sign-in set up first." : "Ready."}
+            </span>
+          </div>
         </>
       )}
     </div>
