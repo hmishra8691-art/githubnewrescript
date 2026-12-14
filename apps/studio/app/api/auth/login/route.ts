@@ -176,7 +176,7 @@ export async function POST(req: NextRequest) {
   }
 
   /* ---------------------------------------------------------- 3b. the second factor (P1-07, lib/mfa.ts) */
-  const second = await secondFactor({ account: { id: account.id, email: account.email, role: account.role ?? null, customer_id: account.customer_id ?? null }, policy: policies.mfa, body: body ?? {}, ipHash, throttleKey });
+  const second = await secondFactor({ account: { id: account.id, email: account.email, role: account.role ?? null, customer_id: account.customer_id ?? null }, policy: policies.mfa, body: body ?? {}, ipHash, throttleKey, req });
   if (!second.pass) return second.response;
 
   /* ---------------------------------------------------------- 4. the session */

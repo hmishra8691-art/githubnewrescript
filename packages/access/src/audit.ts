@@ -303,7 +303,17 @@ export function describeEvent(r: AuditRow): string {
     case "user.created": return `${who} created an account`;
     case "user.logged_in": return `${who} signed in`;
     case "user.login_blocked": return `${who} tried to sign in while another session was active`;
-    case "user.login_failed": return `A failed sign-in attempt for ${str(d.identifier) || "an account"}`;
+    /* the first row of this kind seen on production (2026-12-14) read "A failed sign-in attempt for an account":
+       a wrong two-step code, with neither the account nor the reason said. The password had been right. */
+    case "user.login_failed": {
+      const why: Record<string, string> = {
+        unknown_account: "no such account", bad_password: "wrong password",
+        bad_mfa_code: "right password, wrong two-step code", bad_recovery_code: "right password, wrong recovery code",
+        mfa_replayed: "right password, a two-step code that was already used",
+      };
+      const reason = why[str(d.reason)];
+      return `A failed sign-in attempt for ${str(d.identifier) || "an account"}${reason ? ` (${reason})` : ""}`;
+    }
     case "user.login_locked": return `${who}'s account was locked after ${str(d.failures) || "repeated"} failed sign-in attempts${d.until ? `, until ${str(d.until)}` : ""}`;
     case "user.logged_out": return `${who} signed out`;
     case "user.profile_updated": return `${who} updated their profile`;
