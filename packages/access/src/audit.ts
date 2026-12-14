@@ -89,6 +89,12 @@ export const AUDIT_EVENTS = [
    */
   "workspace.access_policy_changed",
   "workspace.ai_byok_policy_changed",
+  /* who enters a workspace (2026-12-14, migration 0129): an invitation mailed, withdrawn, used (written by the
+     database, in the transaction that moves or creates the account), or refused when used */
+  "workspace.member_invited",
+  "workspace.invitation_withdrawn",
+  "workspace.member_joined",
+  "workspace.join_refused",
 
   /* projects */
   "project.created",
@@ -410,6 +416,10 @@ export function describeEvent(r: AuditRow): string {
     case "project.deleted": return `${who} deleted ${d.title ? `the project “${str(d.title)}”` : "a project"}${d.code ? ` (${str(d.code)})` : ""}`;
     case "project.shared": return `${who} shared this project with ${target}${role ? ` as ${role}` : ""}${d.expiresAt ? `, until ${str(d.expiresAt).slice(0, 10)}` : ""}`;
     case "workspace.ai_byok_policy_changed": return `${who} ${d.allowed === false ? "turned off" : "turned on"} user-managed AI providers for ${str(d.workspace) || "a workspace"}`;
+    case "workspace.member_invited": return `${who} invited ${str(d.email) || "someone"} to the workspace${d.asAdmin ? " as a workspace administrator" : ""}${d.replaced ? " again (the earlier link no longer works)" : ""}`;
+    case "workspace.invitation_withdrawn": return `${who} withdrew the invitation to ${str(d.email) || "someone"}`;
+    case "workspace.member_joined": return `${who} joined the workspace by invitation${d.asAdmin ? ", as a workspace administrator" : ""}${d.newAccount ? " (a new account)" : d.movedFrom ? " (an existing account, moved from another workspace)" : ""}`;
+    case "workspace.join_refused": return `${who} tried to accept an invitation to the workspace and was refused (${d.reason === "owns_projects" ? "the account owns projects in its current workspace" : d.reason === "wrong_email" ? "the invitation is for another address" : str(d.reason) || "?"})`;
     case "workspace.access_policy_changed":
       return `${who} changed the workspace access policy${d.summary ? ` — ${str(d.summary)}` : ""}`;
     case "project.access_removed": return `${who} removed ${target}'s access`;
@@ -595,6 +605,7 @@ const ATTENTION: readonly AuditEvent[] = [
   "user.login_without_mfa", "user.password_reset_completed",
   "session.taken_over", "session.revoked",
   "account.disabled", "account.role_changed", "account.workspace_admin_granted",
+  "workspace.member_invited", "workspace.member_joined", "workspace.join_refused",
   "workspace.access_policy_changed",
   "project.deleted", "project.ownership_transferred", "lock.force_released",
   "responses.purged", "privacy.erasure", "api_key.created", "audit.purged",

@@ -58,6 +58,10 @@ const PUBLIC = {
   "auth/password/route.ts": "a password reset is for people who cannot sign in; answers identically for unknown addresses",
   "auth/logout/route.ts": "signing out must never fail, including from an already-dead session",
   "auth/heartbeat/route.ts": "validates the session cookie itself and answers 401 without the guard's shape",
+  "auth/workspace-invite/route.ts":
+    "asked by an invited person before they have an account or have signed in: the token from the mailed link "
+    + "(32 random bytes, stored only as a hash) is the credential. With it, it says which workspace invited which "
+    + "address; without it, nothing. It changes nothing: accepting is /api/workspace/join, which needs a session",
   "auth/sso/start/route.ts":
     "asked by someone who is not signed in yet: given an e-mail address it answers whether that address's domain "
     + "signs in through a workspace's identity provider, and where. It reads only which workspace has verified a "

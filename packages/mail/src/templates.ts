@@ -136,6 +136,48 @@ export function projectInvitationEmail(args: {
   return { subject: `${args.inviterName} invited you to “${args.projectTitle}”`, text, html };
 }
 
+/* -------------------------------------------------- workspace invitation */
+
+/**
+ * An invitation to join a WORKSPACE (2026-12-14): to become a member of an organisation's account, not a guest on
+ * one project. The link is the proof: sign-up does not verify an address, so the token in it, mailed to this
+ * address and to nobody else, is what shows the invitation reached the person it was for.
+ */
+export function workspaceInvitationEmail(args: {
+  inviterName: string;
+  workspaceName: string;
+  url: string;
+  expiresAt: string;
+  asAdmin: boolean;
+}): Rendered {
+  const expiry = `The invitation is for this e-mail address only and expires on ${new Date(args.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`;
+  const what = args.asAdmin ? `${args.workspaceName}'s workspace, as a workspace administrator` : `${args.workspaceName}'s workspace`;
+  const text = [
+    "Hello,",
+    "",
+    `${args.inviterName} has invited you to join ${what} in ResLens.`,
+    "",
+    "Open this link to accept. If you do not have a ResLens account yet, you can create one there:",
+    "",
+    args.url,
+    "",
+    expiry,
+    "",
+    "If you were not expecting this, you can ignore it: nothing happens unless the link is used.",
+    "",
+    SIG,
+  ].join("\n");
+  const html = shell(
+    `<p style="margin:0 0 12px">Hello,</p>` +
+      `<p style="margin:0"><strong>${escapeHtml(args.inviterName)}</strong> has invited you to join ` +
+      `<strong>${escapeHtml(args.workspaceName)}</strong>'s workspace in ResLens${args.asAdmin ? ", as a workspace administrator" : ""}.</p>` +
+      linkBlock(args.url, "Accept the invitation") +
+      `<p style="margin:20px 0 0">${escapeHtml(expiry)}</p>`,
+    "If you were not expecting this, you can ignore it: nothing happens unless the link is used.",
+  );
+  return { subject: `${args.inviterName} invited you to a ResLens workspace`, text, html };
+}
+
 /* -------------------------------------------------- respondent invitation */
 
 export function respondentInvitationEmail(args: {

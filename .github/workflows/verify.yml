@@ -159,3 +159,6 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/audit-log-sql-test.sql
       - name: Single sign-on tables, against the migrated database
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/sso-sql-test.sql
+      # 0129: sign-up must never join a workspace by its name; an invitation is the only way in
+      - name: Sign-up and workspace invitations, against the migrated database
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/workspace-invite-sql-test.sql

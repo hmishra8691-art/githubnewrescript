@@ -175,6 +175,12 @@ export default function SecurityPage() {
           <span className="muted"> — sign-ins, access changes, exports and deletions across your workspace</span>
         </p>
       )}
+      {canReadLog && (
+        <p style={{ fontSize: 14, margin: "4px 0 8px" }}>
+          <a href="/security/members" data-testid="security-members-link">Workspace members</a>
+          <span className="muted"> — who is in your workspace, and inviting someone into it</span>
+        </p>
+      )}
       {/* the same people who may read the log may set up single sign-on (a workspace or platform administrator) */}
       {canReadLog && (
         <p style={{ fontSize: 14, margin: "4px 0 8px" }}>

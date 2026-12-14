@@ -4,6 +4,7 @@ import { platformDb } from "@/lib/db";
 import { createAccount, deviceOf, ipHashOf, loadPolicies, setSessionCookie } from "@/lib/authServer";
 import { audit } from "@/lib/guard";
 import { passwordTooShort, PASSWORD_LENGTH_MESSAGE } from "@/lib/passwordRule";
+import { hashInviteToken, openInvitation } from "@/lib/workspace/inviteServer";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,10 @@ export const dynamic = "force-dynamic";
  * The generated User ID is returned so the signup screen can show it
  * immediately: it is the identifier a colleague will use to share a project
  * with this person, and it is the one thing on the form they did not choose.
+ *
+ * WHICH WORKSPACE (0129). Always a new one, named after the organisation typed (if any), unless the request
+ * carries a workspace invitation. Until 0129 typing an existing organisation's name joined its workspace, for
+ * anyone who knew the name.
  *
  * Signing up also signs you in, which means it goes through the same
  * single-session machinery as any other login.
@@ -55,8 +60,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Please correct the highlighted fields.", problems }, { status: 400 });
   }
 
+  /*
+   * A WORKSPACE INVITATION (0129). The link's token, for the address it was mailed to, is the only way a new
+   * account enters an existing workspace. It is checked here first so that a link that is no longer good is said
+   * BEFORE an account is made: otherwise the person would end up with an account in a workspace of their own and
+   * no idea why they cannot see their colleagues' work. The database checks it again when it creates the profile.
+   */
+  const joinToken = typeof body?.workspaceInvite === "string" ? body.workspaceInvite.trim() : "";
+  let joining: { workspaceName: string } | null = null;
+  if (joinToken) {
+    const inv = await openInvitation(joinToken);
+    if (inv === "migration" || !inv) {
+      return NextResponse.json({ error: "This invitation is no longer valid: it has expired, was withdrawn or has already been used. Ask for a new one, or create your account without it.", code: "invitation_invalid" }, { status: 410 });
+    }
+    if (inv.email !== email) {
+      return NextResponse.json({ error: `This invitation was sent to ${inv.email}. Create the account with that address.`, problems: { email: `The invitation is for ${inv.email}.` }, code: "invitation_wrong_email" }, { status: 400 });
+    }
+    joining = { workspaceName: inv.workspaceName };
+  }
+
   /* ---------------------------------------------------------- create */
-  const created = await createAccount({ email, password, fullName: name, organization, jobTitle });
+  const created = await createAccount({ email, password, fullName: name, organization: joining ? null : organization, jobTitle, workspaceInviteHash: joining ? hashInviteToken(joinToken) : null });
   if ("error" in created) {
     return NextResponse.json(
       { error: created.error, problems: created.status === 409 ? { email: created.error } : undefined },
@@ -156,6 +180,8 @@ export async function POST(req: NextRequest) {
     invitationAccepted: acceptedByToken
       ? { surveyId: acceptedByToken.survey_id ?? null, role: acceptedByToken.role ?? null }
       : null,
+    /* the workspace joined through an invitation, by name, so the page can say so */
+    workspaceJoined: joining?.workspaceName ?? null,
     signedIn: result?.outcome === "created",
   });
   if (result?.session_id) setSessionCookie(res, result.session_id, policies.session.absoluteLifetimeSeconds);

@@ -685,6 +685,10 @@
       "class": "platform",
       "why": "which provider user is which account (0127): sign-in"
     },
+    "workspace_invitations": {
+      "class": "platform",
+      "why": "who has been invited into which workspace (0129): read at sign-up, before the account belongs to any workspace"
+    },
     "settlement_differences": {
       "class": "platform",
       "why": "billing"

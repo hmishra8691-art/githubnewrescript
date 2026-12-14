@@ -21,8 +21,11 @@ interface SignedUp {
     organization?: string | null;
   };
   invitationsClaimed?: number;
+  workspaceJoined?: string | null;
   signedIn?: boolean;
 }
+/** A workspace invitation as /api/auth/workspace-invite describes it (0129). */
+interface WorkspaceInvite { workspace: string; email: string; asAdmin: boolean }
 
 type Problems = Record<string, string>;
 
@@ -40,6 +43,10 @@ export default function SignupPage() {
   const [invited, setInvited] = React.useState(false);
   const [inviteToken, setInviteToken] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
+  /* a workspace invitation (0129): the link's token, and what the server said it is for */
+  const [joinToken, setJoinToken] = React.useState<string | null>(null);
+  const [join, setJoin] = React.useState<WorkspaceInvite | null>(null);
+  const [joinProblem, setJoinProblem] = React.useState<string | null>(null);
 
   /*
    * THE INVITATION TOKEN IS SENT WITH THE FORM (0017).
@@ -68,6 +75,22 @@ export default function SignupPage() {
     } catch { setInvited(false); }
   }, []);
 
+  /*
+   * A WORKSPACE INVITATION (0129): `?join=<token>`. The address is the invitation's and cannot be changed, and
+   * there is no organisation to type: the account joins the inviting workspace. A link that is no longer good is
+   * said here, before anything is filled in, and the form then creates an ordinary account in its own workspace.
+   */
+  React.useEffect(() => {
+    let t: string | null = null;
+    try { t = new URLSearchParams(window.location.search).get("join"); } catch { /* no address to read */ }
+    if (!t || t.length < 20) return;
+    void (async () => {
+      const r = await api<WorkspaceInvite>(`/api/auth/workspace-invite?token=${encodeURIComponent(t)}`);
+      if (!r.ok) { setJoinProblem(r.error); return; }
+      setJoinToken(t); setJoin(r.data); setEmail(r.data.email);
+    })();
+  }, []);
+
   React.useEffect(() => {
     if (!copied) return;
     const id = window.setTimeout(() => setCopied(false), 2000);
@@ -86,7 +109,7 @@ export default function SignupPage() {
     setProblems({});
     const res = await api<SignedUp>("/api/auth/signup", {
       method: "POST",
-      json: { name, email, password, confirmPassword, organization, jobTitle, invite: inviteToken },
+      json: { name, email, password, confirmPassword, organization: join ? "" : organization, jobTitle, invite: inviteToken, ...(join && joinToken ? { workspaceInvite: joinToken } : {}) },
     });
     setBusy(false);
     if (res.ok) {
@@ -132,6 +155,9 @@ export default function SignupPage() {
             you can sign in with it or with your email address.
           </p>
 
+          {done.workspaceJoined && (
+            <div className="auth-note ok" data-testid="signup-joined">You have joined {done.workspaceJoined}&apos;s workspace.</div>
+          )}
           {claimed > 0 && (
             <div className="auth-note ok">
               You have been added to {claimed} project{claimed === 1 ? "" : "s"} you were invited to.
@@ -176,6 +202,12 @@ export default function SignupPage() {
             invitation was sent to and you will get access straight away.
           </div>
         )}
+        {join && (
+          <div className="auth-note info" data-testid="signup-join">
+            You have been invited to join <strong>{join.workspace}</strong>&apos;s workspace{join.asAdmin ? " as a workspace administrator" : ""}. Create your account for {join.email} to accept.
+          </div>
+        )}
+        {joinProblem && <div className="auth-note err" data-testid="signup-join-problem">{joinProblem} You can still create an account below; it will have a workspace of its own.</div>}
         {error && <div className="auth-note err">{error}</div>}
 
         <form onSubmit={submit} noValidate>
@@ -202,8 +234,10 @@ export default function SignupPage() {
               type="email"
               autoComplete="email"
               value={email}
+              readOnly={!!join}
               onChange={(e) => { setEmail(e.target.value); clearProblem("email"); }}
             />
+            {join && <div className="muted" style={{ fontSize: 12.5 }}>The invitation is for this address.</div>}
             {problems.email && <div className="err">{problems.email}</div>}
           </div>
 
@@ -237,7 +271,7 @@ export default function SignupPage() {
             {problems.confirmPassword && <div className="err">{problems.confirmPassword}</div>}
           </div>
 
-          <div className={`auth-field${problems.organization ? " bad" : ""}`}>
+          <div className={`auth-field${problems.organization ? " bad" : ""}`} hidden={!!join}>
             <label htmlFor="signup-organization">Organization <span className="muted">(optional)</span></label>
             <input
               id="signup-organization"
@@ -248,6 +282,9 @@ export default function SignupPage() {
               onChange={(e) => { setOrganization(e.target.value); clearProblem("organization"); }}
             />
             {problems.organization && <div className="err">{problems.organization}</div>}
+            <div className="muted" style={{ fontSize: 12.5 }} data-testid="signup-organization-note">
+              This names a new workspace of your own. To join your organisation&apos;s existing workspace, ask its administrator to invite you.
+            </div>
           </div>
 
           <div className={`auth-field${problems.jobTitle ? " bad" : ""}`}>

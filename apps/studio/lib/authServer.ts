@@ -267,6 +267,12 @@ export async function createAccount(args: {
   fullName: string;
   organization?: string | null;
   jobTitle?: string | null;
+  /**
+   * SHA-256 (hex) of a workspace invitation's token (0129). The database's sign-up trigger joins the inviting
+   * workspace when it names an open invitation for this same address, and ignores it otherwise. It is the only
+   * way a new account enters an existing workspace: the organisation's name no longer does.
+   */
+  workspaceInviteHash?: string | null;
 }): Promise<{ userId: string } | { error: string; status: number }> {
   const db = platformDb();
   const { data, error } = await db.auth.admin.createUser({
@@ -277,6 +283,7 @@ export async function createAccount(args: {
       full_name: args.fullName,
       organization: args.organization ?? null,
       job_title: args.jobTitle ?? null,
+      ...(args.workspaceInviteHash ? { workspace_invite: args.workspaceInviteHash } : {}),
     },
   });
   if (error) {
