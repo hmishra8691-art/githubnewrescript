@@ -10,6 +10,7 @@ import { decideProjectGate, type AccessRow, type MemberRow } from "./projectAcce
 import { draftWriteVerdict } from "@rescript/engine";
 import { clientDb, platformDb, surveyDb, type Db } from "./db";
 import { AUDIT_FAILURE_TAG, addressHashOf, sourceOf, writeAuditRow } from "./auditWrite";
+import { auditFailureMail, newOpsAlertState, opsAlertAddress, opsAlertDecision } from "./opsAlert";
 
 /**
  * THE GATE. Every authenticated request in the Studio passes through here.
@@ -553,6 +554,26 @@ export async function audit(args: {
   const result = await writeAuditRow(() => platformDb().from("audit_logs").insert(row));
   if (!result.ok) {
     console.error(AUDIT_FAILURE_TAG, { action: args.action, userId: args.userId, surveyId: args.surveyId ?? null, attempts: result.attempts, error: result.error });
+    void alertAuditFailure({ action: args.action, userId: args.userId, surveyId: args.surveyId ?? null, attempts: result.attempts, error: result.error ?? "unknown error" });
+  }
+}
+
+const opsAlerts = newOpsAlertState();
+
+/** Tells the operations address (OPS_ALERT_EMAIL) that a row was lost: one message an hour, never throws. */
+async function alertAuditFailure(f: { action: string; userId: string | null; surveyId: string | null; attempts: number; error: string }): Promise<void> {
+  try {
+    const to = opsAlertAddress(process.env);
+    if (!to) return;
+    const d = opsAlertDecision(opsAlerts, "audit_write", Date.now());
+    if (!d.send) return;
+    const mail = auditFailureMail({ ...f, heldSinceLast: d.heldSinceLast, at: new Date() });
+    /* loaded here, not at the top: the mail module is not needed by the other guards */
+    const { sendMail } = await import("./mail");
+    const sent = await sendMail({ to, subject: mail.subject, text: mail.text, kind: "alert" });
+    if (!sent.sent) console.error("[rescript:audit] the operations alert was not sent", { reason: sent.reason });
+  } catch (e) {
+    console.error("[rescript:audit] the operations alert was not sent", { error: (e as Error).message });
   }
 }
 
