@@ -32,12 +32,17 @@ interface Tamper {
   authMethods?: string[];
   discoveryIssuer?: string;
   dropIdToken?: boolean;
+  /** what Okta does: compares the secret in the Authorization header as sent, without percent-decoding it */
+  noDecode?: boolean;
+  /** answer a bad secret the way Okta does: 401 with a WWW-Authenticate challenge */
+  challenge?: boolean;
 }
 let tamper: Tamper = {};
 let person: Record<string, unknown> = {};
 const codes = new Map<string, { challenge: string; nonce: string; redirectUri: string; used: boolean }>();
 const seen: { tokenAuth: string[] } = { tokenAuth: [] };
-const CLIENT_ID = "reslens-test-client", CLIENT_SECRET = "s3cret-" + "x".repeat(24);
+/* shaped like a real provider's secret: Okta's are letters, digits, "-" and "_" */
+const CLIENT_ID = "0oa1test_client-id", CLIENT_SECRET = "aB3-dE_fG.h~" + "x".repeat(24);
 
 let server: Server;
 let ISSUER = "";
@@ -59,8 +64,12 @@ before(async () => {
       const form = new URLSearchParams(await body(req));
       const basic = req.headers.authorization?.startsWith("Basic ") ? Buffer.from(req.headers.authorization.slice(6), "base64").toString() : null;
       seen.tokenAuth.push(basic ? "basic" : form.get("client_secret") ? "post" : "none");
-      const offered = basic ? decodeURIComponent(basic.split(":")[1] ?? "") : form.get("client_secret");
-      if (offered !== CLIENT_SECRET) return json(401, { error: "invalid_client", error_description: "bad secret" });
+      const rawSecret = basic ? basic.slice(basic.indexOf(":") + 1) : null;
+      const offered = basic ? (tamper.noDecode ? rawSecret : decodeURIComponent((rawSecret ?? "").replace(/\+/g, " "))) : form.get("client_secret");
+      if (offered !== CLIENT_SECRET) {
+        if (tamper.challenge) { res.writeHead(401, { "content-type": "application/json", "www-authenticate": 'Basic realm="provider"' }); return res.end(JSON.stringify({ error: "invalid_client" })); }
+        return json(401, { error: "invalid_client", error_description: "bad secret" });
+      }
       if (tamper.tokenError) return json(tamper.tokenError.status, tamper.tokenError.body);
       const c = codes.get(form.get("code") ?? "");
       if (!c || c.used) return json(400, { error: "invalid_grant", error_description: "unknown or used code" });
@@ -248,4 +257,21 @@ test("requests to the provider go through the fetch it is given", async () => {
   assert.deepEqual(asked, [`${ISSUER}/.well-known/openid-configuration`]);
   const refusing = await beginOidc(settings({ clientId: "another" }), REDIRECT, { ...opts, fetch: (async () => { throw Object.assign(new Error("private"), { name: "EndpointRefused" }); }) as typeof fetch });
   assert.equal(!refusing.ok && refusing.code, "provider_misconfigured");
+});
+
+test("a provider that does not decode the Authorization header (Okta) still gets the right secret", async () => {
+  tamper.noDecode = true;
+  const b = await start();
+  const r = await completeOidc(settings(), providerSendsBack(b.url), b.attempt, opts);
+  assert.equal(r.ok, true, !r.ok ? `${r.code}: ${r.detail}` : "");
+  assert.deepEqual(seen.tokenAuth, ["basic"]);
+});
+
+test("a wrong secret answered with a 401 challenge, as Okta answers it, is named as the client's id or secret", async () => {
+  tamper.challenge = true;
+  const wrong = settings({ clientSecret: "not-the-secret" });
+  const b = await start(wrong);
+  const r = await completeOidc(wrong, providerSendsBack(b.url), b.attempt, opts);
+  assert.equal(!r.ok && r.code, "provider_refused");
+  assert.match(!r.ok ? r.message : "", /did not accept ResLens's client ID or secret/);
 });
