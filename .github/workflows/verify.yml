@@ -157,3 +157,5 @@ jobs:
       # 0126: the audit log's promises are triggers, an index and a policy, so they are tested where those run
       - name: The security audit log, against the migrated database
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/audit-log-sql-test.sql
+      - name: Single sign-on tables, against the migrated database
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/sso-sql-test.sql
