@@ -673,6 +673,18 @@
       "class": "platform",
       "why": "schema bookkeeping \u2014 exists in every database"
     },
+    "sso_connections": {
+      "class": "platform",
+      "why": "a workspace's identity provider for staff sign-in (0127): read at sign-in, before any client database is known"
+    },
+    "sso_domains": {
+      "class": "platform",
+      "why": "which workspace owns which e-mail domain (0127): read at sign-in, before any client database is known"
+    },
+    "sso_identities": {
+      "class": "platform",
+      "why": "which provider user is which account (0127): sign-in"
+    },
     "settlement_differences": {
       "class": "platform",
       "why": "billing"
