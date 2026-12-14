@@ -1846,6 +1846,35 @@ Not done:
 - The other eight events of the vocabulary that nothing writes are unchanged.
 
 
+## An e-mail when an audit row is lost; the quality sweep stops re-reading rows it will not assess (13 December, 0375)
+
+Two things from the production server's own output.
+
+- **A lost audit row now reaches a person.** 0374 made the failure visible in the server's output, which the
+  hosting platform keeps for about a day and tells nobody about. If `OPS_ALERT_EMAIL` is set, the app mails that
+  address: the event, the account and project ids, the database's words, and where to look. One message an hour.
+- **The quality sweep read the same 99 full responses every five minutes** and assessed none: they belong to
+  surveys whose quality checks are off. Each run took 4 to 6 seconds, and 100 such rows would have filled the
+  sweep's window and kept every other row from being reached. The sweep now reads a light head of up to 1,000
+  waiting rows (no answers), reads in full only the rows it will assess, and remembers for an hour that a
+  deployed version has checks off, so that version's definition is not downloaded again each run.
+
+Not done:
+
+- **`OPS_ALERT_EMAIL` has to be set** in the hosting platform's environment, and mail has to be configured.
+  Unset, nothing is mailed.
+- **The alert was not sent for real.** The limit, the address check and the message are unit-tested; the path
+  through the mail provider was not run.
+- **One an hour is per running instance.** Several instances can each send one in the same hour: the limit is
+  kept in memory, because a limit kept in the database would fail together with the database.
+- **If mail is what is broken, there is no alert.**
+- **The sweep was not run against a database.** The choice of rows is unit-tested; the two queries were not.
+- **The sweep still looks at the switched-off rows' heads on every run** (ids only). They are not marked as
+  looked at: `quality` stays null, so they are assessed if the survey is redeployed with checks on.
+- **Beyond 1,000 waiting switched-off rows** the window fills again and rows behind them are not reached.
+- The memory of switched-off versions is per instance; a cold start reads those definitions once more.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -1963,3 +1992,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 13 December, 0372 (security log): Postgres 16, every migration applied (0002 onward twice), `scripts/audit-log-sql-test.sql` 29 of 29 (run twice), `scripts/access-sql-test.sql` 44 of 44; 320 rows inserted from eight sessions at once took 320 distinct chain positions and verified; backfill run on four old-style rows. Access 137, Studio 1,420 (`securityLog.test.ts` 9), schema 20, engine 3,118, import 249, renderer 24, runtime 183; Studio type-checks; `pnpm audit:code` passes (375 handlers); Studio production build; browser `scripts/security-log-page-test.mjs` 14 (the real page, API answers written by the test). The route was not run against a database.
 - 13 December, 0373: access 137, Studio 1,421 (`securityLog.test.ts` 10, one new); Studio type-checks; auth audit 375 handlers, 0 problems. On production (read-only): migration 0126 recorded, 3,185 audit rows all sealed, 11 chains verified with nothing broken; the exported file (426 rows) checked for shape, order, seals and wording.
 - 13 December, 0374: Studio 1,430 (`auditWrite.test.ts` 8; `securityLog.test.ts` 11, one new), access 137, schema 20, engine 3,118, import 249, renderer 24, runtime 183; Studio type-checks; `pnpm audit:code` passes; Studio production build; browser `security-log-page-test.mjs` 15 and `security-headers-browser-test.mjs` 13 on the production server.
+- 13 December, 0375: Studio 1,438 (`opsAlert.test.ts` 3, `qualitySweep.test.ts` 5); Studio type-checks; `pnpm audit:code` passes. Not run in a browser or against a database.
