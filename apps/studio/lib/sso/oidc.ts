@@ -72,7 +72,7 @@ async function configuration(s: OidcSettings, o: OidcOptions): Promise<oidc.Conf
   options.execute = o.allowInsecure ? [oidc.enableNonRepudiationChecks, oidc.allowInsecureRequests] : [oidc.enableNonRepudiationChecks];
   /* the provider says how its token endpoint wants the secret; where it says nothing, the standard's default is
      the Authorization header. An app registered for one method refuses the other (Okta does). */
-  let config = await oidc.discovery(new URL(s.issuer), s.clientId, undefined, oidc.ClientSecretBasic(s.clientSecret), options);
+  let config = await oidc.discovery(new URL(s.issuer), s.clientId, undefined, basicAuth(s.clientSecret), options);
   const methods = config.serverMetadata().token_endpoint_auth_methods_supported;
   if (Array.isArray(methods) && !methods.includes("client_secret_basic") && methods.includes("client_secret_post")) {
     config = await oidc.discovery(new URL(s.issuer), s.clientId, undefined, oidc.ClientSecretPost(s.clientSecret), options);
@@ -80,6 +80,22 @@ async function configuration(s: OidcSettings, o: OidcOptions): Promise<oidc.Conf
   if (configs.size > 200) configs.clear();
   configs.set(key, { at: Date.now(), config });
   return config;
+}
+
+/**
+ * The client's id and secret in the Authorization header.
+ *
+ * Not the library's own `ClientSecretBasic`: that one percent-encodes `-`, `_` and `.` (as `%2D`, `%5F`, `%2E`),
+ * which the standard allows and which a provider that does not decode the header reads as a different secret.
+ * Okta's secrets are full of `-` and `_`, and the first test against a real Okta account (14 December 2026) was
+ * refused at the token request for exactly this. Here only what has to be encoded is encoded, so a secret made of
+ * letters, digits, `-`, `_`, `.` and `~` travels as it is: right for a provider that decodes and for one that does not.
+ */
+function basicAuth(clientSecret: string): oidc.ClientAuth {
+  const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
+  return (_as, client, _body, headers) => {
+    headers.set("authorization", `Basic ${Buffer.from(`${enc(client.client_id)}:${enc(clientSecret)}`).toString("base64")}`);
+  };
 }
 
 /** Forget what was read from providers (after a connection's settings change; and between tests). */
@@ -92,6 +108,10 @@ function failure(e: unknown, during: "discovery" | "exchange"): { ok: false; cod
   const detail = [err.name, err.code, err.error, err.error_description ?? err.message, err.cause?.code ?? err.cause?.message].filter(Boolean).join(" | ").slice(0, 400);
   const code = String(err.code ?? "");
   /* the provider answered the browser or the token request with an OAuth error of its own */
+  /* the token request was answered 401 with a challenge: the provider did not accept the client's id and secret */
+  if (code === "OAUTH_WWW_AUTHENTICATE_CHALLENGE") {
+    return { ok: false, code: "provider_refused", detail, message: "The identity provider did not accept ResLens's client ID or secret. An administrator needs to check them on the single sign-on page." };
+  }
   if (err.name === "AuthorizationResponseError" || err.name === "ResponseBodyError" || err.error) {
     const said = String(err.error ?? "");
     return {

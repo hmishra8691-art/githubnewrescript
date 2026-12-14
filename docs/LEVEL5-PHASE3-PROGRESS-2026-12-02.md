@@ -1997,6 +1997,35 @@ Not done:
 - `openid-client` adds `jose` and `oauth4webapi` to the Studio's dependencies.
 
 
+## Single sign-on: the first test against a real Okta account, and the client secret's encoding (14 December, 0380)
+
+Patches 0378 and 0379 are deployed and migration 0127 is applied on production. The owner set single sign-on up
+on the live site against an Okta account. What that showed:
+
+- **Worked on production, for the first time against a real database and real DNS:** claiming a domain, the TXT
+  record, the lookup ("No TXT record was found" until it was there), verification of the domain, saving the
+  provider, and the trip to Okta's sign-in page.
+- **Failed:** the test sign-in came back "The identity provider's answer could not be verified". The security
+  log's row for it says the token request was answered 401 with a `WWW-Authenticate` challenge: Okta did not
+  accept the client's id and secret.
+
+The likely cause, fixed here: the library's own way of putting the secret in the `Authorization` header
+percent-encodes `-`, `_` and `.` (`%2D`, `%5F`, `%2E`). The standard allows it; a provider that does not decode
+the header reads a different secret. Okta's secrets are made of letters, digits, `-` and `_`. The header is now
+built here, encoding only what has to be encoded.
+
+Also: a 401 challenge at the token request is reported as "did not accept ResLens's client ID or secret", not as
+an answer that could not be verified.
+
+Not done:
+
+- **Not confirmed against Okta.** A mistyped secret produces the same refusal, so the encoding is the likely
+  cause, not a proven one. The new test shows the old header failing, and the new one passing, against a provider
+  that does not decode. The owner's next test sign-in is the confirmation.
+- Whether Okta's sign-in then passes the remaining checks (the address's domain, a matching account) is still to
+  be seen.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2119,3 +2148,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 14 December, 0377: access 137, Studio 1,439 (`securityLog.test.ts` 12, one new); Studio type-checks; auth audit 375 handlers, 0 problems. On production (read-only): the sign-in row of 14 December carries `source: { device, country }`.
 - 14 December, 0378: Postgres 16 with every migration applied (0127 twice), `scripts/sso-sql-test.sql` 21 of 21, `audit-log-sql-test.sql` 29 of 29; Studio 1,453 (`sso/domains.test.ts` 8, `sso/domainCheck.test.ts` 4, `workspaceScope.test.ts` 2), access 137; Studio type-checks; `pnpm audit:code` passes (378 handlers).
 - 14 December, 0379: Studio 1,480 (`sso/oidc.test.ts` 16, a real exchange against a provider the test starts; `sso/decide.test.ts` 11); access 137; Studio type-checks; `pnpm audit:code` passes (381 handlers); `pnpm audit:deps` 0 problems; Studio production build; browser on the production server: `sso-setup-page-test.mjs` 15 (run three times), `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13.
+- 14 December, 0380: Studio 1,482 (`sso/oidc.test.ts` 18, two new: a provider that does not decode the header, and a 401 challenge); the first of the two fails with the library's own header and passes with this one; Studio type-checks.
