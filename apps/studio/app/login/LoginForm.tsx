@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import { isSsoOutcomeCode, personMessage } from "@/lib/sso/messages";
 
 /**
  * SIGN IN.
@@ -102,6 +103,9 @@ export default function LoginForm() {
     const params = new URLSearchParams(window.location.search);
     const reason = params.get("reason");
     if (reason && REASONS[reason]) setNotice(REASONS[reason]);
+    /* sent back from single sign-on with a short code (never a sentence in the address) */
+    const sso = params.get("sso");
+    if (isSsoOutcomeCode(sso)) setError(personMessage(sso));
     const target = params.get("next");
     // only same-origin paths, and "//evil.example" is a URL, not a path
     if (target && target.startsWith("/") && !target.startsWith("//")) setNext(target);
@@ -360,6 +364,7 @@ export default function LoginForm() {
         </form>
 
         <div className="auth-alt">
+          <a href={`/login/sso${next && next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`} data-testid="login-sso">Sign in with single sign-on</a>
           <a href="/forgot">Forgot password?</a>
           <a href="/signup">Create account</a>
         </div>

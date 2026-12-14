@@ -67,6 +67,13 @@ export const AUDIT_EVENTS = [
   "sso.domain_verified",
   "sso.domain_lost",
   "sso.domain_removed",
+  /* the provider's details saved (never the secret), the switch between off / allowed / required, an
+     administrator's test sign-in, and a sign-in the provider or ResLens refused, with its reason */
+  "sso.connection_saved",
+  "sso.mode_changed",
+  "sso.test_passed",
+  "sso.test_failed",
+  "sso.login_refused",
   /*
    * The workspace access policy — session timeouts, lockout thresholds, the
    * baseline role. `public.access_settings` has been read on every login
@@ -307,7 +314,7 @@ export function describeEvent(r: AuditRow): string {
   const role = str(d.role);
   switch (r.action as AuditEvent) {
     case "user.created": return `${who} created an account`;
-    case "user.logged_in": return `${who} signed in`;
+    case "user.logged_in": return `${who} signed in${d.via === "sso" ? " through single sign-on" : ""}`;
     case "user.login_blocked": return `${who} tried to sign in while another session was active`;
     /* the first row of this kind seen on production (2026-12-14) read "A failed sign-in attempt for an account":
        a wrong two-step code, with neither the account nor the reason said. The password had been right. */
@@ -328,6 +335,11 @@ export function describeEvent(r: AuditRow): string {
     case "user.password_reset_completed": return `${who} set a new password from a reset link${d.sessionsEnded ? "; every session on the account was ended" : ""}`;
     case "account.workspace_admin_granted": return `${who} made ${target || "an account"} a workspace administrator`;
     case "account.workspace_admin_revoked": return `${who} removed ${target || "an account"} as a workspace administrator`;
+    case "sso.connection_saved": return `${who} saved the single sign-on provider (${str(d.issuer) || "?"})${d.secretChanged ? ", with a new client secret" : ""}${d.switchedOff ? "; single sign-on was switched off until it is tested again" : ""}`;
+    case "sso.mode_changed": return `${who} switched single sign-on from ${str(d.from) || "?"} to ${str(d.to) || "?"}`;
+    case "sso.test_passed": return `${who} ran a test sign-in through single sign-on and it passed`;
+    case "sso.test_failed": return `${who} ran a test sign-in through single sign-on and it failed (${str(d.code).replace(/_/g, " ") || "?"})`;
+    case "sso.login_refused": return `A sign-in through single sign-on was refused${d.identifier ? ` for ${str(d.identifier)}` : ""} (${str(d.code).replace(/_/g, " ") || "?"})`;
     case "sso.domain_claimed": return `${who} claimed the e-mail domain ${str(d.domain) || "?"} for single sign-on`;
     case "sso.domain_verified": return `The e-mail domain ${str(d.domain) || "?"} was verified for single sign-on${d.again ? " again" : ""}`;
     case "sso.domain_lost": return `The e-mail domain ${str(d.domain) || "?"} is no longer verified: its DNS record has been missing since ${str(d.since).slice(0, 10) || "an earlier check"}`;
@@ -568,7 +580,7 @@ const ATTENTION: readonly AuditEvent[] = [
   "workspace.access_policy_changed",
   "project.deleted", "project.ownership_transferred", "lock.force_released",
   "responses.purged", "privacy.erasure", "api_key.created", "audit.purged",
-  "sso.domain_lost", "sso.domain_removed",
+  "sso.domain_lost", "sso.domain_removed", "sso.connection_saved", "sso.mode_changed", "sso.test_failed", "sso.login_refused",
 ];
 export type AuditSeverity = "attention" | "normal";
 export function auditSeverity(action: string): AuditSeverity {

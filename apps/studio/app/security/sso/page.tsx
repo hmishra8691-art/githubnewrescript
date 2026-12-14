@@ -1,0 +1,226 @@
+"use client";
+import React from "react";
+import { AccountHeader } from "@/components/AccountHeader";
+import { adminMessage, isSsoOutcomeCode } from "@/lib/sso/messages";
+import { api, useSession } from "@/lib/useSession";
+
+/**
+ * SINGLE SIGN-ON SETUP (2026-12-14; docs/SSO-DESIGN-2026-12-14.md, patch 2).
+ *
+ * Three steps, in the order they have to happen: prove the workspace owns its e-mail domain, enter the identity
+ * provider's details, run a test sign-in, and only then switch it on. The page never shows the client secret after
+ * it is saved, and a test signs nobody in.
+ *
+ * For a workspace administrator (their own workspace) or a platform administrator.
+ */
+
+interface DomainView {
+  id: string; domain: string; status: "pending" | "verified" | "lapsed";
+  record: { name: string; type: string; value: string };
+  verifiedAt: string | null; lastCheckedAt: string | null; graceDaysLeft: number | null; lastError: string | null;
+}
+interface ConnectionView {
+  protocol: string; mode: "off" | "allowed" | "required"; issuer: string | null; clientId: string | null;
+  hasSecret: boolean; secretSetAt: string | null; testedAt: string | null; testedWithCurrentSettings: boolean;
+}
+interface ConnectionPayload { connection: ConnectionView | null; redirectUri: string | null; unavailable: string | null }
+
+const STATUS_WORDS: Record<string, string> = { pending: "Waiting for the DNS record", verified: "Verified", lapsed: "No longer verified" };
+const when = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleString() : "—");
+
+export default function SsoSetupPage() {
+  const { state, signOut } = useSession({ redirectOnSignOut: true });
+  const [domains, setDomains] = React.useState<DomainView[] | null>(null);
+  const [conn, setConn] = React.useState<ConnectionPayload | null>(null);
+  const [refused, setRefused] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [note, setNote] = React.useState<string | null>(null);
+  const [testResult, setTestResult] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [newDomain, setNewDomain] = React.useState("");
+  const [issuer, setIssuer] = React.useState("");
+  const [clientId, setClientId] = React.useState("");
+  const [secret, setSecret] = React.useState("");
+
+  const load = React.useCallback(async () => {
+    const [d, c] = await Promise.all([api<{ domains: DomainView[] }>("/api/security/sso/domains"), api<ConnectionPayload>("/api/security/sso/connection")]);
+    if (!d.ok) {
+      if (d.status === 403 || d.status === 503) { setRefused(d.error); return; }
+      if (d.status !== 401) setError(d.error);
+      return;
+    }
+    setRefused(null);
+    setDomains(d.data.domains);
+    if (c.ok) {
+      setConn(c.data);
+      setIssuer((v) => v || c.data.connection?.issuer || "");
+      setClientId((v) => v || c.data.connection?.clientId || "");
+    } else if (c.status !== 401) setError(c.error);
+  }, []);
+
+  React.useEffect(() => { void load(); }, [load]);
+
+  /* back from a test sign-in: a short code in the address, turned into its sentence here, then removed */
+  React.useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const code = p.get("test");
+    if (isSsoOutcomeCode(code)) setTestResult({ ok: code === "passed", text: adminMessage(code) });
+    if (code) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  const run = async (key: string, fn: () => Promise<void>) => {
+    setBusy(key); setError(null); setNote(null);
+    try { await fn(); } finally { setBusy(null); }
+  };
+
+  const claim = () => run("claim", async () => {
+    const r = await api<{ domain: DomainView }>("/api/security/sso/domains", { method: "POST", json: { domain: newDomain } });
+    if (!r.ok) { setError(r.error); return; }
+    setNewDomain("");
+    setNote(`Add the TXT record shown for ${r.data.domain.domain} at your DNS provider, then press "Check now".`);
+    await load();
+  });
+  const check = (d: DomainView) => run(`check:${d.id}`, async () => {
+    const r = await api<{ ok: boolean; message: string | null; domain: DomainView }>("/api/security/sso/domains", { method: "POST", json: { action: "check", id: d.id } });
+    if (!r.ok) { setError(r.error); return; }
+    if (r.data.ok) setNote(`${d.domain} is verified.`); else setError(r.data.message ?? `${d.domain} is not verified yet.`);
+    await load();
+  });
+  const remove = (d: DomainView) => run(`remove:${d.id}`, async () => {
+    if (!window.confirm(d.status === "verified" ? `Remove ${d.domain}? People with that address will no longer be able to use single sign-on.` : `Remove the claim on ${d.domain}?`)) return;
+    const r = await api(`/api/security/sso/domains?id=${encodeURIComponent(d.id)}`, { method: "DELETE" });
+    if (!r.ok) { setError(r.error); return; }
+    await load();
+  });
+  const saveProvider = () => run("save", async () => {
+    const r = await api<{ connection: ConnectionView; switchedOff?: boolean }>("/api/security/sso/connection", { method: "PUT", json: { issuer, clientId, clientSecret: secret } });
+    if (!r.ok) { setError(r.error); return; }
+    setSecret(""); setTestResult(null);
+    setNote(r.data.switchedOff ? "Saved. Single sign-on was switched off because the details changed: run a test sign-in, then switch it on again." : "Saved. Run a test sign-in next.");
+    await load();
+  });
+  const test = () => run("test", async () => {
+    const r = await api<{ url: string }>("/api/security/sso/connection", { method: "POST", json: { action: "test" } });
+    if (!r.ok) { setTestResult({ ok: false, text: r.error }); return; }
+    window.location.href = r.data.url;
+  });
+  const setMode = (mode: "off" | "allowed") => run("mode", async () => {
+    const r = await api<{ connection: ConnectionView }>("/api/security/sso/connection", { method: "PUT", json: { mode } });
+    if (!r.ok) { setError(r.error); return; }
+    setNote(mode === "allowed" ? "Single sign-on is on. People in your verified domains can use it; passwords still work." : "Single sign-on is off.");
+    await load();
+  });
+
+  const user = state.kind === "signed_in" ? state.user : null;
+  const c = conn?.connection ?? null;
+  const verified = (domains ?? []).filter((d) => d.status === "verified").length;
+
+  return (
+    <div className="acct-shell">
+      <AccountHeader active="security" user={user} onSignOut={signOut} />
+      <div className="row" style={{ margin: "6px 0 4px", alignItems: "baseline" }}>
+        <strong className="grow" data-testid="sso-title">Single sign-on</strong>
+        <a href="/security" className="muted" style={{ fontSize: 14 }}>Back to sessions</a>
+      </div>
+      <p className="muted" style={{ fontSize: 14, lineHeight: 1.55, maxWidth: 760, marginTop: 0 }}>
+        Let people in your organisation sign in to ResLens through your identity provider (Okta, Microsoft Entra ID,
+        Google Workspace and others that speak OpenID Connect). Passwords keep working beside it.
+      </p>
+
+      {refused && <div className="auth-note err" data-testid="sso-refused">{refused}</div>}
+      {conn?.unavailable && <div className="auth-note err" data-testid="sso-unavailable">Single sign-on cannot be used on this server yet. {conn.unavailable}</div>}
+      {error && <div className="auth-note err" data-testid="sso-error">{error}</div>}
+      {note && !error && <div className="auth-note ok" data-testid="sso-note">{note}</div>}
+
+      {!refused && domains && (
+        <>
+          {/* ---------------------------------------------------------------- 1. domains */}
+          <h2 style={{ fontSize: 16, margin: "18px 0 4px" }}>1. Prove your e-mail domain</h2>
+          <p className="muted" style={{ fontSize: 14, maxWidth: 760, marginTop: 0 }}>
+            Single sign-on only signs in addresses in a domain you have verified. Add the TXT record at your DNS provider; it can take a few minutes to an hour to become visible.
+          </p>
+          <div className="row" style={{ gap: 8, margin: "6px 0 10px" }}>
+            <input className="input" data-testid="sso-domain-input" placeholder="acme.com" value={newDomain} onChange={(e) => setNewDomain(e.target.value)} style={{ maxWidth: 280 }} />
+            <button className="btn small" data-testid="sso-domain-add" disabled={busy !== null || !newDomain.trim()} onClick={() => void claim()}>Add domain</button>
+          </div>
+          {domains.length === 0 && <p className="muted" data-testid="sso-no-domains">No domain claimed yet.</p>}
+          {domains.map((d) => (
+            <div key={d.id} className="card" data-testid="sso-domain" data-status={d.status} style={{ padding: 12, margin: "0 0 10px" }}>
+              <div className="row" style={{ gap: 8, alignItems: "baseline" }}>
+                <strong className="mono">{d.domain}</strong>
+                <span className={d.status === "verified" ? "chip on" : "chip warn"}>{STATUS_WORDS[d.status]}</span>
+                <span className="grow" />
+                <button className="btn small" disabled={busy !== null} data-testid="sso-domain-check" onClick={() => void check(d)}>{busy === `check:${d.id}` ? "Checking…" : "Check now"}</button>
+                <button className="btn small danger" disabled={busy !== null} data-testid="sso-domain-remove" onClick={() => void remove(d)}>Remove</button>
+              </div>
+              {d.status !== "verified" || d.graceDaysLeft !== null ? (
+                <table className="grid" style={{ marginTop: 8, fontSize: 13.5 }}>
+                  <tbody>
+                    <tr><th style={{ width: 90 }}>Type</th><td className="mono">{d.record.type}</td></tr>
+                    <tr><th>Name</th><td className="mono" data-testid="sso-record-name">{d.record.name}</td></tr>
+                    <tr><th>Value</th><td className="mono" data-testid="sso-record-value" style={{ wordBreak: "break-all" }}>{d.record.value}</td></tr>
+                  </tbody>
+                </table>
+              ) : null}
+              {d.graceDaysLeft !== null && (
+                <div className="auth-note err" style={{ marginTop: 8 }}>The DNS record is missing. Put it back within {d.graceDaysLeft} day{d.graceDaysLeft === 1 ? "" : "s"}, or single sign-on stops for this domain.</div>
+              )}
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+                {d.status === "verified" ? `Verified ${when(d.verifiedAt)}. ` : ""}Last checked {when(d.lastCheckedAt)}.{d.lastError && d.status !== "verified" ? ` ${d.lastError}` : ""}
+              </div>
+            </div>
+          ))}
+
+          {/* ---------------------------------------------------------------- 2. the provider */}
+          <h2 style={{ fontSize: 16, margin: "22px 0 4px" }}>2. Connect your identity provider</h2>
+          <p className="muted" style={{ fontSize: 14, maxWidth: 760, marginTop: 0 }}>
+            Create an OpenID Connect web application at your provider and give it this sign-in redirect address:
+          </p>
+          <div className="mono" data-testid="sso-redirect-uri" style={{ fontSize: 13.5, padding: "8px 10px", background: "var(--c-surface-2, #f3f1ec)", borderRadius: 6, wordBreak: "break-all", maxWidth: 760 }}>
+            {conn?.redirectUri ?? "Not available: this server's public address is not set."}
+          </div>
+          <div style={{ display: "grid", gap: 10, maxWidth: 560, marginTop: 12 }}>
+            <label style={{ fontSize: 13 }}>Issuer
+              <input className="input" data-testid="sso-issuer" placeholder="https://acme.okta.com" value={issuer} onChange={(e) => setIssuer(e.target.value)} />
+            </label>
+            <label style={{ fontSize: 13 }}>Client ID
+              <input className="input" data-testid="sso-client-id" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
+            </label>
+            <label style={{ fontSize: 13 }}>Client secret
+              <input className="input" data-testid="sso-client-secret" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password"
+                placeholder={c?.hasSecret ? "A secret is stored. Leave empty to keep it." : ""} />
+            </label>
+            {c?.hasSecret && <div className="muted" style={{ fontSize: 12.5 }}>A client secret is stored (set {when(c.secretSetAt)}). It is never shown again.</div>}
+            <div><button className="btn small primary" data-testid="sso-save" disabled={busy !== null || !!conn?.unavailable} onClick={() => void saveProvider()}>{busy === "save" ? "Saving…" : "Save provider"}</button></div>
+          </div>
+
+          {/* ---------------------------------------------------------------- 3. test and switch */}
+          <h2 style={{ fontSize: 16, margin: "22px 0 4px" }}>3. Test it, then switch it on</h2>
+          <p className="muted" style={{ fontSize: 14, maxWidth: 760, marginTop: 0 }}>
+            A test sends you to your provider and back and shows what happened. It signs nobody in and changes nothing else.
+          </p>
+          {testResult && <div className={testResult.ok ? "auth-note ok" : "auth-note err"} data-testid="sso-test-result">{testResult.text}</div>}
+          <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button className="btn small" data-testid="sso-test" disabled={busy !== null || !c} onClick={() => void test()}>{busy === "test" ? "Opening your provider…" : "Run a test sign-in"}</button>
+            <span className="muted" style={{ fontSize: 13 }} data-testid="sso-tested">
+              {!c ? "Save the provider first." : c.testedWithCurrentSettings ? `Last test passed ${when(c.testedAt)}.` : c.testedAt ? "The details changed since the last test that passed." : "Not tested yet."}
+            </span>
+          </div>
+          <div className="row" style={{ gap: 8, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
+            <span data-testid="sso-mode" data-mode={c?.mode ?? "off"}>
+              Single sign-on is <strong>{c?.mode === "allowed" ? "on (passwords also work)" : c?.mode === "required" ? "required" : "off"}</strong>.
+            </span>
+            {c?.mode === "allowed"
+              ? <button className="btn small danger" data-testid="sso-switch-off" disabled={busy !== null} onClick={() => void setMode("off")}>Switch off</button>
+              : <button className="btn small primary" data-testid="sso-switch-on" disabled={busy !== null || !c?.testedWithCurrentSettings || verified === 0}
+                  title={!c ? "Save the provider first" : verified === 0 ? "Verify a domain first" : !c.testedWithCurrentSettings ? "Run a test sign-in that passes first" : undefined}
+                  onClick={() => void setMode("allowed")}>Switch on</button>}
+          </div>
+          <p className="muted" style={{ fontSize: 13, maxWidth: 760 }}>
+            Making single sign-on the only way in (passwords off) is not available yet. For now, people who are new to ResLens still need an invitation before single sign-on will sign them in.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

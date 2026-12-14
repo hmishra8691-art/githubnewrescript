@@ -9,7 +9,7 @@
  * policy would block is printed (that list is what has to be dealt with before STUDIO_CSP=enforce).
  */
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { chromium } from "./lib/playwright.mjs";
 
 const BASE = process.env.STUDIO_URL ?? "http://localhost:3000";
 let n = 0;

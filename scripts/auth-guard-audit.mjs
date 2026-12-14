@@ -58,6 +58,17 @@ const PUBLIC = {
   "auth/password/route.ts": "a password reset is for people who cannot sign in; answers identically for unknown addresses",
   "auth/logout/route.ts": "signing out must never fail, including from an already-dead session",
   "auth/heartbeat/route.ts": "validates the session cookie itself and answers 401 without the guard's shape",
+  "auth/sso/start/route.ts":
+    "asked by someone who is not signed in yet: given an e-mail address it answers whether that address's domain "
+    + "signs in through a workspace's identity provider, and where. It reads only which workspace has verified a "
+    + "domain and whether its single sign-on is on, answers the same `{ sso: false }` for every reason there is "
+    + "none, and signs nobody in",
+  "auth/sso/callback/route.ts":
+    "the request that creates the session, so it cannot require one. It is authenticated by the sealed attempt "
+    + "cookie this browser was given when it left for the provider (ten minutes, sealed with the server's key) "
+    + "together with the provider's signed answer, checked against that attempt's own state, nonce and PKCE "
+    + "verifier before anything is read or written. A test sign-in additionally requires the administrator who "
+    + "started it to be signed in still (`userForSession`)",
   "csp-report/route.ts": "the browser reports a Content-Security-Policy violation without credentials, often from the login page; it stores nothing, reads 8 KB at most and logs at most 20 short lines a minute (security plan P0 item 5)",
   "health/route.ts": "uptime monitors and the synthetic check have no account (P1-13); it answers only check names, ok and timings — no data, no configuration values",
   "localization/export/route.ts":
