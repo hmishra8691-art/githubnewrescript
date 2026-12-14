@@ -2102,6 +2102,69 @@ Not done:
   guide and Security Overview are patch 6.
 - **API keys are untouched.** "Required" is about people signing in; a workspace's API keys keep working.
 
+## Sign-up no longer joins a workspace by its name; workspace members and invitations (14 December, 0382)
+
+**The hole** (found 14 December while setting single sign-on up, in place since migration 0008). The sign-up
+trigger put a new account into an EXISTING workspace when the "Organization" typed on the sign-up form matched
+that workspace's name, in any case. Sign-up does not verify the e-mail address, and a workspace's baseline role
+lets its members edit its projects. Anyone who knew or guessed an organisation's name could create an account
+inside its workspace.
+
+**Closed** (migration 0129). The trigger no longer looks a workspace up by name. An organisation typed at sign-up
+names a NEW workspace, always; two workspaces may carry the same name. A new account joins an existing workspace
+only with an invitation: the SHA-256 of the mailed link's token in its sign-up metadata, naming an open, unexpired
+invitation addressed to that account's own e-mail. Anything else in that field is ignored and the account gets
+its own workspace.
+
+**Invitations.** Table `workspace_invitations` (token stored as a hash only, seven days, one open invitation per
+address per workspace, no access for the API roles). A workspace administrator invites an address from the new
+Members page (Security, "Workspace members"); a link is mailed. Sending again replaces the link. If the e-mail
+cannot be sent the invitation is withdrawn and the administrator is told.
+
+- **Someone with no account** opens the link (`/join`, reachable without a session), is told which workspace
+  invited which address, and creates an account with that address fixed and no organisation to type. A link that
+  is no longer good is said before the form is filled in.
+- **Someone with an account** signs in and accepts. The database moves the account in one transaction
+  (`rescript_accept_workspace_invitation`) and refuses when the invitation is for another address, is no longer
+  open, or when the account owns projects in the workspace it would leave (they would be left without their
+  owner). The workspace left behind is never deleted. The account's administrator and break-glass standing in
+  the old workspace do not come with it.
+
+**Somebody to send them.** Whoever founds a workspace is now its workspace administrator. On existing data, a
+workspace with exactly one member and no administrator gets that member as administrator; a workspace with
+several members and none is left for a person to decide.
+
+**The security log** gains `workspace.member_invited`, `workspace.invitation_withdrawn`, `workspace.member_joined`
+(written by the database in the transaction that creates or moves the account) and `workspace.join_refused`.
+
+Not done:
+
+- **Nobody already inside a workspace is moved or removed.** Accounts that joined by typing a name before today
+  stay where they are; a migration cannot know which of them belong. The Members page asks its reader to look
+  down the list. On production (read-only, 14 December): 12 accounts in 10 workspaces; two workspaces have more
+  than one member (three and two); eight have one.
+- **A workspace with several members and no administrator cannot invite** until the platform's administrator
+  makes one (Administration, "Make workspace admin"). On production that is one workspace, of three members.
+- **No way to remove a member from a workspace** on the Members page. The platform's administrator can disable
+  an account; that is all there is.
+- **Not run against a database through the application.** The trigger, the accept function and the table are
+  proved in Postgres (`workspace-invite-sql-test.sql`). The pages are tested in a browser with written API
+  answers. The four routes between them (members, the invitation lookup, join, sign-up's new check) and the
+  e-mail itself have not been run: there is no PostgREST here. Nothing here has been seen on staging or
+  production.
+- **`scripts/auth-collaboration-test.mjs` was changed and not run.** Its blocks made colleagues by giving them
+  the same organisation; they are now invited. It needs the `pg` module, which is not installed here, and it is
+  not part of CI.
+- **Migration 0129 is not applied anywhere.** Until it is, sign-up still joins by name: the code change alone
+  does not close the hole, because the joining happens in the database trigger.
+- **Sign-up still does not verify the e-mail address.** An invitation's link proves the address for invited
+  accounts. An uninvited account can still be created for an address its creator does not own; it lands in a
+  workspace of its own.
+- **Project invitations are unchanged** (an outside person invited to one project is not a workspace member).
+- **The invitation lookup is not rate-limited.** It answers only to a 32-byte random token.
+- **Single sign-on does not yet create accounts** (patch 4). With "required" switched on, an invited colleague
+  creates an account with a password they then cannot use, and signs in through the provider.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2226,3 +2289,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 14 December, 0379: Studio 1,480 (`sso/oidc.test.ts` 16, a real exchange against a provider the test starts; `sso/decide.test.ts` 11); access 137; Studio type-checks; `pnpm audit:code` passes (381 handlers); `pnpm audit:deps` 0 problems; Studio production build; browser on the production server: `sso-setup-page-test.mjs` 15 (run three times), `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13.
 - 14 December, 0380: Studio 1,482 (`sso/oidc.test.ts` 18, two new: a provider that does not decode the header, and a 401 challenge); the first of the two fails with the library's own header and passes with this one; Studio type-checks.
 - 14 December, 0381: Postgres 16, migration 0128 applied twice, `scripts/sso-sql-test.sql` 23 of 23 (two new); access 137; Studio 1,496 (`sso/required.test.ts` 8, `sso/signInStep.test.ts` 6); Studio type-checks; `pnpm audit:code` passes; Studio production build; browser on the production server, API answers written by the test: `sso-required-page-test.mjs` 16 (run twice), `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No route of this patch was run against a database.
+- 14 December, 0382: Postgres 16, migration 0129 applied (three times), `scripts/workspace-invite-sql-test.sql` 31 of 31 (rolled back, run several times), `access-sql-test.sql` 44 of 44, `audit-log-sql-test.sql` 29 of 29, `sso-sql-test.sql` 23 of 23; mail 34 (one new); access 137; Studio 1,500 (`workspace/invite.test.ts` 4); Studio type-checks; `pnpm audit:code` passes (387 handlers); Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 17, `sso-required-page-test.mjs` 16, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. `auth-collaboration-test.mjs` changed, not run. No route of this patch was run against a database.

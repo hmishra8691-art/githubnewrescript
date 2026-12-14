@@ -9,7 +9,7 @@ import {
   estimateSeconds, isEmail, type SentOutcome,
 } from "./rules.js";
 import {
-  passwordResetEmail, projectInvitationEmail, respondentInvitationEmail, testEmail,
+  passwordResetEmail, projectInvitationEmail, respondentInvitationEmail, testEmail, workspaceInvitationEmail,
   mediaDeliveryEmail,
 } from "./templates.js";
 
@@ -134,6 +134,7 @@ test("every template writes its own plain text — never stripped from HTML", ()
     passwordResetEmail({ url: "https://x.test/reset?token=t", expiresInMinutes: 60 }),
     projectInvitationEmail({ inviterName: "Ada", projectTitle: "Tracker", projectCode: "T1", roleLabel: "Editor", url: "https://x.test/signup?invite=i", hasAccount: false }),
     respondentInvitationEmail({ senderName: "Acme", surveyTitle: "Two questions", url: "https://x.test/s/a/b?token=t" }),
+    workspaceInvitationEmail({ inviterName: "Ada", workspaceName: "Acme Research", url: "https://x.test/join?token=t", expiresAt: "2026-12-21T00:00:00Z", asAdmin: false }),
     testEmail({ tier: "production", database: "abc", from: "no-reply@x.test", requestedBy: "ada@x.test" }),
   ];
   for (const m of all) {
@@ -311,4 +312,14 @@ test("one file reads as one file", () => {
   });
   assert.match(m.text, /1 media file\b/);
   assert.doesNotMatch(m.text, /1 media files/);
+});
+
+test("a workspace invitation names the workspace and its expiry, carries the link as text, and keeps the workspace out of the subject", () => {
+  const m = workspaceInvitationEmail({ inviterName: "Ada <b>", workspaceName: "Acme & Sons", url: "https://x.test/join?token=abc", expiresAt: "2026-12-21T00:00:00Z", asAdmin: true });
+  assert.match(m.text, /join Acme & Sons's workspace, as a workspace administrator/);
+  assert.match(m.text, /https:\/\/x\.test\/join\?token=abc/);
+  assert.match(m.text, /expires on 21 December 2026/);
+  assert.doesNotMatch(m.subject, /Acme/);
+  assert.match(m.html, /Ada &lt;b&gt;/);
+  assert.match(m.html, /Acme &amp; Sons/);
 });

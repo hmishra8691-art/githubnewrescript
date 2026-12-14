@@ -31,6 +31,7 @@ const STALE = 900, ABSOLUTE = 43200, LIFETIME = 43200;
 const LOCK_STALE = 180, LOCK_MAX = 28800;
 
 const reset = async () => {
+  orgs.clear();
   await db.query("set rescript.audit_maintenance = 'on'"); // audit_logs is append-only from 0126 on
   await db.query(`truncate public.project_presence, public.project_edit_locks, public.project_comments,
     public.notifications, public.project_invitations, public.project_members, public.login_attempts,
@@ -46,13 +47,40 @@ const reset = async () => {
     on conflict (customer_id) do update set policy = '{}'::jsonb`);
 };
 
-/** Sign someone up exactly as Supabase Auth would: insert into auth.users. */
-const signup = async (email, meta = {}) => {
+/** Sign someone up exactly as Supabase Auth would: insert into auth.users. Nothing else. */
+const rawSignup = async (email, meta = {}) => {
   const { rows } = await db.query(
     "insert into auth.users (email, raw_user_meta_data) values ($1, $2::jsonb) returning id",
     [email, JSON.stringify(meta)],
   );
   return rows[0].id;
+};
+
+/**
+ * Sign someone up INTO an existing workspace, the only way there is since 0129: an open invitation for that
+ * address, proved by its token's hash in the sign-up metadata. Typing the organisation's name joins nothing.
+ */
+const signupInvited = async (email, customerId, meta = {}) => {
+  const { rows } = await db.query(
+    `insert into public.workspace_invitations (customer_id, email, token_hash, expires_at)
+     values ($1, lower($2), encode(sha256(convert_to($3, 'utf8')), 'hex'), now() + interval '7 days') returning token_hash`,
+    [customerId, email, `token-for-${email}`],
+  );
+  return rawSignup(email, { ...meta, workspace_invite: rows[0].token_hash });
+};
+
+/**
+ * The blocks below set up colleagues by giving them the same organisation. Until 0129 the database joined them
+ * on that name alone; now the first one founds the workspace and each later one is INVITED into it, which is
+ * what this helper does. `rawSignup` is for the cases that are about sign-up itself.
+ */
+const orgs = new Map();
+const signup = async (email, meta = {}) => {
+  const org = meta.organization?.trim().toLowerCase();
+  if (org && orgs.has(org)) return signupInvited(email, orgs.get(org), meta);
+  const id = await rawSignup(email, meta);
+  if (org) orgs.set(org, (await db.query("select customer_id from public.profiles where id=$1", [id])).rows[0].customer_id);
+  return id;
 };
 
 const profileOf = async (id) => (await db.query(
@@ -125,10 +153,14 @@ console.log("\n§1–2 — signup, the generated user code, and the first accoun
     (await db.query("select role_source from public.rescript_my_projects($1) order by code", [john])).rows[0].role_source,
     "workspace");
 
-  const sarah = await signup("sarah@company.com", { full_name: "Sarah Lee", organization: "Miures Research" });
+  /* 0129: a name typed at sign-up is not proof of belonging. It used to join the workspace of that name. */
+  const guesser = await rawSignup("guesser@elsewhere.com", { full_name: "A Guesser", organization: "Miures Research" });
+  ok("typing an existing organization's name does NOT join its workspace", (await profileOf(guesser)).customer_id !== legacy);
+
+  const sarah = await signupInvited("sarah@company.com", legacy, { full_name: "Sarah Lee" });
   const p2 = await profileOf(sarah);
   eq("a later account is not an administrator", p2.role, "programmer");
-  eq("a named organization is joined, not duplicated", p2.customer_id, legacy);
+  eq("an invited account joins the inviting workspace", p2.customer_id, legacy);
   ok("user codes are sequential and distinct", p1.user_code !== p2.user_code, `${p1.user_code} / ${p2.user_code}`);
 
   const { rows: owned } = await db.query("select count(*)::int n from public.surveys where owner_id = $1", [sarah]);
@@ -276,9 +308,9 @@ console.log("\n§11–12, §23 — who holds what role");
 {
   await reset();
   const john = await signup("owner@co.com", { full_name: "John", organization: "Co" });
-  const sarah = await signup("editor@co.com", { full_name: "Sarah", organization: "Co" });
-  const dave = await signup("outsider@other.com", { full_name: "Dave", organization: "Other Ltd" });
   const cust = (await profileOf(john)).customer_id;
+  const sarah = await signupInvited("editor@co.com", cust, { full_name: "Sarah" });
+  const dave = await signup("outsider@other.com", { full_name: "Dave", organization: "Other Ltd" });
   const survey = await mkSurvey(cust, "P1", john);
 
   eq("the owner is the owner", (await db.query("select public.rescript_project_role($1,$2) r", [john, survey])).rows[0].r, "owner");
