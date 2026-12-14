@@ -61,6 +61,12 @@ export const AUDIT_EVENTS = [
   /* the security log itself: a copy taken out of it, and rows removed by retention (written by the database) */
   "audit.exported",
   "audit.purged",
+  /* single sign-on (2026-12-14, migration 0127): a workspace claiming an e-mail domain, the DNS proof being read,
+     a verified domain's record going missing for good, and a claim being withdrawn. The detail names the domain. */
+  "sso.domain_claimed",
+  "sso.domain_verified",
+  "sso.domain_lost",
+  "sso.domain_removed",
   /*
    * The workspace access policy — session timeouts, lockout thresholds, the
    * baseline role. `public.access_settings` has been read on every login
@@ -322,6 +328,10 @@ export function describeEvent(r: AuditRow): string {
     case "user.password_reset_completed": return `${who} set a new password from a reset link${d.sessionsEnded ? "; every session on the account was ended" : ""}`;
     case "account.workspace_admin_granted": return `${who} made ${target || "an account"} a workspace administrator`;
     case "account.workspace_admin_revoked": return `${who} removed ${target || "an account"} as a workspace administrator`;
+    case "sso.domain_claimed": return `${who} claimed the e-mail domain ${str(d.domain) || "?"} for single sign-on`;
+    case "sso.domain_verified": return `The e-mail domain ${str(d.domain) || "?"} was verified for single sign-on${d.again ? " again" : ""}`;
+    case "sso.domain_lost": return `The e-mail domain ${str(d.domain) || "?"} is no longer verified: its DNS record has been missing since ${str(d.since).slice(0, 10) || "an earlier check"}`;
+    case "sso.domain_removed": return `${who} removed the e-mail domain ${str(d.domain) || "?"} from single sign-on${d.wasVerified ? " (it was verified)" : ""}`;
     case "audit.exported": return `${who} exported the security log${d.rows !== undefined ? ` (${str(d.rows)} row${Number(d.rows) === 1 ? "" : "s"})` : ""}`;
     case "audit.purged": return `${who === "A user" ? "An administrator" : who} removed ${str(d.rows) || "?"} security log row${Number(d.rows) === 1 ? "" : "s"} older than ${str(d.before).slice(0, 10) || "the retention date"}`;
     case "user.mfa_enabled": return `${who} turned on two-step sign-in`;
@@ -523,7 +533,7 @@ export function auditCategory(action: string): AuditCategory {
  * left the building. Decided here beside the vocabulary, by event, so a new event has to be placed on one side or
  * the other; a prefix rule would have swept `survey.saved` in with `survey.exported`.
  */
-const SECURITY_PREFIXES = ["user.", "session.", "account.", "workspace.", "api_key.", "audit.", "privacy."];
+const SECURITY_PREFIXES = ["user.", "session.", "account.", "workspace.", "api_key.", "audit.", "privacy.", "sso."];
 const SECURITY_EVENTS: readonly AuditEvent[] = [
   /* who may see a project */
   "project.deleted", "project.shared", "project.access_removed", "project.permission_changed",
@@ -558,6 +568,7 @@ const ATTENTION: readonly AuditEvent[] = [
   "workspace.access_policy_changed",
   "project.deleted", "project.ownership_transferred", "lock.force_released",
   "responses.purged", "privacy.erasure", "api_key.created", "audit.purged",
+  "sso.domain_lost", "sso.domain_removed",
 ];
 export type AuditSeverity = "attention" | "normal";
 export function auditSeverity(action: string): AuditSeverity {

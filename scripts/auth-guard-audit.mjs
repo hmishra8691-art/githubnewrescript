@@ -85,6 +85,11 @@ const PUBLIC = {
     + "and names no project — audio now uploads straight to storage through media/{ticket,parts,confirm}, "
     + "which is guarded. Kept only so a stale tab gets a sentence instead of a 404, and guarding it would "
     + "mean a signed-out stale tab gets 401 instead of the explanation",
+  "cron/sso-domains/route.ts":
+    "the daily check of the e-mail domains claimed for single sign-on: the same bearer-token credential as the "
+    + "media job, checked against CRON_SECRET by `timingSafeEqual` in each handler's first statement, refusing "
+    + "everything when the variable is unset. It looks every workspace's claims up in DNS, so there is no project "
+    + "to gate on, and no session, because a scheduler has none",
   "cron/analysis-runs/route.ts":
     "the hourly analysis-plan job: the same bearer-token credential as the media job, checked against CRON_SECRET by "
     + "`timingSafeEqual` in each handler's first statement, refusing everything when the variable is unset. It runs "

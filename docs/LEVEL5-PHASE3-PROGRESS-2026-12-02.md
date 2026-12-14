@@ -1916,6 +1916,39 @@ Not done:
 - The other audit calls made from libraries (about a dozen) still carry no source.
 
 
+## Single sign-on, patch 1 of 6: domains, tables, nothing visible (14 December, 0378)
+
+The design is in `docs/SSO-DESIGN-2026-12-14.md`, approved on 14 December. This patch is its foundation. Nobody
+can sign in through a provider yet.
+
+- **Migration 0127**: `sso_domains` (which workspace has proved which e-mail domain), `sso_connections` (a
+  workspace's provider and whether SSO is off, allowed or required) and `sso_identities` (which provider user is
+  which account). The database itself refuses: a domain verified for two workspaces, two providers for one
+  workspace, a connection switched on half-configured, and "required" before a test sign-in has passed. The API
+  roles can read none of it.
+- **Claiming a domain**: `GET / POST / DELETE /api/security/sso/domains`, for a workspace administrator (their
+  own workspace) or a platform administrator. A claim answers with the TXT record to publish at
+  `_reslens-verify.<domain>`; "check" reads DNS and verifies it.
+- **A daily job** (`/api/cron/sso-domains`, 04:23 UTC) looks every pending and verified claim up again. A verified
+  domain whose record is gone has seven days, then lapses. A lookup that does not answer changes nothing.
+- **Four security log events**: domain claimed, verified, lost, removed.
+
+Not done:
+
+- **Migration 0127 is not applied to staging or production.** Until it is, the routes answer 503 "needs
+  migration 0127" and the daily job reports that it skipped.
+- **No screen.** The setup page comes with patch 2; today the routes can only be called directly.
+- **Not run against real DNS.** The lookup is tested with a resolver written by the test (found, absent, wrong
+  value, failing). No real TXT record was read.
+- **Not run against a database through the application**: the tables and their rules are tested in Postgres
+  (21 assertions), the routes' own queries are not.
+- **Nobody is told when a domain lapses**, beyond the security log row. The e-mail to the workspace's
+  administrators is not built.
+- **A lapsed claim is not rechecked by the daily job**; its administrator has to press check.
+- **A pending claim is never cleaned up**, however old.
+- Whether a host other than Vercel lets the app make DNS lookups was not checked.
+
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2036,3 +2069,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 13 December, 0375: Studio 1,438 (`opsAlert.test.ts` 3, `qualitySweep.test.ts` 5); Studio type-checks; `pnpm audit:code` passes. Not run in a browser or against a database.
 - 14 December, 0376: the loader launches Chromium here; with only a WebKit build present it accepts the package; with none it refuses. No suite was run on Firefox or WebKit.
 - 14 December, 0377: access 137, Studio 1,439 (`securityLog.test.ts` 12, one new); Studio type-checks; auth audit 375 handlers, 0 problems. On production (read-only): the sign-in row of 14 December carries `source: { device, country }`.
+- 14 December, 0378: Postgres 16 with every migration applied (0127 twice), `scripts/sso-sql-test.sql` 21 of 21, `audit-log-sql-test.sql` 29 of 29; Studio 1,453 (`sso/domains.test.ts` 8, `sso/domainCheck.test.ts` 4, `workspaceScope.test.ts` 2), access 137; Studio type-checks; `pnpm audit:code` passes (378 handlers).
