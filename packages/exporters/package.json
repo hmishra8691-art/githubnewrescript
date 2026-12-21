@@ -23,7 +23,7 @@
     "@rescript/engine": "workspace:*",
     "@rescript/quality": "workspace:*",
     "@rescript/schema": "workspace:*",
-    "docx": "^9.7.1",
+    "docx": "^9.18.0",
     "exceljs": "^4.4.0",
     "qrcode": "^1.5.4"
   },
