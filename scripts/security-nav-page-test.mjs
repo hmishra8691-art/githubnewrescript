@@ -32,7 +32,9 @@ const ADMIN = {
     members: { total: 5, admins: 1, deactivated: 1, openInvitations: 2 }, breakGlass: { usable: 0 }, attention7d: 3,
   },
 };
-const state = { overview: ADMIN, overviewStatus: 200 };
+const PLATFORM_RULES = { idleMinutes: 15, releaseMinutes: 30, maxHours: 12, twoStep: "admins", lockoutAfter: 8, lockoutMinutes: 15, baselineRole: "editor" };
+const state = { overview: ADMIN, overviewStatus: 200, rules: { ...PLATFORM_RULES } };
+const calls = [];
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: Number(process.env.SHOT_SCALE ?? 1) });
@@ -45,6 +47,20 @@ await page.route("**/api/auth/me", (r) => r.fulfill({ json: ME }));
 await page.route("**/api/auth/heartbeat", (r) => r.fulfill({ json: { ok: true } }));
 await page.route("**/api/notifications**", (r) => r.fulfill({ json: { notifications: [], unread: 0 } }));
 await page.route("**/api/security/overview**", (r) => (state.overviewStatus === 200 ? r.fulfill({ json: state.overview }) : r.fulfill({ status: state.overviewStatus, json: { error: "unavailable" } })));
+/* the workspace's rules: the stub refuses what is looser than the platform's, as the server does */
+await page.route("**/api/security/rules**", (r) => {
+  const req = r.request();
+  const view = { workspaceId: "ws-1", rules: state.rules, platform: PLATFORM_RULES, minimums: { idleMinutes: 2, releaseMinutes: 5, maxHours: 1, lockoutAfter: 3, lockoutMinutes: 1 }, baselineChoices: ["none", "editor", "programmer", "reviewer", "viewer", "test_user", "deployment_manager"] };
+  if (req.method() === "GET") return r.fulfill({ json: view });
+  const sent = req.postDataJSON().rules; calls.push(`rules PUT ${JSON.stringify(sent)}`);
+  if (Number(sent.maxHours) > PLATFORM_RULES.maxHours) return r.fulfill({ status: 400, json: { error: "x", code: "rules_refused", problems: [{ field: "maxHours", error: "The platform ends every session after 12 hours. A workspace can make that shorter, not longer." }] } });
+  const before = state.rules;
+  state.rules = { ...before, maxHours: Number(sent.maxHours), twoStep: sent.twoStep, lockoutAfter: Number(sent.lockoutAfter), baselineRole: sent.baselineRole === "none" ? null : sent.baselineRole };
+  state.overview = { ...state.overview, rules: { ...state.overview.rules, maxHours: state.rules.maxHours, twoStep: state.rules.twoStep, lockoutAfter: state.rules.lockoutAfter } };
+  const changes = [before.maxHours !== state.rules.maxHours ? `longest session ${state.rules.maxHours} hours (was ${before.maxHours})` : null, before.twoStep !== state.rules.twoStep ? "two-step sign-in required for everyone (was administrators only)" : null].filter(Boolean);
+  return r.fulfill({ json: changes.length ? { ok: true, rules: state.rules, platform: PLATFORM_RULES, changes } : { ok: true, unchanged: true, rules: state.rules, platform: PLATFORM_RULES } });
+});
+page.on("dialog", (d) => { calls.push(`dialog ${d.message().split("\n")[0]}`); void d.accept(); });
 await page.route("**/api/sessions**", (r) => r.fulfill({ json: { userId: "u-1", userCode: "USR-10001", currentSessionId: "s-1", policy: { idleAfterSeconds: 900, staleAfterSeconds: 1800, absoluteLifetimeSeconds: 43200, singleSession: true },
   sessions: [{ sessionId: "s-1", current: true, status: "active", hint: "s-1", device: "Chrome on macOS", loginAt: "2026-12-22T08:00:00Z", lastActivity: "2026-12-22T09:00:00Z", endedAt: null, endedReason: null, revocable: false }] } }));
 await page.route("**/api/account/api-keys**", (r) => r.fulfill({ json: { keys: [] } }));
@@ -100,11 +116,47 @@ try {
   assert.match(rules, /Quiet after 15 minutes, released after 30 minutes/);
   assert.match(rules, /Two-step sign-in\s*Required for administrators/);
   assert.match(rules, /locks for 15 minutes after 8 failed attempts/);
-  assert.match(rules, /set for the workspace by the platform's administrator/);
+  assert.match(await text('[data-testid="rules-who"]'), /stricter than the platform's for your workspace, never looser/);
   assert.match(await text('[data-testid="security-sessions-note"]'), /never locked out: the session is released after 30 minutes/);
-  assert.equal(await page.locator('[data-testid="security-rules"] button, [data-testid="security-rules"] input').count(), 0, "nothing there pretends to be editable");
-  ok("the sign-in rules are shown from the policy's numbers, read-only, and say who sets them");
+  assert.equal(await page.locator('[data-testid="security-rules"] input').count(), 0, "read first; editing is asked for");
+  ok("the sign-in rules are shown from the policy's numbers, and an administrator is told what they may change");
   await shot("1-overview-desktop");
+
+  /* ---- B2. an administrator edits the workspace's rules */
+  await page.click('[data-testid="rules-edit"]');
+  await page.waitForSelector('[data-testid="rules-editor"]');
+  assert.match(await text('[data-testid="rules-floor"]'), /stricter than the platform, never looser/);
+  assert.equal(await page.inputValue('[data-testid="rules-maxHours"]'), "12");
+  assert.match(await text("#rules-maxHours-hint"), /Between 1 and 12 \(the platform's\)/);
+  assert.match(await text("#rules-lockoutMinutes-hint"), /At least 15 \(the platform's\)/);
+  assert.deepEqual(await page.locator('[data-testid="rules-twoStep"] option').allInnerTexts(), ["Required for administrators", "Required for everyone"], "there is no \"off\"");
+  ok("the editor opens with the rules in force and shows the platform's limit beside each field");
+  await shot("6-rules-editor");
+
+  await page.fill('[data-testid="rules-maxHours"]', "24");
+  await page.click('[data-testid="rules-save"]');
+  await page.waitForSelector('[data-testid="rules-maxHours-error"]');
+  assert.match(await text('[data-testid="rules-maxHours-error"]'), /ends every session after 12 hours\. A workspace can make that shorter, not longer/);
+  assert.match(await text('[data-testid="rules-error"]'), /Nothing was saved/);
+  assert.equal(await page.getAttribute('[data-testid="rules-maxHours"]', "aria-invalid"), "true");
+  ok("a looser value is refused against its own field, in the server's words, and nothing is saved");
+
+  await page.fill('[data-testid="rules-maxHours"]', "8");
+  await page.selectOption('[data-testid="rules-twoStep"]', "everyone");
+  await page.click('[data-testid="rules-save"]');
+  await page.waitForSelector('[data-testid="rules-note"]');
+  assert.ok(calls.includes("dialog Require two-step sign-in for everyone in this workspace?"), "asked before it reaches every member");
+  assert.match(await text('[data-testid="rules-note"]'), /Saved: longest session 8 hours \(was 12\); two-step sign-in required for everyone \(was administrators only\)\./);
+  assert.equal(await page.locator('[data-testid="rules-maxHours-error"]').count(), 0);
+  assert.equal(JSON.parse(calls.filter((c) => c.startsWith("rules PUT")).pop().slice(10)).twoStep, "everyone");
+  await page.click('[data-testid="rules-save"]');
+  await page.waitForFunction(() => /Nothing changed/.test(document.querySelector('[data-testid="rules-note"]')?.textContent ?? ""));
+  await page.click('[data-testid="rules-close"]');
+  await page.waitForSelector('[data-testid="rules-who"]');
+  const after = await text('[data-testid="security-rules"]');
+  assert.match(after, /8 hours, however active/);
+  assert.match(after, /Two-step sign-in\s*Required for everyone/);
+  ok("a stricter set is saved after a confirmation for two-step, says what changed, and the page then shows the rules now in force");
 
   /* ---- C. every page has the same navigation, and it leads where it says */
   for (const [area, path, mark] of [["log", "/security/audit", '[data-testid="seclog-title"]'], ["members", "/security/members", '[data-testid="members-title"]'], ["sso", "/security/sso", '[data-testid="sso-title"]']]) {
@@ -151,8 +203,10 @@ try {
   assert.equal(await page.locator('.sec-card[data-area="log"], .sec-card[data-area="members"], .sec-card[data-area="sso"]').count(), 0);
   assert.equal(await page.locator('[data-testid="security-issues"]').count(), 0, "nothing about a workspace");
   assert.match(await text('[data-testid="security-rules"]'), /Quiet after 15 minutes/);
+  assert.equal(await page.locator('[data-testid="rules-edit"]').count(), 0, "no way to edit");
+  assert.match(await text('[data-testid="rules-who"]'), /set by your workspace's administrator/);
   assert.equal((await page.content()).includes("Acme Research"), false);
-  ok("someone who administers no workspace sees their own sign-in rules, no cards for pages that would refuse them, and nothing about the workspace");
+  ok("someone who administers no workspace sees their own sign-in rules with no way to edit them, no cards for pages that would refuse them, and nothing about the workspace");
   await shot("3-member-desktop");
 
   state.overviewStatus = 500;
