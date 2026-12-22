@@ -8,6 +8,7 @@ import { sendMail } from "@/lib/mail";
 import { passwordResetEmail } from "@rescript/mail";
 import { passwordTooShort, STAFF_PASSWORD_MIN } from "@/lib/passwordRule";
 import { passwordRefusalMessage } from "@/lib/sso/required";
+import { confirmPendingAccount } from "@/lib/signup/verificationServer";
 import { passwordRuleFor } from "@/lib/sso/requiredServer";
 
 export const dynamic = "force-dynamic";
@@ -259,6 +260,16 @@ export async function PUT(req: NextRequest) {
       .eq("status", "active");
   } catch (e) {
     console.error("[rescript:auth] sessions not revoked after reset", { error: (e as Error).message });
+  }
+
+  /*
+   * The reset link was mailed to the account's address and has just been used: that proves the address exactly
+   * as a confirmation link does (0133). An account still waiting to be confirmed is confirmed here, so nobody is
+   * told "set a new password" and then "confirm your address" for the same mailbox. A disabled account is not
+   * touched.
+   */
+  if (await confirmPendingAccount(row.user_id)) {
+    await audit({ req, action: "user.email_verified", userId: row.user_id, ipHash: ipHashOf(req), customerId: (owner.data?.customer_id as string | null) ?? null, detail: { via: "password_reset" } });
   }
 
   await recordAttempt({ identifier: row.email, userId: row.user_id, ipHash: ipHashOf(req), success: true, reason: "password_reset_completed" });

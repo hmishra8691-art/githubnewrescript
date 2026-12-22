@@ -37,6 +37,10 @@ export const AUDIT_EVENTS = [
      the database, in the transaction that makes the account usable) */
   "user.verification_sent",
   "user.email_verified",
+  /* a sign-up that named an address which already has an account (answered like any other; the owner is told by
+     e-mail), and the nightly removal of accounts that never confirmed theirs */
+  "user.signup_existing_address",
+  "user.unverified_removed",
   "user.password_reset_completed",
   "user.mfa_enabled",
   "user.mfa_disabled",
@@ -349,6 +353,7 @@ export function describeEvent(r: AuditRow): string {
         unknown_account: "no such account", bad_password: "wrong password",
         bad_mfa_code: "right password, wrong two-step code", bad_recovery_code: "right password, wrong recovery code",
         mfa_replayed: "right password, a two-step code that was already used",
+        unverified: "right password, but the account's e-mail address is not confirmed yet",
         sso_required: "a password was tried, but the organisation signs in through single sign-on only",
         sso_guest_refused: "right password, but the organisation allows sign-in through its single sign-on only",
       };
@@ -368,7 +373,11 @@ export function describeEvent(r: AuditRow): string {
     case "user.verification_sent": return d.mailed === false
       ? `A link to confirm ${who === "A user" || who === "The system" ? "an account" : who}'s e-mail address could not be sent (${str(d.reason).replace(/_/g, " ") || "?"})`
       : `A link to confirm ${who === "A user" || who === "The system" ? "an account" : who}'s e-mail address was sent${d.at === "resend" ? " again" : ""}`;
-    case "user.email_verified": return `${who} confirmed their e-mail address; the account can now be used`;
+    case "user.email_verified": return d.via === "password_reset"
+      ? `${who} confirmed their e-mail address by using a password reset link; the account can now be used`
+      : `${who} confirmed their e-mail address; the account can now be used`;
+    case "user.signup_existing_address": return `Someone tried to create an account with ${str(d.identifier) || "an address"}, which already has one${d.accountStatus === "disabled" ? " (disabled)" : ""}; ${d.mailed ? "the owner was told by e-mail" : "no e-mail was sent"}`;
+    case "user.unverified_removed": return `${str(d.removed) || "Some"} account${Number(d.removed) === 1 ? "" : "s"} that never confirmed ${Number(d.removed) === 1 ? "its" : "their"} e-mail address in ${str(d.olderThanDays) || "7"} days ${Number(d.removed) === 1 ? "was" : "were"} removed`;
     case "user.password_reset_completed": return `${who} set a new password from a reset link${d.sessionsEnded ? "; every session on the account was ended" : ""}`;
     case "account.workspace_admin_granted": return `${who} made ${target || "an account"} a workspace administrator`;
     case "account.workspace_admin_revoked": return `${who} removed ${target || "an account"} as a workspace administrator`;
@@ -639,7 +648,7 @@ export const SECURITY_EVENT_LIST: readonly AuditEvent[] = AUDIT_EVENTS.filter((e
  */
 const ATTENTION: readonly AuditEvent[] = [
   "user.login_failed", "user.login_blocked", "user.login_locked", "user.mfa_disabled", "user.mfa_recovery_used",
-  "user.login_without_mfa", "user.password_reset_completed",
+  "user.login_without_mfa", "user.password_reset_completed", "user.signup_existing_address",
   "session.taken_over", "session.revoked",
   "account.disabled", "account.role_changed", "account.workspace_admin_granted",
   "workspace.member_invited", "workspace.member_joined", "workspace.join_refused", "workspace.member_role_changed", "workspace.member_removed", "workspace.member_change_refused",

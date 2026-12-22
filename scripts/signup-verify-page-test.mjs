@@ -45,11 +45,11 @@ const fillSignup = async (email) => {
 
 try {
   /* ---- A. sign-up, where the address is confirmed first */
-  state.signup = { json: { ok: true, verify: "sent", email: "nina@acme.example", message: "We sent a link to nina@acme.example. Open it to confirm your address, then sign in." } };
+  state.signup = { json: { ok: true, verify: "sent", email: "nina@acme.example", message: "We sent a message to nina@acme.example. Open it to confirm your address, then sign in." } };
   await fillSignup("nina@acme.example");
   await page.waitForSelector('[data-testid="signup-verify"]');
   assert.equal(await page.getAttribute('[data-testid="signup-verify"]', "data-sent"), "sent");
-  assert.match(await text('[data-testid="signup-verify"]'), /We sent a link to nina@acme\.example/);
+  assert.match(await text('[data-testid="signup-verify"]'), /We sent a message to nina@acme\.example/);
   assert.equal(await text("h1"), "Check your e-mail");
   assert.equal(await page.locator('[data-testid="signup-usercode"]').count(), 0, "no account details before the address is confirmed");
   assert.equal(await page.locator('[data-testid="signup-continue"]').count(), 0, "nothing to continue to: there is no session");
@@ -64,12 +64,14 @@ try {
   assert.match(await text('[data-testid="signup-verify"]'), /could not be sent just now/);
   ok("when the e-mail could not be sent the page says so and says how to have it sent again");
 
-  state.signup = { status: 409, json: { error: "An account for that address was created a few minutes ago and is waiting to be confirmed. Open the link in the e-mail we sent; if it has not arrived, try again in ten minutes.", problems: { email: "Waiting to be confirmed: check your e-mail." }, code: "awaiting_verification" } };
-  await fillSignup("nina@acme.example");
-  await page.waitForSelector(".auth-note.err");
-  assert.match(await text(".auth-note.err"), /waiting to be confirmed/);
-  assert.match(await page.locator(".auth-field.bad").innerText(), /Waiting to be confirmed/);
-  ok("signing up again within minutes for the same address is told to wait, against the e-mail field");
+  /* an address that already has an account, or one waiting to be confirmed: the server answers as for a new one */
+  state.signup = { json: { ok: true, verify: "sent", email: "taken@acme.example", message: "We sent a message to taken@acme.example. Open it to confirm your address, then sign in." } };
+  await fillSignup("taken@acme.example");
+  await page.waitForSelector('[data-testid="signup-verify"][data-sent="sent"]');
+  assert.equal(await text("h1"), "Check your e-mail");
+  assert.equal(await page.locator(".auth-field.bad").count(), 0, "no field is marked");
+  assert.doesNotMatch(await page.locator(".auth-card").innerText(), /already exists|already have|registered/i);
+  ok("a sign-up for an address that already has an account ends on the same screen, with nothing that says so");
 
   state.signup = { json: { ok: true, user: { userId: "u-9", userCode: "USR-10009", name: "Nina Newhire", email: "nina@acme.example", organization: null }, invitationsClaimed: 0, workspaceJoined: null, signedIn: true } };
   await fillSignup("nina@acme.example");
@@ -107,27 +109,34 @@ try {
   assert.equal(await page.locator('[data-testid="verify-confirm"]').count(), 0);
   ok("a used or expired link says so; a broken one offers nothing to press");
 
-  /* ---- C. signing in before confirming */
-  state.login = { status: 403, json: { error: "Confirm your e-mail address first: open the link we sent when you created the account. It can be sent again from here.", code: "email_unverified" } };
+  /* ---- C. signing in before confirming: the server answers as for a wrong password, and the page offers the link under every refusal */
+  state.login = { status: 401, json: { error: "That User ID or email address and password do not match." } };
   await page.goto(`${STUDIO}/login`, { waitUntil: "networkidle", timeout: 180000 });
   await hydrated("login-identifier");
   await page.fill('[data-testid="login-identifier"]', "nina@acme.example");
   await page.fill('[data-testid="login-password"]', "a-long-enough-password-1");
   await page.click('[data-testid="login-submit"]');
   await page.waitForSelector('[data-testid="login-unverified"]');
-  assert.match(await text('[data-testid="login-error"]'), /Confirm your e-mail address first/);
+  assert.match(await text('[data-testid="login-error"]'), /do not match/);
+  assert.match(await text('[data-testid="login-unverified"]'), /Just created your account\? Confirm your e-mail address before signing in/);
   await page.click('[data-testid="login-resend"]');
   await page.waitForFunction(() => /a new link is on its way/.test(document.querySelector('[data-testid="login-unverified"]')?.textContent ?? ""));
   assert.ok(calls.includes(`verify ${JSON.stringify({ action: "resend", identifier: "nina@acme.example", password: "<sent>" })}`), "the password goes with the request");
   assert.equal(await page.locator('[data-testid="login-resend"]').count(), 0, "one press, one request");
-  ok("signing in before confirming says what to do and can send the link again, with the password just typed");
+  ok("a refused sign-in with an e-mail address offers to send the confirmation link again, with the password just typed, whatever the reason was");
 
-  state.login = { status: 401, json: { error: "That User ID or email address and password do not match." } };
+  await page.fill('[data-testid="login-identifier"]', "USR-10001");
   await page.fill('[data-testid="login-password"]', "wrong");
   await page.click('[data-testid="login-submit"]');
-  await page.waitForFunction(() => /do not match/.test(document.querySelector('[data-testid="login-error"]')?.textContent ?? ""));
-  assert.equal(await page.locator('[data-testid="login-unverified"]').count(), 0, "the offer goes away with the next attempt");
-  ok("a later attempt with a wrong password shows the ordinary refusal and no offer to send anything");
+  await page.waitForFunction(() => !document.querySelector('[data-testid="login-unverified"]'));
+  assert.match(await text('[data-testid="login-error"]'), /do not match/);
+  state.login = { status: 401, json: { error: "Enter the 6-digit code from your authenticator app.", code: "mfa_required", mfa: "challenge" } };
+  await page.fill('[data-testid="login-identifier"]', "nina@acme.example");
+  await page.fill('[data-testid="login-password"]', "a-long-enough-password-1");
+  await page.click('[data-testid="login-submit"]');
+  await page.waitForSelector('[data-testid="login-mfa-code"]');
+  assert.equal(await page.locator('[data-testid="login-unverified"]').count(), 0);
+  ok("it is not offered for a User ID, nor when the server is asking for a two-step code");
 
   assert.deepEqual(errors, [], `page errors: ${errors.join(" | ")}`);
   ok("no page errors");

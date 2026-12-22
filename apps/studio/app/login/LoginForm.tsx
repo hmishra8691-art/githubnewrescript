@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { isSsoOutcomeCode, personMessage } from "@/lib/sso/messages";
+import { UNVERIFIED_HINT } from "@/lib/signup/verification";
 import { looksLikeEmail, probeFor, signInView, submitStep, type SsoProbe } from "@/lib/sso/signInStep";
 
 /**
@@ -102,7 +103,10 @@ export default function LoginForm() {
   /* single sign-on: what the server said about the address in the box, and a break-glass account asking for the password box */
   const [probe, setProbe] = React.useState<SsoProbe | null>(null);
   const [passwordInstead, setPasswordInstead] = React.useState(false);
-  /* the address has not been confirmed yet (0133): the server said so after the password proved right */
+  /*
+   * "Just created your account?" (0133). Offered under every refused password for an e-mail address, because the
+   * server deliberately does not say whether the account is waiting to be confirmed (see the sign-in route).
+   */
   const [unverified, setUnverified] = React.useState(false);
   const [resent, setResent] = React.useState<string | null>(null);
   const asked = React.useRef<string>("");
@@ -244,7 +248,7 @@ export default function LoginForm() {
         return;
       }
 
-      if (res.status === 403 && data?.code === "email_unverified") { setUnverified(true); setResent(null); }
+      if (res.status === 401 && !data?.mfa && !data?.code && looksLikeEmail(identifier) && password) { setUnverified(true); setResent(null); }
       /* the organisation switched passwords off, and this page had not asked yet (a password typed or filled in first) */
       if (res.status === 403 && data?.code === "sso_required" && looksLikeEmail(identifier)) {
         setProbe({ email: identifier.trim().toLowerCase(), sso: true, required: true });
@@ -361,7 +365,7 @@ export default function LoginForm() {
         {error && <div className="auth-note err" data-testid="login-error">{error}</div>}
         {unverified && (
           <div className="auth-note info" data-testid="login-unverified">
-            {resent ?? "Did the e-mail not arrive? Look in spam first."}
+            {resent ?? UNVERIFIED_HINT}
             {!resent && (
               <div style={{ marginTop: 8 }}>
                 <button type="button" className="btn small" data-testid="login-resend" disabled={busy} onClick={async () => {
@@ -372,7 +376,7 @@ export default function LoginForm() {
                     const d = (await r.json().catch(() => ({}))) as { message?: string; error?: string };
                     setResent(d.message ?? d.error ?? "That did not go through. Try again in a moment.");
                   } catch { setResent("Could not reach the server. Check your connection and try again."); } finally { setBusy(false); }
-                }}>Send the link again</button>
+                }}>Send the confirmation link again</button>
               </div>
             )}
           </div>

@@ -126,6 +126,42 @@ export function emailVerificationEmail(args: { name?: string | null; url: string
   return { subject: "Confirm your e-mail address for ResLens", text, html };
 }
 
+/**
+ * "Someone tried to create an account with your address" (2026-12-22). Sent to an address that ALREADY has an
+ * account when a sign-up names it, instead of telling the person at the sign-up form that the address is
+ * registered: that sentence, on a public page, told anyone who asked. It asks for nothing and links only to
+ * sign-in and to the password reset.
+ */
+export function accountExistsEmail(args: { name?: string | null; signInUrl: string; resetUrl: string }): Rendered {
+  const hello = args.name ? `Hello ${args.name},` : "Hello,";
+  const text = [
+    hello,
+    "",
+    "Someone just tried to create a ResLens account with this e-mail address. You already have one, so no new account was made and nothing has changed.",
+    "",
+    "If that was you, sign in here:",
+    "",
+    args.signInUrl,
+    "",
+    "If you have forgotten your password, you can set a new one here:",
+    "",
+    args.resetUrl,
+    "",
+    "If it was not you, there is nothing to do. Nobody can use your account without your password.",
+    "",
+    SIG,
+  ].join("\n");
+  const html = shell(
+    `<p style="margin:0 0 12px">${escapeHtml(hello)}</p>` +
+      `<p style="margin:0">Someone just tried to create a ResLens account with this e-mail address. You already have one, so no new account was made and nothing has changed.</p>` +
+      linkBlock(args.signInUrl, "Sign in") +
+      `<p style="margin:20px 0 0">Forgotten your password? <a href="${escapeHtml(args.resetUrl)}" style="color:#4f46e5">${escapeHtml(args.resetUrl)}</a></p>`,
+    "If it was not you, there is nothing to do. Nobody can use your account without your password.",
+  );
+  /* the same subject as a new account's confirmation: a glance at a lock screen does not tell the two apart */
+  return { subject: "Confirm your e-mail address for ResLens", text, html };
+}
+
 /* ---------------------------------------------------- project invitation */
 
 export function projectInvitationEmail(args: {

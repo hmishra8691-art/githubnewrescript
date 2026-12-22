@@ -7,8 +7,8 @@ import { passwordTooShort, PASSWORD_LENGTH_MESSAGE } from "@/lib/passwordRule";
 import { mailConfig } from "@/lib/mail";
 import { rateLimitByAddress, tooMany } from "@/lib/rateLimit";
 import { RATE_BUCKETS } from "@/lib/rateLimitRules";
-import { verificationRequired } from "@/lib/signup/verification";
-import { removePendingAccount, sendVerification } from "@/lib/signup/verificationServer";
+import { projectInviteProves, signupAnswer, verificationRequired } from "@/lib/signup/verification";
+import { removePendingAccount, sendExistingAccountNotice, sendVerification } from "@/lib/signup/verificationServer";
 import { hashInviteToken, openInvitation } from "@/lib/workspace/inviteServer";
 
 export const dynamic = "force-dynamic";
@@ -96,20 +96,48 @@ export async function POST(req: NextRequest) {
   const rate = await rateLimitByAddress(req, RATE_BUCKETS.signup);
   if (!rate.allowed) return tooMany(rate.retryAfterSeconds);
   const mail = mailConfig();
-  const mustVerify = !joining && verificationRequired(mail);
-  if (!mustVerify && !joining) console.warn("[rescript:auth] a sign-up was not asked to confirm its address", { mailConfigured: mail.configured, tier: mail.tier });
-  /* someone (perhaps this person, perhaps not) signed up with this address and never confirmed it: that account owns nothing and gives way */
-  const earlier = await removePendingAccount(email, !joining);
-  if (earlier === "held") {
-    return NextResponse.json({
-      error: "An account for that address was created a few minutes ago and is waiting to be confirmed. Open the link in the e-mail we sent; if it has not arrived, try again in ten minutes.",
-      problems: { email: "Waiting to be confirmed: check your e-mail." }, code: "awaiting_verification",
-    }, { status: 409 });
+  const db0 = platformDb();
+  /*
+   * A PROJECT INVITATION IS PROOF TOO. Its token was mailed to one address; presenting it while signing up with
+   * that same address proves the address as a confirmation link would. Looked up here, before the account exists,
+   * by the token's hash. An invitation for a different address, or one no longer open, proves nothing.
+   */
+  const projectToken = typeof body?.invite === "string" ? body.invite.trim() : "";
+  let provedByProjectInvite = false;
+  if (!joining && projectToken.length >= 20) {
+    const { data: pinv } = await db0.from("project_invitations").select("email, accepted_at, revoked_at, expires_at").eq("token_hash", createHash("sha256").update(projectToken).digest("hex")).maybeSingle();
+    provedByProjectInvite = projectInviteProves(pinv as never, email);
   }
+  const mustVerify = !joining && !provedByProjectInvite && verificationRequired(mail);
+  if (!mustVerify && !joining && !provedByProjectInvite) console.warn("[rescript:auth] a sign-up was not asked to confirm its address", { mailConfigured: mail.configured, tier: mail.tier });
+
+  /*
+   * ONE ANSWER, WHOEVER THE ADDRESS BELONGS TO. Where the address is confirmed by e-mail, a sign-up for an address
+   * that already has an account is answered exactly as a new one is. What differs is said only in that address's
+   * own inbox: a new account gets its link; an existing one gets a note that someone tried (once in ten minutes);
+   * a disabled one gets nothing. "An account with that e-mail address already exists", on a public form, told
+   * anyone who asked whether a person is registered. Where the address is NOT confirmed by e-mail (no mail, or
+   * an invitation in hand) the old answer stands: there the response is a signed-in session, which cannot be
+   * made to look the same, and the invitation's holder was told about the account by the invitation itself.
+   */
+  if (mustVerify) {
+    const { data: taken } = await db0.from("profiles").select("id, email, full_name, status, customer_id").eq("email", email).maybeSingle();
+    if (taken && taken.status !== "pending") {
+      const mailed = taken.status === "active" ? await sendExistingAccountNotice({ id: String(taken.id), email: String(taken.email), name: (taken.full_name as string | null) ?? null }) : false;
+      await audit({ req, action: "user.signup_existing_address", userId: null, customerId: (taken.customer_id as string | null) ?? null, ipHash: ipHashOf(req), detail: { identifier: email, mailed, accountStatus: taken.status } });
+      return NextResponse.json(signupAnswer(email));
+    }
+  }
+  /* someone (perhaps this person, perhaps not) signed up with this address and never confirmed it: that account owns nothing and gives way */
+  const earlier = await removePendingAccount(email, mustVerify);
+  /* made minutes ago and still waiting: it stays, no second e-mail is sent, and the answer is the same again */
+  if (earlier === "held") return NextResponse.json(signupAnswer(email));
 
   /* ---------------------------------------------------------- create */
   const created = await createAccount({ email, password, fullName: name, organization: joining ? null : organization, jobTitle, workspaceInviteHash: joining ? hashInviteToken(joinToken) : null, requireVerification: mustVerify });
   if ("error" in created) {
+    /* the address was taken between the look-up and now: still the one answer */
+    if (mustVerify && created.status === 409) return NextResponse.json(signupAnswer(email));
     return NextResponse.json(
       { error: created.error, problems: created.status === 409 ? { email: created.error } : undefined },
       { status: created.status },
@@ -138,11 +166,10 @@ export async function POST(req: NextRequest) {
     const sent = await sendVerification({ id: profile.id, email: profile.email, name: profile.full_name ?? null }, req);
     await audit({ req, action: "user.verification_sent", userId: profile.id, customerId: profile.customer_id, ipHash: ipHashOf(req), detail: { mailed: sent.sent, ...(sent.sent ? {} : { reason: sent.reason }), at: "signup" } });
     /* no session, no cookie, and nothing about the account beyond what the person just typed */
+    if (sent.sent) return NextResponse.json(signupAnswer(profile.email));
     return NextResponse.json({
-      ok: true, verify: sent.sent ? "sent" : "not_sent", email: profile.email,
-      message: sent.sent
-        ? `We sent a link to ${profile.email}. Open it to confirm your address, then sign in.`
-        : `Your account was created, but the confirmation e-mail could not be sent just now. Sign in with your password to have it sent again.`,
+      ok: true, verify: "not_sent", email: profile.email,
+      message: "Your account was created, but the confirmation e-mail could not be sent just now. Sign in with your password to have it sent again.",
     });
   }
 

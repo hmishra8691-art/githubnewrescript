@@ -72,6 +72,10 @@
     {
       "path": "/api/cron/sso-domains",
       "schedule": "23 4 * * *"
+    },
+    {
+      "path": "/api/cron/unverified-accounts",
+      "schedule": "41 3 * * *"
     }
   ]
 }
