@@ -23,7 +23,8 @@ test("a wait the database did not state sensibly becomes a minute, and never mor
 test("the limits leave room for an office behind one address, and each bucket has its own name", () => {
   assert.ok(RATE_BUCKETS.ssoStart.limit >= 60, "sixty look-ups in five minutes from one network");
   assert.ok(RATE_BUCKETS.inviteLookup.limit <= RATE_BUCKETS.ssoStart.limit, "guessing tokens gets less room than asking about an address");
-  assert.equal(new Set(Object.values(RATE_BUCKETS).map((b) => b.bucket)).size, 3);
+  assert.equal(new Set(Object.values(RATE_BUCKETS).map((b) => b.bucket)).size, Object.keys(RATE_BUCKETS).length, "no two share a counter");
+  assert.deepEqual([RATE_BUCKETS.signup.limit, RATE_BUCKETS.signup.windowSeconds], [10, 3600], "ten new accounts an hour from one network address");
   for (const b of Object.values(RATE_BUCKETS)) assert.ok(b.windowSeconds <= 3600, "the database keeps an hour of history");
   assert.equal(tooManyMessage(42), "Too many requests from this network just now. Try again in 42 seconds.");
   assert.equal(tooManyMessage(200), "Too many requests from this network just now. Try again in 4 minutes.");

@@ -53,7 +53,9 @@ async function factsFor(c: ConnectionRow, identity: SsoFacts["identity"]): Promi
   let byEmail: SsoFacts["byEmail"] = null;
   if (identity.email) {
     const { data: p } = await db.from("profiles").select("id, customer_id, status").eq("email", identity.email).maybeSingle();
-    if (p) {
+    /* an account that never confirmed its address (0133) is not "the account with this address": the provider's
+       word for the address outranks an unproved claim to it. It is removed before a new one is made (provision.ts). */
+    if (p && p.status !== "pending") {
       const { data: theirs } = await db.from("sso_identities").select("subject").eq("connection_id", c.id).eq("user_id", p.id).maybeSingle();
       byEmail = { userId: p.id, workspaceId: p.customer_id ?? null, status: p.status, linkedSubject: theirs?.subject ?? null };
     }

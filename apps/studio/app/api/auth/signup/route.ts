@@ -4,6 +4,11 @@ import { platformDb } from "@/lib/db";
 import { createAccount, deviceOf, ipHashOf, loadPolicies, setSessionCookie } from "@/lib/authServer";
 import { audit } from "@/lib/guard";
 import { passwordTooShort, PASSWORD_LENGTH_MESSAGE } from "@/lib/passwordRule";
+import { mailConfig } from "@/lib/mail";
+import { rateLimitByAddress, tooMany } from "@/lib/rateLimit";
+import { RATE_BUCKETS } from "@/lib/rateLimitRules";
+import { verificationRequired } from "@/lib/signup/verification";
+import { removePendingAccount, sendVerification } from "@/lib/signup/verificationServer";
 import { hashInviteToken, openInvitation } from "@/lib/workspace/inviteServer";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +31,15 @@ export const dynamic = "force-dynamic";
  * carries a workspace invitation. Until 0129 typing an existing organisation's name joined its workspace, for
  * anyone who knew the name.
  *
- * Signing up also signs you in, which means it goes through the same
+ * THE ADDRESS IS PROVED FIRST (0133), where mail is really delivered (production, with a mail provider). The
+ * account is created 'pending', no session is started, and a link is mailed; opening it makes the account usable
+ * (/api/auth/verify). An account that arrives with a workspace invitation is not asked: its link was mailed to
+ * that address already. Elsewhere (no mail, or not production) the account is active at once, as it always was.
+ * A pending account that was never confirmed does not hold its address: signing up again replaces it.
+ *
+ * Ten sign-ups an hour per network address (0132).
+ *
+ * Where the address is not asked to be proved, signing up also signs you in, which means it goes through the same
  * single-session machinery as any other login.
  */
 export async function POST(req: NextRequest) {
@@ -79,8 +92,23 @@ export async function POST(req: NextRequest) {
     joining = { workspaceName: inv.workspaceName };
   }
 
+  /* ---------------------------------------------------------- the limit, and an address left unconfirmed */
+  const rate = await rateLimitByAddress(req, RATE_BUCKETS.signup);
+  if (!rate.allowed) return tooMany(rate.retryAfterSeconds);
+  const mail = mailConfig();
+  const mustVerify = !joining && verificationRequired(mail);
+  if (!mustVerify && !joining) console.warn("[rescript:auth] a sign-up was not asked to confirm its address", { mailConfigured: mail.configured, tier: mail.tier });
+  /* someone (perhaps this person, perhaps not) signed up with this address and never confirmed it: that account owns nothing and gives way */
+  const earlier = await removePendingAccount(email, !joining);
+  if (earlier === "held") {
+    return NextResponse.json({
+      error: "An account for that address was created a few minutes ago and is waiting to be confirmed. Open the link in the e-mail we sent; if it has not arrived, try again in ten minutes.",
+      problems: { email: "Waiting to be confirmed: check your e-mail." }, code: "awaiting_verification",
+    }, { status: 409 });
+  }
+
   /* ---------------------------------------------------------- create */
-  const created = await createAccount({ email, password, fullName: name, organization: joining ? null : organization, jobTitle, workspaceInviteHash: joining ? hashInviteToken(joinToken) : null });
+  const created = await createAccount({ email, password, fullName: name, organization: joining ? null : organization, jobTitle, workspaceInviteHash: joining ? hashInviteToken(joinToken) : null, requireVerification: mustVerify });
   if ("error" in created) {
     return NextResponse.json(
       { error: created.error, problems: created.status === 409 ? { email: created.error } : undefined },
@@ -91,7 +119,7 @@ export async function POST(req: NextRequest) {
   const db = platformDb();
   const { data: profile } = await db
     .from("profiles")
-    .select("id, email, full_name, user_code, customer_id, role, organization, created_at")
+    .select("id, email, full_name, user_code, customer_id, role, organization, created_at, status")
     .eq("id", created.userId)
     .maybeSingle();
 
@@ -103,6 +131,19 @@ export async function POST(req: NextRequest) {
       { error: "The account was created but its profile could not be prepared. Please contact support." },
       { status: 500 },
     );
+  }
+
+  /* ---------------------------------------------------------- not yet: the address first */
+  if (profile.status === "pending") {
+    const sent = await sendVerification({ id: profile.id, email: profile.email, name: profile.full_name ?? null }, req);
+    await audit({ req, action: "user.verification_sent", userId: profile.id, customerId: profile.customer_id, ipHash: ipHashOf(req), detail: { mailed: sent.sent, ...(sent.sent ? {} : { reason: sent.reason }), at: "signup" } });
+    /* no session, no cookie, and nothing about the account beyond what the person just typed */
+    return NextResponse.json({
+      ok: true, verify: sent.sent ? "sent" : "not_sent", email: profile.email,
+      message: sent.sent
+        ? `We sent a link to ${profile.email}. Open it to confirm your address, then sign in.`
+        : `Your account was created, but the confirmation e-mail could not be sent just now. Sign in with your password to have it sent again.`,
+    });
   }
 
   /* ---------------------------------------------------------- sign in */

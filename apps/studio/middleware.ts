@@ -41,7 +41,8 @@ import { originVerdict, studioSecurityHeaders } from "./lib/securityHeaders";
 /* `/docs` (and its screenshots under `/docs-media`), `/robots.txt` and `/sitemap.xml` are the public developer documentation (Phase 7; Developer Docs 2026-11-09): read by people who are not users yet and by search engines; they read no data. */
 /* `/book` is an interview invitee's booking page (Q6, 0107): the token in its address is the credential, checked by /api/book/[token]. */
 /* `/join` is a workspace invitation's page (0129): the token in its address is checked by /api/auth/workspace-invite; accepting needs a session. */
-const PUBLIC_PATHS = ["/login", "/signup", "/forgot", "/reset", "/sandbox", "/share", "/book", "/join", "/d", "/docs", "/docs-media", "/robots.txt", "/sitemap.xml"];
+/* `/verify` confirms a new account's e-mail address (0133): its token is checked by /api/auth/verify. */
+const PUBLIC_PATHS = ["/login", "/signup", "/forgot", "/reset", "/verify", "/sandbox", "/share", "/book", "/join", "/d", "/docs", "/docs-media", "/robots.txt", "/sitemap.xml"];
 
 /*
  * THE BROWSER SECURITY HEADERS AND THE ORIGIN CHECK (security plan P0 items 5 and 6, 2026-12-12) are decided in

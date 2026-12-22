@@ -58,6 +58,10 @@ const PUBLIC = {
   "auth/password/route.ts": "a password reset is for people who cannot sign in; answers identically for unknown addresses",
   "auth/logout/route.ts": "signing out must never fail, including from an already-dead session",
   "auth/heartbeat/route.ts": "validates the session cookie itself and answers 401 without the guard's shape",
+  "auth/verify/route.ts":
+    "asked by someone who cannot sign in yet: opening the mailed link (a 32-byte token, stored only as a hash, "
+    + "one answer for every link that is not good) makes a pending account usable and signs nobody in; asking "
+    + "for the link again needs the account's password and answers the same sentence whatever happened",
   "auth/workspace-invite/route.ts":
     "asked by an invited person before they have an account or have signed in: the token from the mailed link "
     + "(32 random bytes, stored only as a hash) is the credential. With it, it says which workspace invited which "
