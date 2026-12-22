@@ -24,8 +24,10 @@ const ME = {
 const state = {
   signedInAs: ME, refused: false, mailFails: false,
   members: [
-    { userId: "u-1", name: "Sarah Lee", email: "admin@acme.example", userCode: "USR-10001", status: "active", workspaceAdmin: true, platformAdmin: false, joinedAt: "2026-10-01T09:00:00Z", you: true },
-    { userId: "u-2", name: "Tom Reed", email: "tom@acme.example", userCode: "USR-10002", status: "disabled", workspaceAdmin: false, workspaceRole: "viewer", platformAdmin: false, joinedAt: "2026-11-02T09:00:00Z", you: false },
+    { userId: "u-1", name: "Sarah Lee", email: "admin@acme.example", userCode: "USR-10001", status: "active", workspaceAdmin: true, platformAdmin: false, joinedAt: "2026-10-01T09:00:00Z", you: true, canManage: false },
+    { userId: "u-2", name: "Tom Reed", email: "tom@acme.example", userCode: "USR-10002", status: "disabled", workspaceAdmin: false, workspaceRole: "viewer", platformAdmin: false, joinedAt: "2026-11-02T09:00:00Z", you: false, canManage: true },
+    { userId: "u-3", name: "Priya Shah", email: "priya@acme.example", userCode: "USR-10003", status: "active", workspaceAdmin: true, workspaceRole: null, platformAdmin: false, joinedAt: "2026-11-05T09:00:00Z", you: false, canManage: true },
+    { userId: "u-4", name: "Root Admin", email: "root@platform.example", userCode: "USR-10000", status: "active", workspaceAdmin: true, workspaceRole: null, platformAdmin: true, joinedAt: "2026-09-01T09:00:00Z", you: false, canManage: false },
   ],
   invitations: [],
   invite: { workspace: "Acme Research", email: "nina@acme.example", asAdmin: false, expiresAt: "2026-12-21T09:00:00Z", hasAccount: false },
@@ -48,6 +50,16 @@ await page.route("**/api/workspace/members**", async (r) => {
   const req = r.request(); const method = req.method();
   if (state.refused) return r.fulfill({ status: 403, json: { error: "This is for a workspace administrator. Ask the platform's administrator to make you one.", code: "not_workspace_admin" } });
   if (method === "GET") return r.fulfill({ json: { workspace: { id: "ws-1", name: "Acme Research" }, members: state.members, invitations: state.invitations, invitationsUnavailable: null, canSendLinks: true } });
+  if (method === "PATCH") {
+    const body = req.postDataJSON(); calls.push(`PATCH ${JSON.stringify(body)}`);
+    const m = state.members.find((x) => x.userId === body.userId);
+    if (body.action === "remove" && m.userId === "u-3") return r.fulfill({ status: 409, json: { error: "Priya Shah owns 2 projects in this workspace. Transfer them to someone else first; otherwise they would be left without an owner.", code: "owns_projects" } });
+    if (body.action === "set_role") { m.workspaceRole = body.role === "baseline" ? null : body.role; return r.fulfill({ json: { ok: true, message: `${m.name}'s role on the workspace's projects is now: ${body.role}.` } }); }
+    if (body.action === "set_admin") { m.workspaceAdmin = body.value; return r.fulfill({ json: { ok: true, message: body.value ? `${m.name} is now a workspace administrator.` : `${m.name} is no longer a workspace administrator.` } }); }
+    if (body.action === "deactivate") { m.status = "disabled"; return r.fulfill({ json: { ok: true, message: `${m.name}'s account is deactivated and 1 session ended. They cannot sign in until it is reactivated.` } }); }
+    if (body.action === "reactivate") { m.status = "active"; return r.fulfill({ json: { ok: true, message: `${m.name} can sign in again.` } }); }
+    if (body.action === "remove") { state.members = state.members.filter((x) => x.userId !== m.userId); return r.fulfill({ json: { ok: true, message: `${m.name} is no longer in this workspace. Their account still exists, in an empty workspace of its own.` } }); }
+  }
   if (method === "DELETE") {
     const id = new URL(req.url()).searchParams.get("id"); calls.push(`DELETE ${id}`);
     state.invitations = state.invitations.map((i) => (i.id === id ? { ...i, status: "revoked" } : i));
@@ -80,11 +92,11 @@ try {
   await page.goto(`${STUDIO}/security/members`, { waitUntil: "networkidle", timeout: 180000 });
   await page.waitForSelector('[data-testid="members-list"]', { timeout: 60000 });
   assert.match(await text('[data-testid="members-title"]'), /Acme Research/);
-  assert.equal(await page.locator('[data-testid="members-row"]').count(), 2);
+  assert.equal(await page.locator('[data-testid="members-row"]').count(), 4);
   const rows = await page.locator('[data-testid="members-row"]').allInnerTexts();
   assert.match(rows[0], /Sarah Lee \(you\)[\s\S]*USR-10001[\s\S]*Workspace administrator[\s\S]*Active/);
-  assert.match(rows[1], /Tom Reed[\s\S]*Member[\s\S]*Viewer on the workspace's projects[\s\S]*Disabled/);
-  assert.match(rows[0], /The workspace's baseline role/);
+  assert.match(rows[1], /Tom Reed[\s\S]*Member[\s\S]*Deactivated/);
+  assert.match(rows[0], /Workspace baseline/);
   assert.match(await text('[data-testid="members-review"]'), /Look down this list once/);
   assert.equal(await page.isDisabled('[data-testid="members-invite"]'), true);
   ok("the workspace's members are listed with their role and whether the account is active; the reader is asked to review the list");
@@ -129,6 +141,47 @@ try {
   assert.ok(calls.some((c) => c.startsWith("DELETE 00000000-")));
   assert.match(await text('[data-testid="members-past"]'), /lead@acme\.example[\s\S]*Withdrawn/);
   ok("a waiting invitation can be withdrawn, after a confirmation, and moves to the earlier ones");
+
+  /* ---- A2. managing members (patch 5) */
+  const row = (name) => page.locator('[data-testid="members-row"]', { hasText: name });
+  assert.equal(await row("Sarah Lee").locator("button").count(), 0, "no controls on your own row");
+  assert.equal(await row("Sarah Lee").locator('[data-testid="members-role-select"]').count(), 0);
+  assert.equal(await row("Root Admin").locator("button").count(), 0, "nor on a platform administrator's, for a workspace administrator");
+  assert.match(await row("Root Admin").innerText(), /Managed by the platform/);
+  ok("an administrator has no controls on their own row or on a platform administrator's");
+
+  assert.equal(await row("Tom Reed").locator('[data-testid="members-role-select"]').inputValue(), "viewer");
+  await row("Tom Reed").locator('[data-testid="members-role-select"]').selectOption("editor");
+  await page.waitForFunction(() => /role on the workspace's projects is now: editor/.test(document.querySelector('[data-testid="members-note"]')?.textContent ?? ""));
+  assert.ok(calls.includes('PATCH {"userId":"u-2","action":"set_role","role":"editor"}'));
+  assert.equal(await row("Tom Reed").locator('[data-testid="members-role-select"]').inputValue(), "editor");
+  assert.equal(await row("Tom Reed").locator('[data-testid="members-role-select"] option').count(), 5);
+  ok("a member's role on the workspace's projects is changed from a list of five, and the page shows what the server stored");
+
+  await row("Tom Reed").locator('[data-testid="members-reactivate"]').click();
+  await page.waitForFunction(() => /can sign in again/.test(document.querySelector('[data-testid="members-note"]')?.textContent ?? ""));
+  await row("Tom Reed").locator('[data-testid="members-admin-toggle"]').click();
+  await page.waitForFunction(() => /is now a workspace administrator/.test(document.querySelector('[data-testid="members-note"]')?.textContent ?? ""));
+  assert.match(await row("Tom Reed").innerText(), /Workspace administrator/);
+  await row("Tom Reed").locator('[data-testid="members-admin-toggle"]').click();
+  await page.waitForFunction(() => /no longer a workspace administrator/.test(document.querySelector('[data-testid="members-note"]')?.textContent ?? ""));
+  await row("Tom Reed").locator('[data-testid="members-deactivate"]').click();
+  await page.waitForFunction(() => /is deactivated and 1 session ended/.test(document.querySelector('[data-testid="members-note"]')?.textContent ?? ""));
+  assert.match(await row("Tom Reed").innerText(), /Deactivated/);
+  assert.deepEqual(calls.filter((c) => c.startsWith("PATCH") && !c.includes("set_role")).map((c) => JSON.parse(c.slice(6)).action + (JSON.parse(c.slice(6)).value ?? "")), ["reactivate", "set_admintrue", "set_adminfalse", "deactivate"]);
+  ok("a member can be reactivated, made and unmade an administrator, and deactivated; each says what happened");
+
+  await row("Priya Shah").locator('[data-testid="members-remove"]').click();
+  await page.waitForSelector('[data-testid="members-error"]');
+  assert.match(await text('[data-testid="members-error"]'), /owns 2 projects in this workspace\. Transfer them/);
+  assert.equal(await row("Priya Shah").count(), 1, "still listed");
+  ok("removing someone who owns projects is refused in the server's words, and they stay on the list");
+
+  await row("Tom Reed").locator('[data-testid="members-remove"]').click();
+  await page.waitForFunction(() => /is no longer in this workspace/.test(document.querySelector('[data-testid="members-note"]')?.textContent ?? ""));
+  assert.equal(await row("Tom Reed").count(), 0);
+  assert.ok(calls.includes('PATCH {"userId":"u-2","action":"remove"}'));
+  ok("a member is removed after a confirmation, leaves the list, and the page says their account still exists");
 
   state.refused = true;
   await page.goto(`${STUDIO}/security/members`, { waitUntil: "networkidle", timeout: 180000 });

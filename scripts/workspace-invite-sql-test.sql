@@ -1,5 +1,5 @@
 -- ============================================================================
--- SIGN-UP, WORKSPACE INVITATIONS (0129) AND A MEMBER'S OWN ROLE (0130) — proved against a real Postgres.
+-- SIGN-UP, WORKSPACE INVITATIONS (0129) A MEMBER'S OWN ROLE (0130) AND REMOVING A MEMBER (0131) — proved against a real Postgres.
 -- ============================================================================
 --   psql -d <a database with every migration applied> -v ON_ERROR_STOP=1 -f scripts/workspace-invite-sql-test.sql
 --
@@ -197,6 +197,48 @@ select pg_temp.check_eq('no workspace of its own was made for it',
   (select count(*)::text from public.customers where name = 'Dana Directory'), '0');
 select pg_temp.check_eq('the invitation it came in by is used and cannot bring anyone else in',
   (select (accepted_by = :'jit_id')::text from public.workspace_invitations where token_hash = pg_temp.h('made-by-sso')), 'true');
+
+-- ---------------------------------------------------------------- 7. removing a member (0131)
+-- Acme now has: Olivia (founder, administrator), Nina, Lena (administrator), Fred, Mia, Dana.
+select pg_temp.check_eq('someone who is not in the workspace cannot be removed from it',
+  (select outcome from public.rescript_remove_workspace_member(:'stranger_id', :'acme_id', :'owner_id')), 'not_member');
+select pg_temp.check_eq('a member who owns projects here is not removed: they would be left without their owner',
+  (select outcome || '/' || owned_projects::text from public.rescript_remove_workspace_member(:'owner_id', :'acme_id', :'lead_id')), 'owns_projects/1');
+select pg_temp.check_eq('and nothing changed for them',
+  (select (customer_id = :'acme_id')::text || '/' || workspace_admin::text from public.profiles where id = :'owner_id'), 'true/true');
+
+-- Nina holds a project shared with her one by one (section 5) and has a live session
+insert into public.user_sessions (user_id, status, last_seen_at) values (:'newhire_id', 'active', now());
+select pg_temp.check_eq('a member is removed',
+  (select outcome || '/' || shares_revoked::text || '/' || sessions_ended::text from public.rescript_remove_workspace_member(:'newhire_id', :'acme_id', :'owner_id')), 'removed/1/1');
+select pg_temp.check_eq('they are in a workspace of their own, with no role, administrator or break-glass standing carried over',
+  (select (customer_id <> :'acme_id')::text || '/' || coalesce(workspace_role, '<null>') || '/' || sso_break_glass::text || '/' || status from public.profiles where id = :'newhire_id'), 'true/<null>/false/active');
+select pg_temp.check_eq('that workspace is new and holds only them',
+  (select count(*)::text from public.profiles where customer_id = pg_temp.ws(:'newhire_id')), '1');
+select pg_temp.check_eq('the project that was shared with them is no longer theirs',
+  (select coalesce(project_role, '<null>') || '/' || role_source from public.rescript_project_access(:'newhire_id', :'survey_id')), '<null>/revoked');
+select pg_temp.check_eq('and they see none of the workspace''s projects',
+  (select count(*)::text from public.rescript_my_projects(:'newhire_id')), '0');
+select pg_temp.check_eq('their sessions are ended',
+  (select count(*)::text from public.user_sessions where user_id = :'newhire_id' and status = 'active'), '0');
+select pg_temp.check_eq('the removal is in the workspace''s security log, by whom',
+  (select (user_id = :'owner_id')::text || '/' || (detail->>'sharesRevoked') from public.audit_logs where action = 'workspace.member_removed' and customer_id = :'acme_id' and entity_id = :'newhire_id'), 'true/1');
+select pg_temp.check_eq('removing them twice does nothing',
+  (select outcome from public.rescript_remove_workspace_member(:'newhire_id', :'acme_id', :'owner_id')), 'not_member');
+
+-- the last administrator
+select pg_temp.check_eq('one of two administrators can be removed',
+  (select outcome from public.rescript_remove_workspace_member(:'lead_id', :'acme_id', :'owner_id')), 'removed');
+delete from public.surveys where code = 'WSROLE1' and customer_id = :'acme_id';
+select pg_temp.check_eq('the only administrator left cannot be',
+  (select outcome from public.rescript_remove_workspace_member(:'owner_id', :'acme_id', :'first_signup')), 'last_admin');
+update public.profiles set status = 'disabled', workspace_admin = true where id = :'fred_id';
+select pg_temp.check_eq('a disabled administrator does not count as another administrator',
+  (select outcome from public.rescript_remove_workspace_member(:'owner_id', :'acme_id', :'first_signup')), 'last_admin');
+select pg_temp.check_eq('the API roles cannot run the removal',
+  has_function_privilege('authenticated', 'public.rescript_remove_workspace_member(uuid, uuid, uuid)', 'execute')::text || has_function_privilege('anon', 'public.rescript_remove_workspace_member(uuid, uuid, uuid)', 'execute')::text, 'falsefalse');
+select pg_temp.check_eq('a new connection does not create accounts unless switched on',
+  (select column_default from information_schema.columns where table_schema = 'public' and table_name = 'sso_connections' and column_name = 'create_accounts'), 'false');
 
 -- ---------------------------------------------------------------- report
 \pset format unaligned

@@ -3,7 +3,11 @@ import { workspaceInvitationEmail } from "@rescript/mail";
 import { platformDb } from "@/lib/db";
 import { audit, isFailure, requireUser } from "@/lib/guard";
 import { sendMail } from "@/lib/mail";
+import { usableBreakGlass } from "@/lib/sso/required";
+import { breakGlassCandidates } from "@/lib/sso/requiredServer";
+import { loadConnection } from "@/lib/sso/server";
 import { canInvite, checkInviteEmail, expiryFrom, invitationStatus } from "@/lib/workspace/invite";
+import { canChangeMember, isMemberRole, removalMessage, roleFromStored, storedRole, type MemberChange } from "@/lib/workspace/memberRules";
 import { INVITE_MIGRATION, inviteBaseUrl, inviteMissing, newInviteToken } from "@/lib/workspace/inviteServer";
 import { workspaceAdminScope } from "@/lib/workspaceAdmin";
 
@@ -20,6 +24,15 @@ export const runtime = "nodejs";
  *                                    address that already has an open invitation sends a NEW link and the old
  *                                    one stops working.
  *   DELETE ?id=<invitation>          withdraw an open invitation
+ *   PATCH { userId, action, ... }    change a member (patch 5; lib/workspace/memberRules.ts decides who may):
+ *                                      set_role   { role: baseline | none | viewer | reviewer | editor }   (0130)
+ *                                      set_admin  { value: true | false }
+ *                                      deactivate / reactivate      the account cannot sign in / can again
+ *                                      remove                       out of the workspace, in one database
+ *                                                                   transaction (0131); the account is not deleted
+ *                                    The member is looked up INSIDE the caller's workspace, so an id from any
+ *                                    other workspace is simply not found. A role takes effect on the member's
+ *                                    next request: project access is read from the database every time.
  *   ?workspace=<id>                  a platform administrator only
  *
  * WHO. A workspace administrator for their own workspace, a platform administrator for any.
@@ -51,6 +64,8 @@ export async function GET(req: NextRequest) {
     members: (members.data ?? []).map((m) => ({
       userId: String(m.id), name: String(m.full_name ?? ""), email: (m.email as string | null) ?? null, userCode: (m.user_code as string | null) ?? null,
       status: String(m.status ?? ""), workspaceAdmin: m.workspace_admin === true, workspaceRole: roleOf.get(String(m.id)) ?? null, platformAdmin: m.role === "platform_admin", joinedAt: m.created_at, you: m.id === user.userId,
+      /* whether this caller may change this member at all (never themselves; a platform administrator only by another). The server decides each change again. */
+      canManage: m.id !== user.userId && (m.role !== "platform_admin" || user.isPlatformAdmin),
     })),
     /* a database without 0129 still lists its members; it just cannot invite yet */
     invitationsUnavailable: invites.error ? (inviteMissing(invites.error.message) ? INVITE_MIGRATION.error : invites.error.message) : null,
@@ -118,4 +133,102 @@ export async function DELETE(req: NextRequest) {
   if (!data) return noStore({ error: "That invitation is not open: it was already used or withdrawn." }, 404);
   await audit({ req, action: "workspace.invitation_withdrawn", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "workspace_invitation", entityId: id, detail: { email: data.email } });
   return noStore({ ok: true });
+}
+
+export async function PATCH(req: NextRequest) {
+  const user = await requireUser(req);
+  if (isFailure(user)) return user.response;
+  const scope = await workspaceAdminScope(user, new URL(req.url).searchParams.get("workspace"));
+  if (!scope.ok) return noStore({ error: scope.error, code: scope.code }, scope.status);
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const userId = typeof body?.userId === "string" ? body.userId : "";
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return noStore({ error: "userId is a member's id." }, 400);
+  const action = String(body?.action ?? "");
+  let change: MemberChange;
+  if (action === "set_role") {
+    if (!isMemberRole(body?.role)) return noStore({ error: "role is baseline, none, viewer, reviewer or editor.", code: "bad_role" }, 400);
+    change = { action, role: body.role };
+  } else if (action === "set_admin") {
+    if (typeof body?.value !== "boolean") return noStore({ error: "value is true or false." }, 400);
+    change = { action, value: body.value };
+  } else if (action === "deactivate" || action === "reactivate" || action === "remove") change = { action };
+  else return noStore({ error: "action is set_role, set_admin, deactivate, reactivate or remove." }, 400);
+
+  const db = platformDb();
+  /* the workspace is part of the lookup: a member of another workspace does not exist as far as this caller is concerned */
+  const { data: person, error: findErr } = await db.from("profiles").select("id, full_name, email, user_code, status, role, workspace_admin").eq("id", userId).eq("customer_id", scope.workspaceId).maybeSingle();
+  if (findErr) return noStore({ error: findErr.message }, 500);
+  if (!person) return noStore({ error: "That person is not a member of this workspace.", code: "not_member" }, 404);
+  const name = String(person.full_name || person.email || "This member");
+
+  /* who administers the workspace, and who could still get in if its identity provider failed */
+  const [admins, glass, conn] = await Promise.all([
+    db.from("profiles").select("id", { count: "exact", head: true }).eq("customer_id", scope.workspaceId).eq("workspace_admin", true).eq("status", "active"),
+    breakGlassCandidates(scope.workspaceId),
+    loadConnection(scope.workspaceId),
+  ]);
+  const usable = glass.rows.filter(usableBreakGlass);
+  const verdict = canChangeMember(
+    { userId: user.userId, isPlatformAdmin: user.isPlatformAdmin },
+    { userId, name, status: String(person.status ?? ""), platformAdmin: person.role === "platform_admin", workspaceAdmin: person.workspace_admin === true, usableBreakGlass: usable.some((c) => c.userId === userId) },
+    change,
+    { activeAdmins: admins.count ?? 0, ssoMode: conn.row?.mode ?? null, usableBreakGlass: usable.length },
+  );
+  if (!verdict.ok) return noStore({ error: verdict.error, code: verdict.code }, verdict.code === "self" || verdict.code === "platform_admin" ? 403 : 409);
+
+  const who = { targetName: person.full_name, targetUserCode: person.user_code };
+  const base = { req, userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "profile", entityId: userId } as const;
+  const now = new Date().toISOString();
+  const endSessions = async () => {
+    const { data: sessions } = await db.from("user_sessions").select("id").eq("user_id", userId).eq("status", "active");
+    for (const s of sessions ?? []) await db.rpc("rescript_end_session", { p_session: s.id, p_reason: "revoked", p_by: user.userId });
+    return sessions?.length ?? 0;
+  };
+
+  switch (change.action) {
+    case "set_role": {
+      const before = await db.from("profiles").select("workspace_role").eq("id", userId).maybeSingle();
+      if (before.error) return noStore({ error: "A member's own role needs migration 0130 applied to this database.", code: "migration_required" }, 503);
+      const from = roleFromStored(before.data?.workspace_role as string | null);
+      if (from === change.role) return noStore({ ok: true, unchanged: true, message: `${name} already has that role.` });
+      const { error } = await db.from("profiles").update({ workspace_role: storedRole(change.role), updated_at: now }).eq("id", userId).eq("customer_id", scope.workspaceId);
+      if (error) return noStore({ error: error.message }, 500);
+      await audit({ ...base, action: "workspace.member_role_changed", detail: { ...who, from, to: change.role } });
+      return noStore({ ok: true, message: `${name}'s role on the workspace's projects is now: ${change.role === "baseline" ? "the workspace's baseline" : change.role === "none" ? "no access unless shared" : change.role}.` });
+    }
+    case "set_admin": {
+      /* someone who stops administering the workspace also stops being one of its break-glass accounts */
+      const patch: Record<string, unknown> = { workspace_admin: change.value, updated_at: now };
+      const { error } = await db.from("profiles").update(patch).eq("id", userId).eq("customer_id", scope.workspaceId);
+      if (error) return noStore({ error: error.message }, 500);
+      if (!change.value) await db.from("profiles").update({ sso_break_glass: false }).eq("id", userId).eq("customer_id", scope.workspaceId);
+      await audit({ ...base, action: change.value ? "account.workspace_admin_granted" : "account.workspace_admin_revoked", detail: { ...who, via: "members_page" } });
+      return noStore({ ok: true, message: change.value ? `${name} is now a workspace administrator.` : `${name} is no longer a workspace administrator.` });
+    }
+    case "deactivate": {
+      const { error } = await db.from("profiles").update({ status: "disabled", updated_at: now }).eq("id", userId).eq("customer_id", scope.workspaceId);
+      if (error) return noStore({ error: error.message }, 500);
+      /* an account that keeps working until its session runs out is not deactivated */
+      const ended = await endSessions();
+      await audit({ ...base, action: "account.disabled", detail: { ...who, sessionsEnded: ended, via: "members_page" } });
+      return noStore({ ok: true, message: `${name}'s account is deactivated${ended ? ` and ${ended} session${ended === 1 ? "" : "s"} ended` : ""}. They cannot sign in until it is reactivated.` });
+    }
+    case "reactivate": {
+      const { error } = await db.from("profiles").update({ status: "active", locked_until: null, updated_at: now }).eq("id", userId).eq("customer_id", scope.workspaceId);
+      if (error) return noStore({ error: error.message }, 500);
+      await audit({ ...base, action: "account.enabled", detail: { ...who, via: "members_page" } });
+      return noStore({ ok: true, message: `${name} can sign in again.` });
+    }
+    case "remove": {
+      const { data, error } = await db.rpc("rescript_remove_workspace_member", { p_user: userId, p_workspace: scope.workspaceId, p_by: user.userId });
+      if (error) {
+        const missing = /rescript_remove_workspace_member|schema cache|does not exist/i.test(error.message);
+        return noStore(missing ? { error: "Removing a member needs migration 0131 applied to this database.", code: "migration_required" } : { error: error.message }, missing ? 503 : 500);
+      }
+      const row = (Array.isArray(data) ? data[0] : data) as { outcome?: string; owned_projects?: number; shares_revoked?: number; sessions_ended?: number } | null;
+      const said = removalMessage(String(row?.outcome ?? ""), name, { ownedProjects: row?.owned_projects, sharesRevoked: row?.shares_revoked, sessionsEnded: row?.sessions_ended });
+      /* the removal itself is written to the log by the database, in the same transaction */
+      return noStore(said.ok ? { ok: true, message: said.message } : { error: said.message, code: row?.outcome ?? "failed" }, said.status);
+    }
+  }
 }
