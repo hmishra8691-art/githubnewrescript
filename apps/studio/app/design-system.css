@@ -2830,3 +2830,49 @@ table.grid { border-collapse: separate; border-spacing: 0; width: 100%; font-siz
 .iqi-badge.lv-converted { border-color: var(--accent); color: var(--accent); }
 .iqi-badge.lv-check { border-color: var(--warning, var(--c-warning-fg)); color: var(--warning, var(--c-warning-fg)); }
 .iqi-badge.lv-lost { border-color: var(--danger); color: var(--danger); }
+
+/* ------------------------------------------------------------------------------------------------------------
+ * THE SECURITY SECTION'S NAVIGATION (2026-12-22): four cards across the top of each Security page. A card is a
+ * link. The page you are on is marked by a border, a tint and a bar on its leading edge, never by colour alone.
+ * Four across on a desktop, two on a tablet, one on a phone.
+ * ---------------------------------------------------------------------------------------------------------- */
+.sec-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); margin: var(--sp-3) 0 var(--sp-5); }
+.sec-nav[hidden] { display: none; }
+@media (max-width: 1080px) { .sec-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .sec-nav { grid-template-columns: minmax(0, 1fr); } }
+.sec-card {
+  position: relative; display: flex; gap: var(--sp-3); align-items: flex-start; min-width: 0;
+  padding: var(--sp-4); border: 1px solid var(--c-border); border-radius: var(--r-lg);
+  background: var(--c-surface); color: var(--c-text); text-decoration: none; box-shadow: var(--sh-1);
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-2) var(--ease), background var(--dur-1) var(--ease);
+}
+.sec-card:hover { border-color: var(--c-border-strong); box-shadow: var(--sh-2); text-decoration: none; }
+.sec-card:focus-visible { outline: none; box-shadow: var(--sh-focus); border-color: var(--c-primary); }
+.sec-card.active { border-color: var(--c-primary); background: var(--c-primary-50); box-shadow: 0 0 0 1px var(--c-primary) inset; }
+.sec-card.active::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c-primary); }
+.sec-card-icon {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md);
+  background: var(--c-surface-2); color: var(--c-primary);
+}
+.sec-card.active .sec-card-icon { background: var(--c-primary); color: var(--c-on-primary); }
+.sec-card-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sec-card-title { font-weight: 600; font-size: 15.5px; letter-spacing: -.005em; line-height: var(--lh-tight); }
+.sec-card-sub { color: var(--c-text-3); font-size: var(--fs-small); line-height: 1.4; }
+.sec-card-status { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--fs-caption); font-weight: 600; color: var(--c-text-3); }
+.sec-card-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-border-strong); flex: none; }
+.sec-card-status.tone-ok { color: var(--c-success-fg); }      .sec-card-status.tone-ok .sec-card-dot { background: var(--c-success); }
+.sec-card-status.tone-warn { color: var(--c-warning-fg); }    .sec-card-status.tone-warn .sec-card-dot { background: var(--c-warning); }
+.sec-card-status.tone-error { color: var(--c-error-fg); }     .sec-card-status.tone-error .sec-card-dot { background: var(--c-error); }
+
+/* the overview on the first Security page: what needs attention, and the sign-in rules */
+.sec-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-3); margin: 0 0 var(--sp-5); }
+.sec-panel { border: 1px solid var(--c-border); border-radius: var(--r-lg); background: var(--c-surface); padding: var(--sp-4); min-width: 0; }
+.sec-panel h2 { font-size: 15.5px; font-weight: 600; margin: 0 0 var(--sp-2); letter-spacing: -.005em; }
+.sec-issue { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) 0; border-top: 1px solid var(--c-border); font-size: var(--fs-small); line-height: 1.45; }
+.sec-issue:first-of-type { border-top: 0; }
+.sec-issue .sec-card-dot { margin-top: 6px; }
+.sec-issue.tone-warn .sec-card-dot { background: var(--c-warning); } .sec-issue.tone-error .sec-card-dot { background: var(--c-error); }
+.sec-issue a { white-space: nowrap; font-weight: 600; }
+.sec-rules { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px var(--sp-4); margin: 0; font-size: var(--fs-small); }
+.sec-rules dt { color: var(--c-text-3); } .sec-rules dd { margin: 0; }
+@media (max-width: 520px) { .sec-rules { grid-template-columns: 1fr; gap: 2px; } .sec-rules dd { margin-bottom: 6px; } }

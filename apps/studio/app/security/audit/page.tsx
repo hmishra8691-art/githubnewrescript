@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
+import { SecurityNav } from "@/components/security/SecurityNav";
 import { api, useSession } from "@/lib/useSession";
 
 /**
@@ -108,12 +109,12 @@ export default function SecurityLogPage() {
   return (
     <div className="acct-shell">
       <AccountHeader active="security" user={user} onSignOut={signOut} />
+      <SecurityNav active="log" />
 
       <div className="row" style={{ margin: "6px 0 4px", alignItems: "baseline" }}>
         <strong className="grow" data-testid="seclog-title">
           Security log{data?.scope.workspaceName ? ` — ${data.scope.workspaceName}` : data && !data.scope.workspaceId ? " — events that belong to no workspace" : ""}
         </strong>
-        <a href="/security" className="muted" style={{ fontSize: 14 }}>Back to sessions</a>
       </div>
       <p className="muted" style={{ fontSize: 14, lineHeight: 1.55, maxWidth: 760, marginTop: 0 }}>
         Sign-ins and refused sign-ins, changes to who may see what, exports and deletions, and changes to security

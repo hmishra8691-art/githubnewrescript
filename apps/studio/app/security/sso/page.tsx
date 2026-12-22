@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
+import { SecurityNav } from "@/components/security/SecurityNav";
 import { adminMessage, isSsoOutcomeCode } from "@/lib/sso/messages";
 import { NEW_ACCOUNT_ROLE_LABEL, NEW_ACCOUNT_ROLES, type NewAccountRole } from "@/lib/sso/provisionRules";
 import { api, useSession } from "@/lib/useSession";
@@ -148,9 +149,9 @@ export default function SsoSetupPage() {
   return (
     <div className="acct-shell">
       <AccountHeader active="security" user={user} onSignOut={signOut} />
+      <SecurityNav active="sso" />
       <div className="row" style={{ margin: "6px 0 4px", alignItems: "baseline" }}>
         <strong className="grow" data-testid="sso-title">Single sign-on</strong>
-        <a href="/security" className="muted" style={{ fontSize: 14 }}>Back to sessions</a>
       </div>
       <p className="muted" style={{ fontSize: 14, lineHeight: 1.55, maxWidth: 760, marginTop: 0 }}>
         Let people in your organisation sign in to ResLens through your identity provider (Okta, Microsoft Entra ID,
