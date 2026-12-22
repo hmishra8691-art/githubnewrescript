@@ -273,6 +273,11 @@ export async function createAccount(args: {
    * way a new account enters an existing workspace: the organisation's name no longer does.
    */
   workspaceInviteHash?: string | null;
+  /**
+   * Create the account 'pending': it cannot sign in until its address is proved by a mailed link (0133). The
+   * database ignores this for an invited account, whose invitation is the proof.
+   */
+  requireVerification?: boolean;
 }): Promise<{ userId: string } | { error: string; status: number }> {
   const db = platformDb();
   const { data, error } = await db.auth.admin.createUser({
@@ -284,6 +289,7 @@ export async function createAccount(args: {
       organization: args.organization ?? null,
       job_title: args.jobTitle ?? null,
       ...(args.workspaceInviteHash ? { workspace_invite: args.workspaceInviteHash } : {}),
+      ...(args.requireVerification ? { email_verification: "required" } : {}),
     },
   });
   if (error) {

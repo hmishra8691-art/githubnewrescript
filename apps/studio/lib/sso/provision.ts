@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { platformDb } from "@/lib/db";
+import { removePendingAccount } from "@/lib/signup/verificationServer";
 import { displayNameFor, workspaceRoleFor } from "./provisionRules";
 
 /**
@@ -47,6 +48,8 @@ export async function createSsoAccount(args: { workspaceId: string; email: strin
   }
   const withdrawOwn = async () => { if (ownInvitation) await db.from("workspace_invitations").update({ revoked_at: new Date().toISOString() }).eq("id", ownInvitation).is("accepted_at", null); };
 
+  /* an unconfirmed sign-up with this address (0133) gives way: it never signed in and owns nothing */
+  await removePendingAccount(email);
   const created = await db.auth.admin.createUser({
     email, email_confirm: true,
     user_metadata: { full_name: displayNameFor(args.name, email), workspace_invite: hash, created_by: "sso", sso_connection: args.connectionId },

@@ -102,6 +102,9 @@ export default function LoginForm() {
   /* single sign-on: what the server said about the address in the box, and a break-glass account asking for the password box */
   const [probe, setProbe] = React.useState<SsoProbe | null>(null);
   const [passwordInstead, setPasswordInstead] = React.useState(false);
+  /* the address has not been confirmed yet (0133): the server said so after the password proved right */
+  const [unverified, setUnverified] = React.useState(false);
+  const [resent, setResent] = React.useState<string | null>(null);
   const asked = React.useRef<string>("");
 
   /** Ask where an address signs in. Any failure means "no single sign-on": the password form is always a safe answer. */
@@ -173,6 +176,7 @@ export default function LoginForm() {
     setError(null);
     setConflict(null);
     setNotice(null);
+    setUnverified(false);
     let leaving = false;
     try {
       /* e-mail first: an address with no password is asked about, and goes to single sign-on where there is one */
@@ -240,6 +244,7 @@ export default function LoginForm() {
         return;
       }
 
+      if (res.status === 403 && data?.code === "email_unverified") { setUnverified(true); setResent(null); }
       /* the organisation switched passwords off, and this page had not asked yet (a password typed or filled in first) */
       if (res.status === 403 && data?.code === "sso_required" && looksLikeEmail(identifier)) {
         setProbe({ email: identifier.trim().toLowerCase(), sso: true, required: true });
@@ -354,6 +359,24 @@ export default function LoginForm() {
           </div>
         )}
         {error && <div className="auth-note err" data-testid="login-error">{error}</div>}
+        {unverified && (
+          <div className="auth-note info" data-testid="login-unverified">
+            {resent ?? "Did the e-mail not arrive? Look in spam first."}
+            {!resent && (
+              <div style={{ marginTop: 8 }}>
+                <button type="button" className="btn small" data-testid="login-resend" disabled={busy} onClick={async () => {
+                  setBusy(true);
+                  try {
+                    /* the password typed a moment ago goes with it: only the account's owner can have mail sent to its address */
+                    const r = await fetch("/api/auth/verify", { method: "POST", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "resend", identifier, password }) });
+                    const d = (await r.json().catch(() => ({}))) as { message?: string; error?: string };
+                    setResent(d.message ?? d.error ?? "That did not go through. Try again in a moment.");
+                  } catch { setResent("Could not reach the server. Check your connection and try again."); } finally { setBusy(false); }
+                }}>Send the link again</button>
+              </div>
+            )}
+          </div>
+        )}
 
         <form onSubmit={submit} noValidate>
           <div className="auth-field">

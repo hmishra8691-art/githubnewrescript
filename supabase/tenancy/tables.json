@@ -693,6 +693,10 @@
       "class": "platform",
       "why": "counts requests made before sign-in (0132), per hashed caller: there is no workspace yet to file them under"
     },
+    "email_verifications": {
+      "class": "platform",
+      "why": "links that prove a new account's address (0133): used before the account can sign in to any workspace"
+    },
     "settlement_differences": {
       "class": "platform",
       "why": "billing"

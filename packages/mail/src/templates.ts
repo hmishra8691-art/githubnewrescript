@@ -93,6 +93,39 @@ export function passwordResetEmail(args: {
   return { subject: "Reset your Rescript password", text, html };
 }
 
+/* ------------------------------------------------- confirming an address */
+
+/**
+ * The link that proves a new account's e-mail address (2026-12-22). Until it is opened the account cannot sign
+ * in. It says what to do if the reader did not create an account, because some readers will not have: that is the
+ * case this e-mail exists for.
+ */
+export function emailVerificationEmail(args: { name?: string | null; url: string; expiresInHours: number }): Rendered {
+  const hello = args.name ? `Hello ${args.name},` : "Hello,";
+  const text = [
+    hello,
+    "",
+    "Someone created a ResLens account with this e-mail address. If that was you, confirm the address by opening this link:",
+    "",
+    args.url,
+    "",
+    `The link works for ${args.expiresInHours} hours. You cannot sign in until the address is confirmed.`,
+    "",
+    "If you did not create an account, ignore this message. The account cannot be used without this link, and it is removed if the address signs up again.",
+    "",
+    SIG,
+  ].join("\n");
+  const html = shell(
+    `<p style="margin:0 0 12px">${escapeHtml(hello)}</p>` +
+      `<p style="margin:0">Someone created a ResLens account with this e-mail address. If that was you, confirm the address:</p>` +
+      linkBlock(args.url, "Confirm my e-mail address") +
+      `<p style="margin:20px 0 0">The link works for ${args.expiresInHours} hours. You cannot sign in until the address is confirmed.</p>`,
+    "If you did not create an account, ignore this message. The account cannot be used without this link.",
+  );
+  /* nothing about whose account or which address: subjects show on lock screens */
+  return { subject: "Confirm your e-mail address for ResLens", text, html };
+}
+
 /* ---------------------------------------------------- project invitation */
 
 export function projectInvitationEmail(args: {

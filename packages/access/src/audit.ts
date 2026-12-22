@@ -33,6 +33,10 @@ export const AUDIT_EVENTS = [
   /* the reset-by-e-mail path (2026-12-13): a link was sent, and a link was used. Neither was recorded before, so a
      password changed through a reset left nothing in the log. The detail never holds the token or the address. */
   "user.password_reset_requested",
+  /* a new account's address (2026-12-22, migration 0133): the link mailed, and the address proved (written by
+     the database, in the transaction that makes the account usable) */
+  "user.verification_sent",
+  "user.email_verified",
   "user.password_reset_completed",
   "user.mfa_enabled",
   "user.mfa_disabled",
@@ -361,6 +365,10 @@ export function describeEvent(r: AuditRow): string {
       if (d.reason === "sso_required") return `A password reset link was asked for ${whom} and not sent: the organisation signs in through single sign-on only`;
       return d.mailed === false ? `A password reset link was asked for ${whom}, but the e-mail could not be sent` : `A password reset link was sent for ${whom}`;
     }
+    case "user.verification_sent": return d.mailed === false
+      ? `A link to confirm ${who === "A user" || who === "The system" ? "an account" : who}'s e-mail address could not be sent (${str(d.reason).replace(/_/g, " ") || "?"})`
+      : `A link to confirm ${who === "A user" || who === "The system" ? "an account" : who}'s e-mail address was sent${d.at === "resend" ? " again" : ""}`;
+    case "user.email_verified": return `${who} confirmed their e-mail address; the account can now be used`;
     case "user.password_reset_completed": return `${who} set a new password from a reset link${d.sessionsEnded ? "; every session on the account was ended" : ""}`;
     case "account.workspace_admin_granted": return `${who} made ${target || "an account"} a workspace administrator`;
     case "account.workspace_admin_revoked": return `${who} removed ${target || "an account"} as a workspace administrator`;
