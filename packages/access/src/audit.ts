@@ -103,6 +103,9 @@ export const AUDIT_EVENTS = [
      the database, in the transaction that removes them) */
   "workspace.member_role_changed",
   "workspace.member_removed",
+  /* patch 6: a change to a member that was refused because it reached for the actor's own standing, a platform
+     administrator, the workspace's only administrator or its last break-glass account */
+  "workspace.member_change_refused",
 
   /* projects */
   "project.created",
@@ -364,7 +367,7 @@ export function describeEvent(r: AuditRow): string {
     case "sso.connection_saved": return `${who} saved the single sign-on provider (${str(d.issuer) || "?"})${d.secretChanged ? ", with a new client secret" : ""}${d.switchedOff ? "; single sign-on was switched off until it is tested again" : ""}`;
     case "sso.mode_changed": {
       const word = (m: unknown) => (m === "required" ? "required (passwords off)" : m === "allowed" ? "allowed (passwords also work)" : str(m) || "?");
-      return `${who} switched single sign-on from ${word(d.from)} to ${word(d.to)}`;
+      return `${who} switched single sign-on from ${word(d.from)} to ${word(d.to)}${Number(d.sessionsEnded) > 0 ? `; ${str(d.sessionsEnded)} session${Number(d.sessionsEnded) === 1 ? "" : "s"} ended so that those people sign in again through the provider` : ""}`;
     }
     case "sso.break_glass_changed": return d.breakGlass ? `${who} made ${target || "an account"} a break-glass account: it keeps a password when single sign-on is required` : `${who} removed ${target || "an account"} as a break-glass account`;
     case "sso.break_glass_login": return `${who} signed in with a password as a break-glass account, while the workspace requires single sign-on`;
@@ -435,6 +438,11 @@ export function describeEvent(r: AuditRow): string {
     case "workspace.member_role_changed": {
       const word = (r: unknown) => (r === "baseline" ? "the workspace's baseline" : r === "none" ? "no access unless shared" : str(r) || "?");
       return `${who} changed ${target || "a member"}'s role on the workspace's projects from ${word(d.from)} to ${word(d.to)}`;
+    }
+    case "workspace.member_change_refused": {
+      const tried: Record<string, string> = { set_role: "change the role of", set_admin: "change the administrator standing of", set_workspace_admin: "remove as administrator", deactivate: "deactivate", disable: "disable", remove: "remove", reset_mfa: "reset the two-step sign-in of", reactivate: "reactivate" };
+      const why: Record<string, string> = { self: "it is their own account", platform_admin: "the account is a platform administrator", last_admin: "it is the workspace's only administrator", last_break_glass: "it is the workspace's only working break-glass account" };
+      return `${who} tried to ${tried[str(d.attempted)] ?? "change"} ${target || "a member"} and was refused: ${why[str(d.reason)] ?? (str(d.reason) || "not allowed")}`;
     }
     case "workspace.member_removed": return `${who} removed ${target || "a member"} from the workspace${Number(d.sharesRevoked) > 0 ? `; ${str(d.sharesRevoked)} shared project${Number(d.sharesRevoked) === 1 ? "" : "s"} taken back` : ""}${Number(d.sessionsEnded) > 0 ? `; ${str(d.sessionsEnded)} session${Number(d.sessionsEnded) === 1 ? "" : "s"} ended` : ""}`;
     case "workspace.member_invited": return `${who} invited ${str(d.email) || "someone"} to the workspace${d.asAdmin ? " as a workspace administrator" : ""}${d.replaced ? " again (the earlier link no longer works)" : ""}`;
@@ -626,7 +634,7 @@ const ATTENTION: readonly AuditEvent[] = [
   "user.login_without_mfa", "user.password_reset_completed",
   "session.taken_over", "session.revoked",
   "account.disabled", "account.role_changed", "account.workspace_admin_granted",
-  "workspace.member_invited", "workspace.member_joined", "workspace.join_refused", "workspace.member_role_changed", "workspace.member_removed",
+  "workspace.member_invited", "workspace.member_joined", "workspace.join_refused", "workspace.member_role_changed", "workspace.member_removed", "workspace.member_change_refused",
   "workspace.access_policy_changed",
   "project.deleted", "project.ownership_transferred", "lock.force_released",
   "responses.purged", "privacy.erasure", "api_key.created", "audit.purged",

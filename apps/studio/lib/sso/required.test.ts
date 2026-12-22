@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canRemoveBreakGlass, canRequireSso, passwordRefusalMessage, passwordRule, usableBreakGlass, type BreakGlassCandidate, type PasswordFacts } from "./required.ts";
+import { sessionsToEndOnRequire, canRemoveBreakGlass, canRequireSso, passwordRefusalMessage, passwordRule, usableBreakGlass, type BreakGlassCandidate, type PasswordFacts } from "./required.ts";
 
 const facts = (over: Partial<PasswordFacts> = {}): PasswordFacts => ({ mode: "required", email: "sarah@acme.example", verifiedDomains: ["acme.example"], breakGlass: false, guestsMayUsePassword: true, ...over });
 
@@ -63,4 +63,15 @@ test("the last break-glass account that works cannot be removed while single sig
   assert.match(!last.ok ? last.error : "", /last break-glass account that would work/);
   assert.deepEqual(canRemoveBreakGlass("allowed", [cand()], "u1"), { ok: true }, "while passwords still work there is nothing to protect");
   assert.deepEqual(canRemoveBreakGlass(null, [cand()], "u1"), { ok: true });
+});
+
+test("switching to \"required\" ends the sessions of exactly the people it now holds to single sign-on", () => {
+  const m = (userId: string, email: string | null, o: { status?: string; breakGlass?: boolean } = {}) => ({ userId, email, status: o.status ?? "active", breakGlass: o.breakGlass ?? false });
+  const members = [
+    m("actor", "admin@acme.example"), m("sarah", "Sarah@Acme.example"), m("glass", "tom@acme.example", { breakGlass: true }),
+    m("guest", "consultant@elsewhere.example"), m("off", "old@acme.example", { status: "disabled" }), m("none", null), m("sub", "x@sub.acme.example"),
+  ];
+  assert.deepEqual(sessionsToEndOnRequire(members, ["acme.example"], "actor"), ["sarah"]);
+  assert.deepEqual(sessionsToEndOnRequire(members, [], "actor"), [], "with no verified domain nobody is held to it");
+  assert.deepEqual(sessionsToEndOnRequire(members, ["acme.example"], "someone-else"), ["actor", "sarah"], "the administrator is spared only when they are the one switching");
 });

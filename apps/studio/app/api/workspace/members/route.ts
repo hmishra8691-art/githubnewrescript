@@ -3,11 +3,9 @@ import { workspaceInvitationEmail } from "@rescript/mail";
 import { platformDb } from "@/lib/db";
 import { audit, isFailure, requireUser } from "@/lib/guard";
 import { sendMail } from "@/lib/mail";
-import { usableBreakGlass } from "@/lib/sso/required";
-import { breakGlassCandidates } from "@/lib/sso/requiredServer";
-import { loadConnection } from "@/lib/sso/server";
 import { canInvite, checkInviteEmail, expiryFrom, invitationStatus } from "@/lib/workspace/invite";
-import { canChangeMember, isMemberRole, removalMessage, roleFromStored, storedRole, type MemberChange } from "@/lib/workspace/memberRules";
+import { canChangeMember, isMemberRole, REFUSALS_LOGGED, removalMessage, roleFromStored, storedRole, type MemberChange } from "@/lib/workspace/memberRules";
+import { endSessionsOf, memberContextFor } from "@/lib/workspace/memberServer";
 import { INVITE_MIGRATION, inviteBaseUrl, inviteMissing, newInviteToken } from "@/lib/workspace/inviteServer";
 import { workspaceAdminScope } from "@/lib/workspaceAdmin";
 
@@ -162,28 +160,23 @@ export async function PATCH(req: NextRequest) {
   const name = String(person.full_name || person.email || "This member");
 
   /* who administers the workspace, and who could still get in if its identity provider failed */
-  const [admins, glass, conn] = await Promise.all([
-    db.from("profiles").select("id", { count: "exact", head: true }).eq("customer_id", scope.workspaceId).eq("workspace_admin", true).eq("status", "active"),
-    breakGlassCandidates(scope.workspaceId),
-    loadConnection(scope.workspaceId),
-  ]);
-  const usable = glass.rows.filter(usableBreakGlass);
+  const { ctx, targetIsUsableBreakGlass } = await memberContextFor(scope.workspaceId, userId);
   const verdict = canChangeMember(
     { userId: user.userId, isPlatformAdmin: user.isPlatformAdmin },
-    { userId, name, status: String(person.status ?? ""), platformAdmin: person.role === "platform_admin", workspaceAdmin: person.workspace_admin === true, usableBreakGlass: usable.some((c) => c.userId === userId) },
-    change,
-    { activeAdmins: admins.count ?? 0, ssoMode: conn.row?.mode ?? null, usableBreakGlass: usable.length },
+    { userId, name, status: String(person.status ?? ""), platformAdmin: person.role === "platform_admin", workspaceAdmin: person.workspace_admin === true, usableBreakGlass: targetIsUsableBreakGlass },
+    change, ctx,
   );
+  /* patch 6: an attempt at one's own standing, at a platform administrator, or at the workspace's last way in is worth a line in the log */
+  if (!verdict.ok && REFUSALS_LOGGED.has(verdict.code)) {
+    await audit({ req, action: "workspace.member_change_refused", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "profile", entityId: userId,
+      detail: { targetName: person.full_name, targetUserCode: person.user_code, attempted: change.action, reason: verdict.code } });
+  }
   if (!verdict.ok) return noStore({ error: verdict.error, code: verdict.code }, verdict.code === "self" || verdict.code === "platform_admin" ? 403 : 409);
 
   const who = { targetName: person.full_name, targetUserCode: person.user_code };
   const base = { req, userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "profile", entityId: userId } as const;
   const now = new Date().toISOString();
-  const endSessions = async () => {
-    const { data: sessions } = await db.from("user_sessions").select("id").eq("user_id", userId).eq("status", "active");
-    for (const s of sessions ?? []) await db.rpc("rescript_end_session", { p_session: s.id, p_reason: "revoked", p_by: user.userId });
-    return sessions?.length ?? 0;
-  };
+  const endSessions = () => endSessionsOf(userId, user.userId);
 
   switch (change.action) {
     case "set_role": {

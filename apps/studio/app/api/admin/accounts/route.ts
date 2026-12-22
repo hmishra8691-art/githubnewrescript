@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { platformDb } from "@/lib/db";
 import { sessionStatus, type SessionRecord } from "@rescript/access";
 import { audit, isFailure, requireAdmin } from "@/lib/guard";
+import { canChangeMember, canResetTwoStep } from "@/lib/workspace/memberRules";
+import { memberContextFor } from "@/lib/workspace/memberServer";
 
 export const dynamic = "force-dynamic";
 
@@ -147,6 +149,30 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  /*
+   * A WORKSPACE'S LAST ADMINISTRATOR, AND ITS LAST WAY IN (single sign-on patch 6). The Workspace members page
+   * has refused these since patch 5; this page could still do them. The same rules are asked here
+   * (lib/workspace/memberRules.ts): the only active administrator of a workspace is not disabled or demoted, and
+   * where a workspace requires single sign-on, the one break-glass account that would work is not disabled,
+   * demoted or stripped of its two-step sign-in. Only those two refusals are taken from the rules: everything
+   * else about this page (who may act on whom) stays as it was.
+   */
+  const reducing = action === "disable" || action === "reset_mfa" || (action === "set_workspace_admin" && body?.value !== true);
+  if (reducing && person.customer_id) {
+    const flag = await db.from("profiles").select("workspace_admin").eq("id", userId).maybeSingle();
+    const isWsAdmin = !flag.error && flag.data?.workspace_admin === true;
+    const { ctx, targetIsUsableBreakGlass } = await memberContextFor(person.customer_id, userId);
+    const target = { userId, name: String(person.full_name ?? "This account"), status: String(person.status ?? ""), platformAdmin: person.role === "platform_admin", workspaceAdmin: isWsAdmin, usableBreakGlass: targetIsUsableBreakGlass };
+    const verdict = action === "reset_mfa"
+      ? canResetTwoStep(target, ctx)
+      : canChangeMember({ userId: admin.userId, isPlatformAdmin: true }, target, action === "disable" ? { action: "deactivate" } : { action: "set_admin", value: false }, ctx);
+    if (!verdict.ok && (verdict.code === "last_admin" || verdict.code === "last_break_glass")) {
+      await audit({ req, action: "workspace.member_change_refused", userId: admin.userId, sessionId: admin.sessionId, customerId: person.customer_id, entity: "profile", entityId: userId,
+        detail: { targetName: person.full_name, targetUserCode: person.user_code, attempted: action, reason: verdict.code, via: "administration" } });
+      return NextResponse.json({ error: verdict.error, code: verdict.code }, { status: 409 });
+    }
+  }
+
   const reason = String(body?.reason ?? "").slice(0, 300) || null;
 
   switch (action) {
@@ -215,7 +241,9 @@ export async function POST(req: NextRequest) {
       if (on && !person.customer_id) {
         return NextResponse.json({ error: `${person.full_name} belongs to no workspace, so there is no workspace to administer.` }, { status: 409 });
       }
+      /* someone who stops administering a workspace also stops being one of its break-glass accounts (0128) */
       const { error: wsErr } = await db.from("profiles").update({ workspace_admin: on, updated_at: new Date().toISOString() }).eq("id", userId);
+      if (!wsErr && !on) await db.from("profiles").update({ sso_break_glass: false }).eq("id", userId);
       if (wsErr) {
         const missing = /workspace_admin|schema cache|does not exist/i.test(wsErr.message);
         return NextResponse.json(
@@ -230,7 +258,7 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json({
         ok: true, workspaceAdmin: on,
-        message: on ? `${person.full_name} can now read their workspace's security log.` : `${person.full_name} is no longer a workspace administrator.`,
+        message: on ? `${person.full_name} can now administer their workspace: its members, its security log and its single sign-on.` : `${person.full_name} is no longer a workspace administrator.`,
       });
     }
     default:

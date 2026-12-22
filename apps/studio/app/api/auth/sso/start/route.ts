@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformDb } from "@/lib/db";
 import { safeReturnPath } from "@/lib/sso/decide";
+import { rateLimitByAddress } from "@/lib/rateLimit";
+import { RATE_BUCKETS } from "@/lib/rateLimitRules";
 import { domainOfEmail } from "@/lib/sso/domains";
 import { loadConnection, setAttemptCookie, ssoUnavailable, startAttempt } from "@/lib/sso/server";
 
@@ -31,6 +33,12 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const domain = domainOfEmail(body?.email);
   if (!domain || ssoUnavailable()) return NO();
+  /*
+   * Patch 6: sixty of these in five minutes from one network address, then the same `{ sso: false }` as for any
+   * address with no single sign-on. Not a 429: the sign-in page treats "no" as "show the password form", which is
+   * the right thing for a person to see, and a script learns nothing from being told it was limited.
+   */
+  if (!(await rateLimitByAddress(req, RATE_BUCKETS.ssoStart)).allowed) return NO();
   try {
     const { data: owner } = await platformDb().from("sso_domains").select("customer_id").eq("domain", domain).eq("status", "verified").maybeSingle();
     if (!owner?.customer_id) return NO();

@@ -3,12 +3,13 @@ import { platformDb } from "@/lib/db";
 import { audit, isFailure, requireUser } from "@/lib/guard";
 import { checkOidcSettings } from "@/lib/sso/decide";
 import { isNewAccountRole } from "@/lib/sso/provisionRules";
-import { canRequireSso } from "@/lib/sso/required";
+import { canRequireSso, sessionsToEndOnRequire } from "@/lib/sso/required";
 import { breakGlassCandidates } from "@/lib/sso/requiredServer";
 import {
   connectionView, forgetOidcConfigurations, loadConnection, newAccountRoleOf, missingMigration, sealClientSecret, setAttemptCookie, ssoRedirectUri,
   ssoUnavailable, startAttempt, CONNECTION_COLUMNS, type ConnectionRow,
 } from "@/lib/sso/server";
+import { endSessionsOf } from "@/lib/workspace/memberServer";
 import { workspaceAdminScope } from "@/lib/workspaceAdmin";
 
 export const dynamic = "force-dynamic";
@@ -83,8 +84,23 @@ export async function PUT(req: NextRequest) {
     }
     const { data, error } = await db.from("sso_connections").update({ mode, updated_by: user.userId }).eq("id", existing.id).select(CONNECTION_COLUMNS).maybeSingle();
     if (error) return noStore({ error: error.message }, 500);
+    /*
+     * Patch 6: "required" takes effect now, not when each person's session happens to run out. Everyone the
+     * switch holds to single sign-on is signed out (lib/sso/required.ts says who, and who is spared).
+     */
+    let sessionsEnded = 0;
+    if (mode === "required" && existing.mode !== "required") {
+      const [members, flags, domains] = await Promise.all([
+        db.from("profiles").select("id, email, status").eq("customer_id", scope.workspaceId),
+        db.from("profiles").select("id, sso_break_glass").eq("customer_id", scope.workspaceId),
+        db.from("sso_domains").select("domain").eq("customer_id", scope.workspaceId).eq("status", "verified"),
+      ]);
+      const glass = new Set((flags.data ?? []).filter((f) => f.sso_break_glass === true).map((f) => String(f.id)));
+      const ids = sessionsToEndOnRequire((members.data ?? []).map((m) => ({ userId: String(m.id), email: (m.email as string | null) ?? null, status: String(m.status ?? ""), breakGlass: glass.has(String(m.id)) })), (domains.data ?? []).map((d) => String(d.domain)), user.userId);
+      for (const id of ids) sessionsEnded += await endSessionsOf(id, user.userId);
+    }
     if (existing.mode !== mode) {
-      await audit({ req, action: "sso.mode_changed", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "sso_connection", entityId: existing.id, detail: { from: existing.mode, to: mode } });
+      await audit({ req, action: "sso.mode_changed", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "sso_connection", entityId: existing.id, detail: { from: existing.mode, to: mode, ...(mode === "required" ? { sessionsEnded } : {}) } });
     }
     return noStore({ ok: true, connection: connectionView(data as unknown as ConnectionRow, await newAccountRoleOf(existing.id)) });
   }

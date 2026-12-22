@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformDb } from "@/lib/db";
 import { audit, isFailure, requireUser } from "@/lib/guard";
+import { rateLimitByUser, tooMany } from "@/lib/rateLimit";
+import { RATE_BUCKETS } from "@/lib/rateLimitRules";
 import { isJoinOutcome, joinMessage } from "@/lib/workspace/invite";
 import { hashInviteToken, INVITE_MIGRATION, inviteMissing } from "@/lib/workspace/inviteServer";
 
@@ -21,6 +23,9 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   const user = await requireUser(req);
   if (isFailure(user)) return user.response;
+  /* patch 6: ten attempts in five minutes per account. A signed-in account trying tokens is still trying tokens. */
+  const rate = await rateLimitByUser(user.userId, RATE_BUCKETS.inviteJoin);
+  if (!rate.allowed) return tooMany(rate.retryAfterSeconds);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const token = typeof body?.token === "string" ? body.token.trim() : "";
   if (token.length < 20 || token.length > 200) return NextResponse.json({ ok: false, outcome: "invalid", error: joinMessage("invalid", null).message }, { status: 410 });

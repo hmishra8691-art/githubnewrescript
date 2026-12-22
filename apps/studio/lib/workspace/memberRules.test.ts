@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canChangeMember, isMemberRole, MEMBER_ROLES, MEMBER_ROLE_LABEL, removalMessage, roleFromStored, storedRole, type MemberChange, type MemberContext, type MemberTarget } from "./memberRules.ts";
+import { canChangeMember, canResetTwoStep, REFUSALS_LOGGED, isMemberRole, MEMBER_ROLES, MEMBER_ROLE_LABEL, removalMessage, roleFromStored, storedRole, type MemberChange, type MemberContext, type MemberTarget } from "./memberRules.ts";
 
 const admin = { userId: "admin", isPlatformAdmin: false };
 const platform = { userId: "root", isPlatformAdmin: true };
@@ -78,4 +78,19 @@ test("what the database answered about a removal, in the administrator's words",
   assert.equal(removalMessage("last_admin", "Tom Reed").status, 409);
   assert.equal(removalMessage("not_member", "Tom Reed").status, 404);
   assert.equal(removalMessage("something_else", "Tom Reed").ok, false);
+});
+
+test("two-step sign-in is not reset for the one break-glass account that would work, where single sign-on is required", () => {
+  const glass = { name: "Tom Reed", usableBreakGlass: true };
+  const v = canResetTwoStep(glass, { ssoMode: "required", usableBreakGlass: 1 });
+  assert.equal(v.ok, false);
+  assert.match(!v.ok ? v.error : "", /only break-glass account that would work/);
+  assert.deepEqual(canResetTwoStep(glass, { ssoMode: "required", usableBreakGlass: 2 }), { ok: true }, "another one would still work");
+  assert.deepEqual(canResetTwoStep(glass, { ssoMode: "allowed", usableBreakGlass: 1 }), { ok: true }, "passwords still work");
+  assert.deepEqual(canResetTwoStep({ name: "Ann", usableBreakGlass: false }, { ssoMode: "required", usableBreakGlass: 1 }), { ok: true }, "an ordinary member's lost phone is an ordinary reset");
+});
+
+test("refusals that are written to the security log, and those that are not", () => {
+  for (const code of ["self", "platform_admin", "last_admin", "last_break_glass"]) assert.ok(REFUSALS_LOGGED.has(code), code);
+  for (const code of ["already", "inactive", "bad_role"]) assert.ok(!REFUSALS_LOGGED.has(code), `${code} is a slip, not an attempt`);
 });

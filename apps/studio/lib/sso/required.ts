@@ -96,3 +96,19 @@ export function canRemoveBreakGlass(mode: "off" | "allowed" | "required" | null,
   const left = candidates.filter((c) => c.userId !== userId && usableBreakGlass(c));
   return left.length ? { ok: true } : { ok: false, error: "This is the last break-glass account that would work. Add another, or switch single sign-on back to \"allowed\", before removing it." };
 }
+
+/* ------------------------------------------------------------ at the moment of the switch */
+
+/**
+ * Whose sessions end when a workspace switches to "required" (patch 6). Everyone the rule now holds to single
+ * sign-on: active members with an address in a verified domain who are not break-glass accounts. Their next
+ * sign-in goes through the provider, which is what the switch means. Left signed in: the administrator making the
+ * switch (ending their session would lose the page they are on, and they have just proved who they are),
+ * break-glass accounts, and members outside the domains, whose sign-in the switch does not change.
+ */
+export function sessionsToEndOnRequire(members: readonly { userId: string; email: string | null; status: string; breakGlass: boolean }[], verifiedDomains: readonly string[], actorId: string): string[] {
+  return members
+    .filter((m) => m.userId !== actorId && m.status === "active" && !m.breakGlass)
+    .filter((m) => { const d = domainOfEmail(m.email); return !!d && verifiedDomains.includes(d); })
+    .map((m) => m.userId);
+}

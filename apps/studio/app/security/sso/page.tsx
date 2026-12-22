@@ -117,7 +117,7 @@ export default function SsoSetupPage() {
     window.location.href = r.data.url;
   });
   const setMode = (mode: "off" | "allowed" | "required") => run("mode", async () => {
-    if (mode === "required" && !window.confirm("Make single sign-on the only way in?\n\nPeople in your verified domains will no longer be able to sign in with a password or reset one. Break-glass accounts keep theirs. You can switch back at any time.")) return;
+    if (mode === "required" && !window.confirm("Make single sign-on the only way in?\n\nPeople in your verified domains will no longer be able to sign in with a password or reset one. Break-glass accounts keep theirs. Those people are signed out now and sign in again through your identity provider; you stay signed in. You can switch back at any time.")) return;
     const r = await api<{ connection: ConnectionView }>("/api/security/sso/connection", { method: "PUT", json: { mode } });
     if (!r.ok) { setError(r.error); return; }
     setNote(mode === "required" ? "Single sign-on is now required. Passwords are off for people in your verified domains; break-glass accounts keep theirs."
