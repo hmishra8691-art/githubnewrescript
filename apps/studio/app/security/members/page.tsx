@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
+import { SecurityNav } from "@/components/security/SecurityNav";
 import { api, useSession } from "@/lib/useSession";
 import { MEMBER_ROLES, MEMBER_ROLE_LABEL, roleFromStored, type MemberRole } from "@/lib/workspace/memberRules";
 
@@ -81,9 +82,9 @@ export default function MembersPage() {
   return (
     <div className="acct-shell">
       <AccountHeader active="security" user={user} onSignOut={signOut} />
+      <SecurityNav active="members" />
       <div className="row" style={{ margin: "6px 0 4px", alignItems: "baseline" }}>
         <strong className="grow" data-testid="members-title">Workspace members{data?.workspace.name ? `: ${data.workspace.name}` : ""}</strong>
-        <a href="/security" className="muted" style={{ fontSize: 14 }}>Back to sessions</a>
       </div>
       <p className="muted" style={{ fontSize: 14, lineHeight: 1.55, maxWidth: 760, marginTop: 0 }}>
         Everyone in this workspace can open its projects, with the workspace&apos;s baseline role. People join by invitation only:

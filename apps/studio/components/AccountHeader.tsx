@@ -25,7 +25,7 @@ export interface AccountHeaderProps {
 const TITLES: Record<AccountHeaderProps["active"], string> = {
   profile: "Your profile",
   notifications: "Notifications",
-  security: "Sign-in & sessions",
+  security: "Security",
   ai: "AI & Integrations",
   admin: "Administration",
   billing: "My usage",

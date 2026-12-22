@@ -2331,6 +2331,53 @@ Not done:
 - **The Security section's redesign** (navigation cards in place of the plain links) is the brief's next step
   and is not in this patch.
 
+## The Security section's redesign: navigation cards and an overview (22 December, 0386)
+
+The last step of the owner's brief of 22 December. The four Security pages were reached by three plain text
+links on the first of them, and each of the others had a "Back to sessions" link.
+
+**Navigation.** Every Security page now has the same four cards across the top (`components/security/SecurityNav`):
+Workspace security, Security log, Workspace members, Single sign-on. Each is a link with an icon, a title, a
+subtitle and one line of state; the card for the page you are on is marked by a border, a tint and a bar, and by
+`aria-current` for a screen reader. Four across on a desktop, two on a tablet, one on a phone. The cards keep the
+test ids of the links they replace.
+
+**The state on each card is read, not written.** A new route, `/api/security/overview`, returns counts and
+states for a workspace's administrator: single sign-on (mode, set up, tested, domains verified, pending or
+failing), members (total, active administrators, deactivated, open invitations), break-glass accounts that
+would work, and events the security log has marked for attention in the last seven days. What the cards and the
+overview say is built from that in `lib/securityOverview.ts`. A part that cannot be read comes back empty and
+its card says "Open", not a number.
+
+**The first page is now an overview.** For a workspace's administrator: "what needs attention", a list in words
+with the page that fixes each (required single sign-on with no working break-glass account; single sign-on on
+with no verified domain; a verified domain's DNS record missing; no active administrator, or only one; events
+flagged in the log), or a line saying nothing does and what was checked. For everyone: the sign-in rules that
+apply to their account, from the policy's own numbers, read-only, with who sets them. The reader's sessions and
+API keys follow as before.
+
+**Someone who administers no workspace** sees no navigation (there is one page for them and nowhere else to go),
+their own sign-in rules and sessions, and nothing about the workspace, not its name.
+
+The account header's title for these pages is now "Security" (it was "Sign-in & sessions").
+
+Not done:
+
+- **The overview route has not been run against a database.** What it is turned into is unit-tested (6) and the
+  pages are tested in a browser with written API answers (13). The numbers a real workspace will show have not
+  been seen.
+- **The sign-in rules cannot be edited here.** Session timeouts, lockout, two-step and the baseline role are set
+  by the platform's administrator on the Administration page, as before; the panel says so. There is no
+  workspace-level editor for them.
+- **No "Workspace settings" page of its own.** The brief's "Workspace" card is the overview: rules, what needs
+  attention, the reader's sessions. Nothing new can be configured from it.
+- **The pages below the cards are as they were.** The security log, members and single sign-on pages got the
+  navigation and lost their back links; their own layouts (tables, numbered steps) were not redesigned.
+- **Dark theme and right-to-left were not looked at.** The cards use the design system's tokens, which have dark
+  values; no screenshot of them was taken.
+- **Checked in Chromium only**, at 1360, 820 and 390 pixels wide.
+- **Not yet built from the earlier design:** SAML, and warnings before a provider's secret expires.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2459,3 +2506,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 22 December, 0383: Postgres 16, migration 0130 applied twice; `workspace-invite-sql-test.sql` 48 of 48 (17 new: a member's own role, and an account created the way single sign-on creates it), `access-sql-test.sql` 44 of 44 (unchanged, on the changed access function), `sso-sql-test.sql` 23, `audit-log-sql-test.sql` 29; access 137; Studio 1,506 (`sso/decide.test.ts` 15, four new; `sso/provisionRules.test.ts` 2); Studio type-checks; `pnpm audit:code` passes (387 handlers); Studio production build; browser on the production server, API answers written by the test: `sso-required-page-test.mjs` 17 (one new), `workspace-members-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No route of this patch was run against a database or a provider.
 - 22 December, 0384: Postgres 16, migration 0131 applied twice; `workspace-invite-sql-test.sql` 64 of 64 (16 new: removal), `access-sql-test.sql` 44, `sso-sql-test.sql` 23, `audit-log-sql-test.sql` 29; access 137; Studio 1,515 (`workspace/memberRules.test.ts` 9); Studio type-checks; `pnpm audit:code` passes (388 handlers); Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 22 (five new), `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. The route was not run against a database.
 - 22 December, 0385: Postgres 16, migration 0132 applied twice; `sso-sql-test.sql` 30 of 30 (seven new: the rate limit), `workspace-invite-sql-test.sql` 64, `access-sql-test.sql` 44, `audit-log-sql-test.sql` 29; schema 20, engine 3,118, import 249, renderer 24, runtime 183, mail 34, access 137; Studio 1,522 (`rateLimitRules.test.ts` 4; `workspace/memberRules.test.ts` 11, two new; `sso/required.test.ts` 9, one new); Studio type-checks; `pnpm audit:code` passes (388 handlers), `pnpm audit:deps` 0 problems; Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 22 (failed once in six runs before the page fix, then five of five), `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. Not run: analytics, exporters, designs, templates, quality, interviews (not touched by patches 3 to 6); `auth-collaboration-test.mjs`; anything against a provider.
+- 22 December, 0386: Studio 1,528 (`securityOverview.test.ts` 6); Studio type-checks; `pnpm audit:code` passes (389 handlers); Studio production build; browser on the production server, API answers written by the test: `security-nav-page-test.mjs` 13 (run four times; screenshots at 1360, 820 and 390 pixels looked at), `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration in this patch. The overview route was not run against a database.

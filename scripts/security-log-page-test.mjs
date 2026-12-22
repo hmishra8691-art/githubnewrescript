@@ -46,6 +46,12 @@ page.on("pageerror", (e) => errors.push(String(e)));
 await page.route("**/api/auth/me", (r) => r.fulfill({ json: ME }));
 await page.route("**/api/auth/heartbeat", (r) => r.fulfill({ json: { ok: true } }));
 await page.route("**/api/notifications**", (r) => r.fulfill({ json: { notifications: [], unread: 0 } }));
+/* the Security section's navigation (2026-12-22): the cards replace the plain links, and are offered by the same rule */
+await page.route("**/api/security/overview**", (r) => r.fulfill({ json: {
+  admin: mode === "allowed",
+  workspace: mode === "allowed" ? { id: "ws-1", name: "Acme Research", sso: null, members: { total: 3, admins: 2, deactivated: 0, openInvitations: 0 }, breakGlass: { usable: 0 }, attention7d: 0 } : null,
+  rules: { idleMinutes: 15, releaseMinutes: 30, maxHours: 12, oneSessionAtATime: true, twoStep: "admins", lockoutAfter: 8, lockoutMinutes: 15, baselineRole: "editor" },
+} }));
 await page.route("**/api/security/audit**", (r) => {
   const u = new URL(r.request().url());
   asked.push(u.search);
@@ -126,7 +132,7 @@ try {
   ok("a refusal is shown in the server's words, with no table and no export link");
 
   await page.goto(`${STUDIO}/security`, { waitUntil: "networkidle", timeout: 180000 });
-  await page.waitForTimeout(800);
+  await page.waitForSelector('[data-testid="security-nav"][data-ready="yes"]', { state: "attached" });
   assert.equal(await page.locator('[data-testid="security-log-link"]').count(), 0);
   ok("the Security page offers no link to someone the server refuses");
 

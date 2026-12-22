@@ -1,7 +1,9 @@
 "use client";
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
+import { SecurityNav } from "@/components/security/SecurityNav";
 import { ApiKeysCard } from "@/components/settings/ApiKeysCard";
+import { ruleLines, securityIssues, type SecurityArea, type SecurityOverview } from "@/lib/securityOverview";
 import { api, useSession } from "@/lib/useSession";
 
 /**
@@ -140,59 +142,65 @@ export default function SecurityPage() {
   const user = state.kind === "signed_in" ? state.user : null;
   const policy = data?.policy;
 
-  /* the workspace security log is offered only to someone the server will show it to (a workspace or platform
-     administrator); for everyone else the question is answered 403 and no link appears */
-  const [canReadLog, setCanReadLog] = React.useState(false);
-  React.useEffect(() => {
-    let live = true;
-    void api("/api/security/audit?limit=1").then((r) => { if (live) setCanReadLog(r.ok); });
-    return () => { live = false; };
-  }, []);
+  /*
+   * THE SECTION'S NAVIGATION AND OVERVIEW (2026-12-22). The three plain links that stood here are now the cards at
+   * the top of every Security page (components/security/SecurityNav). The same answer from the server fills the
+   * two panels below them: what needs attention in the workspace, for someone who administers it, and the
+   * sign-in rules that apply to the reader, for everyone. Someone who administers no workspace is shown nothing
+   * about one.
+   */
+  const [overview, setOverview] = React.useState<SecurityOverview | null>(null);
+  const issues = overview ? securityIssues(overview) : [];
+  const PAGE_OF: Record<SecurityArea, { href: string; label: string }> = {
+    workspace: { href: "/security", label: "Here" }, log: { href: "/security/audit", label: "Open the log" },
+    members: { href: "/security/members", label: "Open members" }, sso: { href: "/security/sso", label: "Open single sign-on" },
+  };
 
   return (
     <div className="acct-shell">
       <AccountHeader active="security" user={user} onSignOut={signOut} />
 
-      {policy && (
-        <p className="muted" style={{ fontSize: 14, lineHeight: 1.55, maxWidth: 720 }}>
-          {policy.singleSession
-            ? "This platform allows one active session per account."
-            : "You can be signed in on more than one device at a time."}{" "}
-          A session goes quiet after {minutes(policy.idleAfterSeconds)} without activity and is
-          released automatically after {minutes(policy.staleAfterSeconds)}, so if your browser
-          closes unexpectedly you are never locked out — wait that long, or release the session
-          yourself below. Every session ends after {hours(policy.absoluteLifetimeSeconds)} regardless
-          of activity.
-        </p>
+      <SecurityNav active="workspace" onOverview={setOverview} />
+
+      {overview && (
+        <div className="sec-panels" data-testid="security-overview">
+          {overview.workspace && (
+            <section className="sec-panel" data-testid="security-issues" aria-label="What needs attention">
+              <h2>{overview.workspace.name ? `${overview.workspace.name}: what needs attention` : "What needs attention"}</h2>
+              {issues.length === 0
+                ? <p className="muted" style={{ fontSize: 13.5, margin: 0 }} data-testid="security-issues-none">Nothing needs attention right now. This checks single sign-on, break-glass accounts, the workspace&apos;s administrators and what the security log has flagged in the last 7 days.</p>
+                : issues.map((i, n) => (
+                  <div key={n} className={`sec-issue tone-${i.tone}`} data-testid="security-issue" data-tone={i.tone}>
+                    <span className="sec-card-dot" aria-hidden="true" />
+                    <span className="grow">{i.text} <a href={PAGE_OF[i.area].href}>{PAGE_OF[i.area].label}</a></span>
+                  </div>
+                ))}
+            </section>
+          )}
+          <section className="sec-panel" data-testid="security-rules" aria-label="Sign-in rules">
+            <h2>Sign-in rules for your account</h2>
+            <dl className="sec-rules">
+              {ruleLines(overview.rules).map((l) => <React.Fragment key={l.label}><dt>{l.label}</dt><dd>{l.value}</dd></React.Fragment>)}
+            </dl>
+            <p className="muted" style={{ fontSize: 12.5, margin: "10px 0 0" }}>These are set for the workspace by the platform&apos;s administrator. Single sign-on, where it is on, is set on its own page.</p>
+          </section>
+        </div>
       )}
 
       {error && <div className="auth-note err">{error}</div>}
       {note && !error && <div className="auth-note ok">{note}</div>}
 
-      {canReadLog && (
-        <p style={{ fontSize: 14, margin: "4px 0 8px" }}>
-          <a href="/security/audit" data-testid="security-log-link">Workspace security log</a>
-          <span className="muted"> — sign-ins, access changes, exports and deletions across your workspace</span>
-        </p>
-      )}
-      {canReadLog && (
-        <p style={{ fontSize: 14, margin: "4px 0 8px" }}>
-          <a href="/security/members" data-testid="security-members-link">Workspace members</a>
-          <span className="muted"> — who is in your workspace, and inviting someone into it</span>
-        </p>
-      )}
-      {/* the same people who may read the log may set up single sign-on (a workspace or platform administrator) */}
-      {canReadLog && (
-        <p style={{ fontSize: 14, margin: "4px 0 8px" }}>
-          <a href="/security/sso" data-testid="security-sso-link">Single sign-on</a>
-          <span className="muted"> — let your organisation sign in through its identity provider</span>
-        </p>
-      )}
-
       <div className="row" style={{ margin: "6px 0 10px" }}>
         <strong className="grow">Sessions on this account</strong>
         <button className="btn small" onClick={() => void load()}>Refresh</button>
       </div>
+      {policy && (
+        /* the numbers themselves are in the rules panel above; what stays here is the one promise this list exists to keep */
+        <p className="muted" style={{ fontSize: 13.5, lineHeight: 1.5, maxWidth: 760, margin: "0 0 10px" }} data-testid="security-sessions-note">
+          {policy.singleSession ? "One active session per account." : "You can be signed in on more than one device at a time."}{" "}
+          If your browser closes unexpectedly you are never locked out: the session is released after {minutes(policy.staleAfterSeconds)} without activity, or you can release it yourself here.
+        </p>
+      )}
 
       {!data && !error && <p className="muted">Loading…</p>}
 
