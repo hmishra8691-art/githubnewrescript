@@ -67,10 +67,11 @@ export default function MembersPage() {
     if (confirm && !window.confirm(confirm)) return;
     setBusy(`m:${m.userId}`); setError(null); setNote(null);
     const r = await api<{ message?: string }>("/api/workspace/members", { method: "PATCH", json: { userId: m.userId, ...body } });
-    setBusy(null);
-    if (!r.ok) { setError(r.error); await load(); return; }
-    setNote(r.data.message ?? "Saved.");
+    /* the list is read again BEFORE the message is shown, so the page never says "done" over a row that still shows the old state */
     await load();
+    setBusy(null);
+    if (!r.ok) { setError(r.error); return; }
+    setNote(r.data.message ?? "Saved.");
   };
 
   const user = state.kind === "signed_in" ? state.user : null;

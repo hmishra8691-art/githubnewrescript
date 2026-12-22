@@ -95,6 +95,28 @@ select pg_temp.check_eq('a deleted workspace leaves no domain and no connection 
           (select count(*) from public.sso_connections where customer_id = 'cccc3333-0000-0000-0000-00000000000a')::text), '0/0');
 delete from public.customers where id = 'cccc3333-0000-0000-0000-00000000000b';
 
+-- ---------------------------------------------------------------- the rate limit for look-ups made without signing in (0132)
+delete from public.request_rate_events where bucket like 'sqltest.%';
+select pg_temp.check_eq('the first three requests in a window are allowed',
+  (select string_agg(allowed::text, ',') from (select (public.rescript_rate_hit('sqltest.a', 'caller-0001', 60, 3)).allowed from generate_series(1, 3)) t), 'true,true,true');
+select pg_temp.check_eq('the fourth is not, and is told how long to wait',
+  (select allowed::text || '/' || hits::text || '/' || (retry_after_seconds between 1 and 60)::text from public.rescript_rate_hit('sqltest.a', 'caller-0001', 60, 3)), 'false/4/true');
+select pg_temp.check_eq('another caller is not held back by the first',
+  (select allowed::text from public.rescript_rate_hit('sqltest.a', 'caller-0002', 60, 3)), 'true');
+select pg_temp.check_eq('nor is the same caller on another kind of request',
+  (select allowed::text from public.rescript_rate_hit('sqltest.b', 'caller-0001', 60, 3)), 'true');
+update public.request_rate_events set at = now() - interval '2 minutes' where bucket = 'sqltest.a' and key_hash = 'caller-0001';
+select pg_temp.check_eq('once the window has passed the caller is allowed again',
+  (select allowed::text || '/' || hits::text from public.rescript_rate_hit('sqltest.a', 'caller-0001', 60, 3)), 'true/1');
+update public.request_rate_events set at = now() - interval '2 hours' where bucket = 'sqltest.b';
+select (public.rescript_rate_hit('sqltest.a', 'caller-0003', 60, 3)).allowed as ok \gset tidy_
+select pg_temp.check_eq('rows older than an hour are cleared by the next request',
+  (select count(*)::text from public.request_rate_events where bucket = 'sqltest.b'), '0');
+select pg_temp.check_eq('the API roles can neither read the counters nor call the limiter',
+  has_table_privilege('anon', 'public.request_rate_events', 'select')::text || has_table_privilege('authenticated', 'public.request_rate_events', 'insert')::text ||
+  has_function_privilege('anon', 'public.rescript_rate_hit(text, text, integer, integer)', 'execute')::text, 'falsefalsefalse');
+delete from public.request_rate_events where bucket like 'sqltest.%';
+
 -- ---------------------------------------------------------------- report
 \pset format unaligned
 \pset tuples_only on

@@ -689,6 +689,10 @@
       "class": "platform",
       "why": "who has been invited into which workspace (0129): read at sign-up, before the account belongs to any workspace"
     },
+    "request_rate_events": {
+      "class": "platform",
+      "why": "counts requests made before sign-in (0132), per hashed caller: there is no workspace yet to file them under"
+    },
     "settlement_differences": {
       "class": "platform",
       "why": "billing"

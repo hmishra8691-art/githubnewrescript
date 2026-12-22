@@ -2275,6 +2275,62 @@ Not done:
   There are no custom per-member permission sets at workspace level.
 - **No bulk actions**, and no search or paging on the list.
 
+## Single sign-on, patch 6: hardening and a regression pass (22 December, 0385)
+
+The brief's patch 6: validation and hardening of what patches 1 to 5 built. Patches 0383 and 0384 are merged or
+on a branch; migration 0130 is applied on production.
+
+**The platform's Administration page could undo the workspace's safeguards.** Since patch 5 the Members page
+refuses to remove, deactivate or demote a workspace's only administrator, or (where single sign-on is required)
+its only working break-glass account. The Administration page could still do all of it. It now asks the same
+rules (`lib/workspace/memberRules.ts`) before "disable", "remove as workspace admin" and "reset two-step
+sign-in". Resetting two-step sign-in is included because that is what makes a break-glass account usable.
+Demoting a workspace administrator there also clears their break-glass flag, as the Members page does.
+
+**"Required" takes effect at once.** Switching a workspace to "required" used to leave everyone signed in until
+their session ran out. It now ends the sessions of the people the switch holds to single sign-on: active
+members with an address in a verified domain who are not break-glass accounts. The administrator making the
+switch stays signed in. The number is in the security log's line for the switch, and the confirmation says so.
+
+**A rate limit for requests made before sign-in** (migration 0132, `request_rate_events`,
+`rescript_rate_hit`). Counted in the database, per hashed caller, because a counter in a short-lived server's
+memory limits nothing. Sixty look-ups of "where does this address sign in" in five minutes per network address;
+thirty invitation look-ups; ten attempts to accept an invitation per account. Over the limit, the sign-in
+look-up answers what it answers for any address with no single sign-on; the other two answer 429 with a wait.
+If the count cannot be taken (no migration, a database error) the request is allowed: these are sign-in paths.
+The password form's own throttle is untouched and not shared.
+
+**Refused changes are logged** (`workspace.member_change_refused`): an attempt at one's own standing, at a
+platform administrator, at the only administrator or the last break-glass account, from either page.
+
+**Regression pass.** The suites listed under Tests were run on this commit. No test was removed or loosened.
+One browser check on the Members page failed once in six runs: the page showed "done" a moment before the row
+showed the new state. The page now reads the list again before it shows the message; five runs then passed.
+
+Not done:
+
+- **Still not run against a provider, or through the application against a database.** That is true of every
+  route added in patches 3 to 6. What has run for real, on production, by the owner: domain verification, the
+  provider's details, the test sign-in and a real sign-in through Okta (patches 1 and 2, 14 December). The
+  first sign-in by someone new, "required", break-glass, invitations, member changes and the rate limit have
+  not been seen working anywhere but in these tests.
+- **No end-to-end test with a real identity provider in CI.** `sso/oidc.test.ts` runs a real exchange against a
+  provider the test starts; the callback route around it is not exercised.
+- **The rate limit is per network address.** An attacker with many addresses is slowed per address only. It
+  does not cover the password form (which has its own), the callback, or sign-up.
+- **Sign-up is not rate-limited and does not verify the e-mail address.** An uninvited account lands in a
+  workspace of its own and reaches nobody's data, but accounts can be created freely.
+- **Sessions are not ended when a member's role is lowered.** They do not need to be: access is read from the
+  database on every request, so the lower role applies to the next one.
+- **Tokens.** There is no long-lived token in the browser to manage: the session is an id in a cookie the
+  browser cannot read, checked against the database on every request. The provider's own tokens are used once
+  at sign-in and not stored.
+- **SAML, and warnings before a provider's secret expires**, were patches 5 and 6 of the design approved on
+  14 December. The brief of 22 December put member management and this hardening in their place. They are not
+  built.
+- **The Security section's redesign** (navigation cards in place of the plain links) is the brief's next step
+  and is not in this patch.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2402,3 +2458,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 14 December, 0382: Postgres 16, migration 0129 applied (three times), `scripts/workspace-invite-sql-test.sql` 31 of 31 (rolled back, run several times), `access-sql-test.sql` 44 of 44, `audit-log-sql-test.sql` 29 of 29, `sso-sql-test.sql` 23 of 23; mail 34 (one new); access 137; Studio 1,500 (`workspace/invite.test.ts` 4); Studio type-checks; `pnpm audit:code` passes (387 handlers); Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 17, `sso-required-page-test.mjs` 16, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. `auth-collaboration-test.mjs` changed, not run. No route of this patch was run against a database.
 - 22 December, 0383: Postgres 16, migration 0130 applied twice; `workspace-invite-sql-test.sql` 48 of 48 (17 new: a member's own role, and an account created the way single sign-on creates it), `access-sql-test.sql` 44 of 44 (unchanged, on the changed access function), `sso-sql-test.sql` 23, `audit-log-sql-test.sql` 29; access 137; Studio 1,506 (`sso/decide.test.ts` 15, four new; `sso/provisionRules.test.ts` 2); Studio type-checks; `pnpm audit:code` passes (387 handlers); Studio production build; browser on the production server, API answers written by the test: `sso-required-page-test.mjs` 17 (one new), `workspace-members-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No route of this patch was run against a database or a provider.
 - 22 December, 0384: Postgres 16, migration 0131 applied twice; `workspace-invite-sql-test.sql` 64 of 64 (16 new: removal), `access-sql-test.sql` 44, `sso-sql-test.sql` 23, `audit-log-sql-test.sql` 29; access 137; Studio 1,515 (`workspace/memberRules.test.ts` 9); Studio type-checks; `pnpm audit:code` passes (388 handlers); Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 22 (five new), `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. The route was not run against a database.
+- 22 December, 0385: Postgres 16, migration 0132 applied twice; `sso-sql-test.sql` 30 of 30 (seven new: the rate limit), `workspace-invite-sql-test.sql` 64, `access-sql-test.sql` 44, `audit-log-sql-test.sql` 29; schema 20, engine 3,118, import 249, renderer 24, runtime 183, mail 34, access 137; Studio 1,522 (`rateLimitRules.test.ts` 4; `workspace/memberRules.test.ts` 11, two new; `sso/required.test.ts` 9, one new); Studio type-checks; `pnpm audit:code` passes (388 handlers), `pnpm audit:deps` 0 problems; Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 22 (failed once in six runs before the page fix, then five of five), `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. Not run: analytics, exporters, designs, templates, quality, interviews (not touched by patches 3 to 6); `auth-collaboration-test.mjs`; anything against a provider.

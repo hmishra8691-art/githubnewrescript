@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { platformDb } from "@/lib/db";
+import { rateLimitByAddress, tooMany } from "@/lib/rateLimit";
+import { RATE_BUCKETS } from "@/lib/rateLimitRules";
 import { INVITE_MIGRATION, openInvitation } from "@/lib/workspace/inviteServer";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +22,9 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
   const token = new URL(req.url).searchParams.get("token") ?? "";
   const headers = { "cache-control": "no-store" };
+  /* patch 6: thirty look-ups in five minutes from one network address. Each wrong guess at a token is one. */
+  const rate = await rateLimitByAddress(req, RATE_BUCKETS.inviteLookup);
+  if (!rate.allowed) return tooMany(rate.retryAfterSeconds);
   const inv = await openInvitation(token);
   if (inv === "migration") return NextResponse.json(INVITE_MIGRATION, { status: 503, headers });
   if (!inv) return NextResponse.json({ error: "This invitation is no longer valid: it has expired, was withdrawn or has already been used. Ask for a new one.", code: "invalid" }, { status: 404, headers });

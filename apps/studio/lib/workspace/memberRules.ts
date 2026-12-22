@@ -68,6 +68,21 @@ export function canChangeMember(actor: MemberActor, t: MemberTarget, c: MemberCh
   return { ok: true };
 }
 
+/**
+ * Resetting someone's two-step sign-in (a lost phone). For a break-glass account that removes the very thing that
+ * makes it usable, so where single sign-on is required and it is the only one that would work, it is refused:
+ * the workspace would be one provider outage away from nobody being able to sign in. (Patch 6.)
+ */
+export function canResetTwoStep(t: Pick<MemberTarget, "name" | "usableBreakGlass">, ctx: Pick<MemberContext, "ssoMode" | "usableBreakGlass">): MemberVerdict {
+  if (ctx.ssoMode === "required" && t.usableBreakGlass && ctx.usableBreakGlass <= 1) {
+    return no("last_break_glass", `${t.name} is the only break-glass account that would work, and their workspace requires single sign-on. Resetting their two-step sign-in would leave nobody able to get in if the identity provider failed. Choose another break-glass account, or allow passwords again, first.`);
+  }
+  return { ok: true };
+}
+
+/** The refusals worth a line in the security log: someone reaching for more than they may, or for the workspace's last way in. */
+export const REFUSALS_LOGGED = new Set(["self", "platform_admin", "last_admin", "last_break_glass"]);
+
 /** What the database's removal answered (0131), as it is said to the administrator. */
 export function removalMessage(outcome: string, name: string, n: { ownedProjects?: number; sharesRevoked?: number; sessionsEnded?: number } = {}): { ok: boolean; status: number; message: string } {
   switch (outcome) {
