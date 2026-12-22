@@ -4,8 +4,9 @@ import { deviceOf, ipHashOf, loadPolicies, sessionIdFrom, setSessionCookie } fro
 import { audit, isFailure, userForSession } from "@/lib/guard";
 import { decideSsoSignIn, safeReturnPath, type SsoFacts } from "@/lib/sso/decide";
 import { completeOidc } from "@/lib/sso/oidc";
+import { createSsoAccount } from "@/lib/sso/provision";
 import type { SsoOutcomeCode } from "@/lib/sso/messages";
-import { clearAttemptCookie, currentSettingsHash, loadConnectionById, oidcOptions, oidcSettingsOf, readAttempt, ssoBaseUrl, ssoRedirectUri, type ConnectionRow, type SsoAttempt } from "@/lib/sso/server";
+import { clearAttemptCookie, currentSettingsHash, loadConnectionById, newAccountRoleOf, oidcOptions, oidcSettingsOf, readAttempt, ssoBaseUrl, ssoRedirectUri, type ConnectionRow, type SsoAttempt } from "@/lib/sso/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -23,6 +24,10 @@ export const runtime = "nodejs";
  * It always ends in a redirect, carrying a short code and never a sentence:
  *   a test sign-in  -> /security/sso?test=<code>     (the administrator who started it must still be signed in)
  *   a sign-in       -> where the person was going, or /login?sso=<code> when it was refused
+ *
+ * A FIRST SIGN-IN BY SOMEONE NEW (patch 4). When the workspace creates accounts, a person its provider vouches
+ * for, in a domain it has proved, with no ResLens account, gets one here (lib/sso/provision.ts), with the role
+ * the workspace chose for new accounts, and is signed in. A test sign-in never creates anything.
  */
 
 function to(req: NextRequest, path: string): NextResponse {
@@ -53,7 +58,7 @@ async function factsFor(c: ConnectionRow, identity: SsoFacts["identity"]): Promi
       byEmail = { userId: p.id, workspaceId: p.customer_id ?? null, status: p.status, linkedSubject: theirs?.subject ?? null };
     }
   }
-  return { connection: { id: c.id, workspaceId: c.customer_id, mode: c.mode }, verifiedDomains: (domains ?? []).map((d) => d.domain), identity, linked, byEmail };
+  return { connection: { id: c.id, workspaceId: c.customer_id, mode: c.mode, createAccounts: c.create_accounts === true }, verifiedDomains: (domains ?? []).map((d) => d.domain), identity, linked, byEmail };
 }
 
 export async function GET(req: NextRequest) {
@@ -85,6 +90,7 @@ async function finishTest(req: NextRequest, attempt: SsoAttempt, c: ConnectionRo
     return to(req, `/security/sso?test=${result.code}`);
   }
   const decision = decideSsoSignIn(await factsFor(c, result.identity), "test");
+  /* an address with no account passes where the workspace creates accounts; the test itself creates none */
   if (!decision.ok) {
     await log("sso.test_failed", { code: decision.reason, email: result.identity.email });
     return to(req, `/security/sso?test=${decision.reason}`);
@@ -103,25 +109,46 @@ async function finishLogin(req: NextRequest, attempt: SsoAttempt, c: ConnectionR
   };
   if (!result.ok) return refuse(result.code, { why: result.detail.slice(0, 200) });
 
-  const facts = await factsFor(c, result.identity);
-  const decision = decideSsoSignIn(facts, "login");
+  let decision = decideSsoSignIn(await factsFor(c, result.identity), "login");
   if (!decision.ok) return refuse(decision.reason, { identifier: result.identity.email });
 
   const db = platformDb();
   const now = new Date().toISOString();
+  let createdAs: { role: string | null; invited: boolean; asAdmin: boolean } | null = null;
+  let userId: string;
+  if (decision.create) {
+    const made = await createSsoAccount({ workspaceId: c.customer_id, email: result.identity.email!, name: result.identity.name ?? null, newAccountRole: await newAccountRoleOf(c.id), connectionId: c.id });
+    if (made.ok) {
+      userId = made.userId;
+      createdAs = { role: made.role, invited: made.invited, asAdmin: made.asAdmin };
+      await audit({ req, action: "sso.account_created", userId: made.userId, ipHash, customerId: c.customer_id, entity: "profile", entityId: made.userId,
+        detail: { email: result.identity.email, role: made.role ?? "baseline", invited: made.invited, asAdmin: made.asAdmin } });
+    } else if (made.raced) {
+      /* two first sign-ins at once: the other one made the account. Decide again from what is there now. */
+      decision = decideSsoSignIn(await factsFor(c, result.identity), "login");
+      if (!decision.ok) return refuse(decision.reason, { identifier: result.identity.email });
+      if (decision.create) return refuse("session_failed", { identifier: result.identity.email, why: made.why.slice(0, 200) });
+      userId = decision.userId;
+    } else {
+      console.error("[rescript:sso] an account could not be created on first sign-in", { connectionId: c.id, why: made.why.slice(0, 300) });
+      return refuse("account_not_created", { identifier: result.identity.email, why: made.why.slice(0, 200) });
+    }
+  } else {
+    userId = decision.userId;
+  }
   if (decision.link) {
-    const { error } = await db.from("sso_identities").insert({ connection_id: c.id, user_id: decision.userId, subject: result.identity.subject, email: result.identity.email });
+    const { error } = await db.from("sso_identities").insert({ connection_id: c.id, user_id: userId, subject: result.identity.subject, email: result.identity.email });
     /* two first sign-ins at once, or the account was tied to someone else a moment ago */
     if (error && !/duplicate key/i.test(error.message)) return refuse("session_failed", { why: error.message.slice(0, 200) });
     if (error) {
       const { data: now2 } = await db.from("sso_identities").select("user_id").eq("connection_id", c.id).eq("subject", result.identity.subject).maybeSingle();
-      if (now2?.user_id !== decision.userId) return refuse("identity_conflict", { identifier: result.identity.email });
+      if (now2?.user_id !== userId) return refuse("identity_conflict", { identifier: result.identity.email });
     }
   } else {
     await db.from("sso_identities").update({ last_seen_at: now, email: result.identity.email }).eq("connection_id", c.id).eq("subject", result.identity.subject);
   }
 
-  const { data: account } = await db.from("profiles").select("id, customer_id, locked_until").eq("id", decision.userId).maybeSingle();
+  const { data: account } = await db.from("profiles").select("id, customer_id, locked_until").eq("id", userId).maybeSingle();
   if (!account) return refuse("no_account", { identifier: result.identity.email });
   const policies = await loadPolicies(account.customer_id ?? null);
   const device = deviceOf(req);
@@ -149,7 +176,7 @@ async function finishLogin(req: NextRequest, attempt: SsoAttempt, c: ConnectionR
   await audit({
     req, action: session.outcome === "taken_over" ? "session.taken_over" : "user.logged_in",
     userId: account.id, sessionId: session.session_id, ipHash, customerId: account.customer_id,
-    detail: { device, via: "sso", ...(decision.link ? { firstSso: true } : {}) },
+    detail: { device, via: "sso", ...(decision.link ? { firstSso: true } : {}), ...(createdAs ? { newAccount: true } : {}) },
   });
   await db.rpc("rescript_claim_invitations", { p_user: account.id });
 

@@ -36,18 +36,21 @@ export async function GET(req: NextRequest) {
   const scope = await workspaceAdminScope(user, new URL(req.url).searchParams.get("workspace"));
   if (!scope.ok) return noStore({ error: scope.error, code: scope.code }, scope.status);
   const db = platformDb();
-  const [ws, members, invites] = await Promise.all([
+  const [ws, members, roles, invites] = await Promise.all([
     db.from("customers").select("id, name").eq("id", scope.workspaceId).maybeSingle(),
     db.from("profiles").select("id, full_name, email, user_code, status, workspace_admin, role, created_at").eq("customer_id", scope.workspaceId).order("created_at"),
+    /* 0130, read on its own so the list still loads on a database without it */
+    db.from("profiles").select("id, workspace_role").eq("customer_id", scope.workspaceId),
     db.from("workspace_invitations").select("id, email, make_admin, invited_by, created_at, expires_at, accepted_at, revoked_at").eq("customer_id", scope.workspaceId).order("created_at", { ascending: false }).limit(200),
   ]);
   if (members.error) return noStore({ error: members.error.message }, 500);
+  const roleOf = new Map((roles.data ?? []).map((r) => [String(r.id), (r.workspace_role as string | null) ?? null]));
   const names = new Map((members.data ?? []).map((m) => [String(m.id), String(m.full_name ?? m.email ?? "")]));
   return noStore({
     workspace: { id: scope.workspaceId, name: String(ws.data?.name ?? "") },
     members: (members.data ?? []).map((m) => ({
       userId: String(m.id), name: String(m.full_name ?? ""), email: (m.email as string | null) ?? null, userCode: (m.user_code as string | null) ?? null,
-      status: String(m.status ?? ""), workspaceAdmin: m.workspace_admin === true, platformAdmin: m.role === "platform_admin", joinedAt: m.created_at, you: m.id === user.userId,
+      status: String(m.status ?? ""), workspaceAdmin: m.workspace_admin === true, workspaceRole: roleOf.get(String(m.id)) ?? null, platformAdmin: m.role === "platform_admin", joinedAt: m.created_at, you: m.id === user.userId,
     })),
     /* a database without 0129 still lists its members; it just cannot invite yet */
     invitationsUnavailable: invites.error ? (inviteMissing(invites.error.message) ? INVITE_MIGRATION.error : invites.error.message) : null,

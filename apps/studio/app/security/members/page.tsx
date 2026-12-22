@@ -12,7 +12,7 @@ import { api, useSession } from "@/lib/useSession";
  *
  * For a workspace administrator (their own workspace) or a platform administrator.
  */
-interface Member { userId: string; name: string; email: string | null; userCode: string | null; status: string; workspaceAdmin: boolean; platformAdmin: boolean; joinedAt: string | null; you: boolean }
+interface Member { userId: string; name: string; email: string | null; userCode: string | null; status: string; workspaceAdmin: boolean; workspaceRole?: string | null; platformAdmin: boolean; joinedAt: string | null; you: boolean }
 interface Invitation { id: string; email: string; makeAdmin: boolean; invitedBy: string | null; createdAt: string; expiresAt: string; status: "open" | "accepted" | "revoked" | "expired" }
 interface Payload { workspace: { id: string; name: string }; members: Member[]; invitations: Invitation[]; invitationsUnavailable: string | null; canSendLinks: boolean }
 
@@ -127,7 +127,9 @@ export default function MembersPage() {
                   <td>{m.name}{m.you ? " (you)" : ""}{m.email ? <div className="muted" style={{ fontSize: 12.5 }}>{m.email}</div> : null}</td>
                   <td className="mono">{m.userCode ?? "—"}</td>
                   <td>{day(m.joinedAt)}</td>
-                  <td>{m.workspaceAdmin ? "Workspace administrator" : "Member"}{m.platformAdmin ? " · platform administrator" : ""}</td>
+                  <td data-testid="members-role">{m.workspaceAdmin ? "Workspace administrator" : "Member"}{m.platformAdmin ? " · platform administrator" : ""}
+                    <div className="muted" style={{ fontSize: 12.5 }}>{m.workspaceRole === "none" ? "No project access unless shared" : m.workspaceRole ? `${m.workspaceRole.charAt(0).toUpperCase()}${m.workspaceRole.slice(1)} on the workspace's projects` : "The workspace's baseline role"}</div>
+                  </td>
                   <td>{m.status === "active" ? "Active" : <span className="chip warn">Disabled</span>}</td>
                 </tr>
               ))}

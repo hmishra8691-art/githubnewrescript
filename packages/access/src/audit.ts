@@ -79,6 +79,10 @@ export const AUDIT_EVENTS = [
   "sso.break_glass_changed",
   "sso.break_glass_login",
   "sso.guests_changed",
+  /* accounts created on first sign-in (2026-12-22, migration 0130): one made, and the workspace's choice about
+     whether they are made and what they start with */
+  "sso.account_created",
+  "sso.provisioning_changed",
   /*
    * The workspace access policy — session timeouts, lockout thresholds, the
    * baseline role. `public.access_settings` has been read on every login
@@ -360,6 +364,14 @@ export function describeEvent(r: AuditRow): string {
     }
     case "sso.break_glass_changed": return d.breakGlass ? `${who} made ${target || "an account"} a break-glass account: it keeps a password when single sign-on is required` : `${who} removed ${target || "an account"} as a break-glass account`;
     case "sso.break_glass_login": return `${who} signed in with a password as a break-glass account, while the workspace requires single sign-on`;
+    case "sso.account_created": {
+      const role = str(d.role);
+      const as = d.asAdmin ? "a workspace administrator" : role === "baseline" ? "a member on the workspace's baseline role" : role === "none" ? "a member with no project access yet" : `a ${role || "member"}`;
+      return `An account was created for ${str(d.email) || "someone"} on their first sign-in through single sign-on, as ${as}${d.invited ? " (they had been invited)" : ""}`;
+    }
+    case "sso.provisioning_changed": return d.createAccounts
+      ? `${who} set single sign-on to create accounts on first sign-in, starting as ${str(d.newAccountRole) === "baseline" ? "the workspace's baseline role" : str(d.newAccountRole) === "none" ? "members with no project access" : str(d.newAccountRole) || "viewer"}`
+      : `${who} stopped single sign-on from creating accounts on first sign-in`;
     case "sso.guests_changed": return d.allowed ? `${who} allowed accounts outside the organisation's e-mail domains to sign in with a password` : `${who} stopped accounts outside the organisation's e-mail domains from signing in with a password`;
     case "sso.test_passed": return `${who} ran a test sign-in through single sign-on and it passed`;
     case "sso.test_failed": return `${who} ran a test sign-in through single sign-on and it failed (${str(d.code).replace(/_/g, " ") || "?"})`;
@@ -609,7 +621,7 @@ const ATTENTION: readonly AuditEvent[] = [
   "workspace.access_policy_changed",
   "project.deleted", "project.ownership_transferred", "lock.force_released",
   "responses.purged", "privacy.erasure", "api_key.created", "audit.purged",
-  "sso.domain_lost", "sso.domain_removed", "sso.connection_saved", "sso.mode_changed", "sso.test_failed", "sso.login_refused", "sso.break_glass_changed", "sso.break_glass_login", "sso.guests_changed",
+  "sso.domain_lost", "sso.domain_removed", "sso.connection_saved", "sso.mode_changed", "sso.test_failed", "sso.login_refused", "sso.break_glass_changed", "sso.break_glass_login", "sso.guests_changed", "sso.account_created", "sso.provisioning_changed",
 ];
 export type AuditSeverity = "attention" | "normal";
 export function auditSeverity(action: string): AuditSeverity {

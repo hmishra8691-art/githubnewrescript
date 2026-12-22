@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { platformDb } from "@/lib/db";
 import { audit, isFailure, requireUser } from "@/lib/guard";
 import { checkOidcSettings } from "@/lib/sso/decide";
+import { isNewAccountRole } from "@/lib/sso/provisionRules";
 import { canRequireSso } from "@/lib/sso/required";
 import { breakGlassCandidates } from "@/lib/sso/requiredServer";
 import {
-  connectionView, forgetOidcConfigurations, loadConnection, missingMigration, sealClientSecret, setAttemptCookie, ssoRedirectUri,
+  connectionView, forgetOidcConfigurations, loadConnection, newAccountRoleOf, missingMigration, sealClientSecret, setAttemptCookie, ssoRedirectUri,
   ssoUnavailable, startAttempt, CONNECTION_COLUMNS, type ConnectionRow,
 } from "@/lib/sso/server";
 import { workspaceAdminScope } from "@/lib/workspaceAdmin";
@@ -25,6 +26,8 @@ export const runtime = "nodejs";
  *                                    break-glass account that would work: an active workspace administrator with
  *                                    two-step sign-in set up (lib/sso/required.ts). Going back is never refused.
  *   PUT { guestsMayUsePassword }     under "required": whether accounts outside the verified domains keep a password
+ *   PUT { createAccounts?, newAccountRole? }   whether a first sign-in by someone new creates their account, and
+ *                                    the role it starts with on the workspace's projects (patch 4, migration 0130)
  *   POST { action: "test" }          start a test sign-in: answers with the provider's address to open. Nobody is
  *                                    signed in by a test; its result is written to the connection and the log.
  *   ?workspace=<id>                  a platform administrator only
@@ -42,7 +45,7 @@ export async function GET(req: NextRequest) {
   if (!scope.ok) return noStore({ error: scope.error, code: scope.code }, scope.status);
   const { row, error } = await loadConnection(scope.workspaceId);
   if (error) return noStore(missingMigration(error) ? MIGRATION : { error }, missingMigration(error) ? 503 : 500);
-  return noStore({ workspaceId: scope.workspaceId, connection: connectionView(row), redirectUri: ssoRedirectUri(), unavailable: ssoUnavailable() });
+  return noStore({ workspaceId: scope.workspaceId, connection: connectionView(row, row ? await newAccountRoleOf(row.id) : "viewer"), redirectUri: ssoRedirectUri(), unavailable: ssoUnavailable() });
 }
 
 export async function PUT(req: NextRequest) {
@@ -83,7 +86,29 @@ export async function PUT(req: NextRequest) {
     if (existing.mode !== mode) {
       await audit({ req, action: "sso.mode_changed", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "sso_connection", entityId: existing.id, detail: { from: existing.mode, to: mode } });
     }
-    return noStore({ ok: true, connection: connectionView(data as unknown as ConnectionRow) });
+    return noStore({ ok: true, connection: connectionView(data as unknown as ConnectionRow, await newAccountRoleOf(existing.id)) });
+  }
+
+  /* ---- people who are new: whether their first sign-in creates an account, and what it starts with (patch 4) */
+  if (body.createAccounts !== undefined || body.newAccountRole !== undefined) {
+    if (body.createAccounts !== undefined && typeof body.createAccounts !== "boolean") return noStore({ error: "createAccounts is true or false." }, 400);
+    if (body.newAccountRole !== undefined && !isNewAccountRole(body.newAccountRole)) return noStore({ error: "newAccountRole is none, viewer, reviewer, editor or baseline." }, 400);
+    if (!existing) return noStore({ error: "Enter the provider's details first." }, 409);
+    const before = { create: existing.create_accounts === true, role: await newAccountRoleOf(existing.id) };
+    const patch: Record<string, unknown> = { updated_by: user.userId };
+    if (typeof body.createAccounts === "boolean") patch.create_accounts = body.createAccounts;
+    if (body.newAccountRole !== undefined) patch.new_account_role = body.newAccountRole;
+    const { data, error } = await db.from("sso_connections").update(patch).eq("id", existing.id).select(CONNECTION_COLUMNS).maybeSingle();
+    if (error) {
+      const missing = /new_account_role|schema cache/i.test(error.message);
+      return noStore(missing ? { error: "Choosing what a new account starts with needs migration 0130 applied to this database.", code: "migration_required" } : { error: error.message }, missing ? 503 : 500);
+    }
+    const saved = data as unknown as ConnectionRow;
+    const after = { create: saved.create_accounts === true, role: await newAccountRoleOf(saved.id) };
+    if (before.create !== after.create || before.role !== after.role) {
+      await audit({ req, action: "sso.provisioning_changed", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "sso_connection", entityId: existing.id, detail: { createAccounts: after.create, newAccountRole: after.role, was: before } });
+    }
+    return noStore({ ok: true, connection: connectionView(saved, after.role) });
   }
 
   /* ---- accounts outside the organisation's domains, when single sign-on is required */
@@ -96,7 +121,7 @@ export async function PUT(req: NextRequest) {
     if ((existing.guests_may_use_password !== false) !== allowed) {
       await audit({ req, action: "sso.guests_changed", userId: user.userId, sessionId: user.sessionId, customerId: scope.workspaceId, entity: "sso_connection", entityId: existing.id, detail: { allowed } });
     }
-    return noStore({ ok: true, connection: connectionView(data as unknown as ConnectionRow) });
+    return noStore({ ok: true, connection: connectionView(data as unknown as ConnectionRow, await newAccountRoleOf(existing.id)) });
   }
 
   /* ---- the provider's details */
@@ -125,7 +150,7 @@ export async function PUT(req: NextRequest) {
       detail: { protocol: "oidc", issuer: checked.issuer, clientId: checked.clientId, secretChanged: checked.clientSecret !== undefined, ...(patch.mode === "off" ? { switchedOff: true } : {}) },
     });
   }
-  return noStore({ ok: true, connection: connectionView(saved), switchedOff: patch.mode === "off" });
+  return noStore({ ok: true, connection: connectionView(saved, await newAccountRoleOf(saved.id)), switchedOff: patch.mode === "off" });
 }
 
 export async function POST(req: NextRequest) {

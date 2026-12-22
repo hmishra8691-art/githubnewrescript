@@ -13,10 +13,14 @@ import { domainOfEmail } from "./domains.ts";
  */
 
 export interface SsoFacts {
-  connection: { id: string; workspaceId: string; mode: "off" | "allowed" | "required" };
+  connection: {
+    id: string; workspaceId: string; mode: "off" | "allowed" | "required";
+    /** patch 4: someone the provider vouches for, in a verified domain, with no ResLens account yet, gets one */
+    createAccounts?: boolean;
+  };
   /** domains with status "verified" for the connection's workspace */
   verifiedDomains: readonly string[];
-  identity: { subject: string; email: string | null; emailVerified: boolean | null };
+  identity: { subject: string; email: string | null; emailVerified: boolean | null; name?: string | null };
   /** the account this provider id was tied to at an earlier sign-in, if any */
   linked: { userId: string; workspaceId: string | null; status: string } | null;
   /** the account with this e-mail address, if any */
@@ -27,7 +31,13 @@ export type { SsoRefusal } from "./messages.ts";
 import type { SsoRefusal } from "./messages.ts";
 
 export type SsoDecision =
-  | { ok: true; userId: string; /** tie this provider id to the account now (first sign-in) */ link: boolean }
+  | { ok: true; userId: string; /** tie this provider id to the account now (first sign-in) */ link: boolean; create?: undefined }
+  /**
+   * Nobody has this address yet and the workspace creates accounts on first sign-in (patch 4). Everything that
+   * guards an existing account has already been passed: the workspace's own provider signed the answer, and the
+   * address is in a domain the workspace has proved. On a test sign-in nothing is created; it only passes.
+   */
+  | { ok: true; create: true; userId: null; link: true }
   | { ok: false; reason: SsoRefusal };
 
 export function decideSsoSignIn(f: SsoFacts, purpose: "login" | "test" = "login"): SsoDecision {
@@ -44,7 +54,7 @@ export function decideSsoSignIn(f: SsoFacts, purpose: "login" | "test" = "login"
     if (f.linked.status !== "active") return { ok: false, reason: "disabled" };
     return { ok: true, userId: f.linked.userId, link: false };
   }
-  if (!f.byEmail) return { ok: false, reason: "no_account" };
+  if (!f.byEmail) return f.connection.createAccounts ? { ok: true, create: true, userId: null, link: true } : { ok: false, reason: "no_account" };
   if (f.byEmail.workspaceId !== f.connection.workspaceId) return { ok: false, reason: "other_workspace" };
   if (f.byEmail.status !== "active") return { ok: false, reason: "disabled" };
   /* the address is taken by an account already tied to someone else at this provider: a recycled address */

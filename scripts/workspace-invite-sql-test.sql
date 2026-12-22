@@ -1,5 +1,5 @@
 -- ============================================================================
--- SIGN-UP AND WORKSPACE INVITATIONS (migration 0129) — proved against a real Postgres.
+-- SIGN-UP, WORKSPACE INVITATIONS (0129) AND A MEMBER'S OWN ROLE (0130) — proved against a real Postgres.
 -- ============================================================================
 --   psql -d <a database with every migration applied> -v ON_ERROR_STOP=1 -f scripts/workspace-invite-sql-test.sql
 --
@@ -138,6 +138,65 @@ select pg_temp.check_eq('the API roles can read no invitation and run neither fu
   has_function_privilege('authenticated', 'public.rescript_accept_workspace_invitation(uuid, text)', 'execute')::text ||
   has_function_privilege('anon', 'public.rescript_on_auth_user_created()', 'execute')::text, 'falsefalsefalsefalse');
 select pg_temp.check_eq('row-level security is on', (select relrowsecurity::text from pg_class where oid = 'public.workspace_invitations'::regclass), 'true');
+
+-- ---------------------------------------------------------------- 5. a member's own role in the workspace (0130)
+-- Acme has a project of Olivia's. Nina joined by invitation and holds the workspace's baseline.
+insert into public.surveys (customer_id, code, title, owner_id, created_by) values (:'acme_id', 'WSROLE1', 'Acme tracker', :'owner_id', :'owner_id') returning id as id \gset survey_
+select public.rescript_workspace_default_role(:'acme_id') as role \gset baseline_
+select pg_temp.check_eq('a member with no role of their own holds the workspace''s baseline, as before',
+  (select project_role || '/' || role_source from public.rescript_project_access(:'newhire_id', :'survey_id')), :'baseline_role' || '/workspace');
+update public.profiles set workspace_role = 'viewer' where id = :'newhire_id';
+select pg_temp.check_eq('a member whose own role is viewer is a viewer, whatever the baseline',
+  (select project_role || '/' || role_source from public.rescript_project_access(:'newhire_id', :'survey_id')), 'viewer/workspace');
+select pg_temp.check_eq('and the project list agrees',
+  (select my_role from public.rescript_my_projects(:'newhire_id') where code = 'WSROLE1'), 'viewer');
+update public.profiles set workspace_role = 'none' where id = :'newhire_id';
+select pg_temp.check_eq('a member whose own role is none has no role on the workspace''s projects',
+  (select coalesce(project_role, '<null>') || '/' || role_source from public.rescript_project_access(:'newhire_id', :'survey_id')), '<null>/none');
+select pg_temp.check_eq('and does not see them listed',
+  (select count(*)::text from public.rescript_my_projects(:'newhire_id') where code = 'WSROLE1'), '0');
+insert into public.project_members (survey_id, user_id, role) values (:'survey_id', :'newhire_id', 'editor');
+select pg_temp.check_eq('a project shared with them outranks their workspace role',
+  (select project_role || '/' || role_source from public.rescript_project_access(:'newhire_id', :'survey_id')), 'editor/member');
+update public.profiles set workspace_role = 'none' where id = :'owner_id';
+select pg_temp.check_eq('an owner stays the owner of their own project',
+  (select project_role || '/' || role_source from public.rescript_project_access(:'owner_id', :'survey_id')), 'owner/owner');
+update public.profiles set workspace_role = null where id = :'owner_id';
+select pg_temp.check_eq('a role in one workspace gives nothing in another',
+  (select coalesce(project_role, '<null>') from public.rescript_project_access(:'stranger_id', :'survey_id')), '<null>');
+do $$ begin
+  begin update public.profiles set workspace_role = 'owner' where email = 'newhire@acme-research.example'; perform pg_temp.check_eq('owner is not a role a member can be given', 'not refused', '23514');
+  exception when check_violation then perform pg_temp.check_eq('owner is not a role a member can be given', '23514', '23514'); end;
+end $$;
+select pg_temp.check_eq('a signed-in database role cannot give itself a role',
+  has_column_privilege('authenticated', 'public.profiles', 'workspace_role', 'update')::text, 'false');
+
+-- moving to another workspace clears it
+select pg_temp.signup('mover@studio.example', '{"full_name":"Mia Mover"}') as id \gset mover_
+update public.profiles set workspace_role = 'editor' where id = :'mover_id';
+insert into public.workspace_invitations (customer_id, email, token_hash, expires_at) values (:'acme_id', 'mover@studio.example', pg_temp.h('token-mover'), now() + interval '7 days');
+select pg_temp.check_eq('an account that moves workspace',
+  (select outcome from public.rescript_accept_workspace_invitation(:'mover_id', pg_temp.h('token-mover'))), 'joined');
+select pg_temp.check_eq('leaves its old role behind and holds the new workspace''s baseline',
+  (select coalesce(workspace_role, '<null>') from public.profiles where id = :'mover_id'), '<null>');
+select pg_temp.check_eq('an account created by single sign-on starts as a viewer unless the workspace says otherwise',
+  (select column_default from information_schema.columns where table_schema = 'public' and table_name = 'sso_connections' and column_name = 'new_account_role'), $q$'viewer'::text$q$);
+
+-- ---------------------------------------------------------------- 6. an account created by single sign-on (patch 4)
+-- What lib/sso/provision.ts does, in the database's terms: an invitation of its own, five minutes long, named in
+-- the new account's metadata; then the role the workspace chose for new accounts.
+insert into public.workspace_invitations (customer_id, email, token_hash, make_admin, expires_at) values
+  (:'acme_id', 'directory.user@acme-research.example', pg_temp.h('made-by-sso'), false, now() + interval '5 minutes');
+select pg_temp.signup('directory.user@acme-research.example', jsonb_build_object('full_name', 'Dana Directory', 'workspace_invite', pg_temp.h('made-by-sso'), 'created_by', 'sso')) as id \gset jit_
+update public.profiles set workspace_role = 'viewer' where id = :'jit_id';
+select pg_temp.check_eq('the new account is in the workspace, an ordinary member, not an administrator of anything',
+  (select (customer_id = :'acme_id')::text || '/' || role || '/' || workspace_admin::text || '/' || sso_break_glass::text from public.profiles where id = :'jit_id'), 'true/programmer/false/false');
+select pg_temp.check_eq('and can open the workspace''s projects as a viewer, not as the baseline',
+  (select project_role || '/' || role_source from public.rescript_project_access(:'jit_id', :'survey_id')), 'viewer/workspace');
+select pg_temp.check_eq('no workspace of its own was made for it',
+  (select count(*)::text from public.customers where name = 'Dana Directory'), '0');
+select pg_temp.check_eq('the invitation it came in by is used and cannot bring anyone else in',
+  (select (accepted_by = :'jit_id')::text from public.workspace_invitations where token_hash = pg_temp.h('made-by-sso')), 'true');
 
 -- ---------------------------------------------------------------- report
 \pset format unaligned
