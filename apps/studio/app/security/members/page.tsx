@@ -2,6 +2,7 @@
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
 import { api, useSession } from "@/lib/useSession";
+import { MEMBER_ROLES, MEMBER_ROLE_LABEL, roleFromStored, type MemberRole } from "@/lib/workspace/memberRules";
 
 /**
  * WORKSPACE MEMBERS (2026-12-14; migration 0129).
@@ -10,9 +11,13 @@ import { api, useSession } from "@/lib/useSession";
  * only way since 0129; typing the organisation's name at sign-up used to do it, for anyone who knew the name,
  * which is why this page also asks its reader to look down the list once.
  *
+ * Each member can be given a role of their own on the workspace's projects, made or unmade an administrator,
+ * deactivated, or removed (patch 5). The page shows the controls; the server decides every change, and says why
+ * when it refuses one (the only administrator, someone who owns projects, the last break-glass account).
+ *
  * For a workspace administrator (their own workspace) or a platform administrator.
  */
-interface Member { userId: string; name: string; email: string | null; userCode: string | null; status: string; workspaceAdmin: boolean; workspaceRole?: string | null; platformAdmin: boolean; joinedAt: string | null; you: boolean }
+interface Member { userId: string; name: string; email: string | null; userCode: string | null; status: string; workspaceAdmin: boolean; workspaceRole?: string | null; canManage?: boolean; platformAdmin: boolean; joinedAt: string | null; you: boolean }
 interface Invitation { id: string; email: string; makeAdmin: boolean; invitedBy: string | null; createdAt: string; expiresAt: string; status: "open" | "accepted" | "revoked" | "expired" }
 interface Payload { workspace: { id: string; name: string }; members: Member[]; invitations: Invitation[]; invitationsUnavailable: string | null; canSendLinks: boolean }
 
@@ -54,6 +59,17 @@ export default function MembersPage() {
     const r = await api(`/api/workspace/members?id=${encodeURIComponent(i.id)}`, { method: "DELETE" });
     setBusy(null);
     if (!r.ok) { setError(r.error); return; }
+    await load();
+  };
+
+  /** One change to one member. `confirm`: asked first, for the changes that take something away. */
+  const change = async (m: Member, body: Record<string, unknown>, confirm?: string) => {
+    if (confirm && !window.confirm(confirm)) return;
+    setBusy(`m:${m.userId}`); setError(null); setNote(null);
+    const r = await api<{ message?: string }>("/api/workspace/members", { method: "PATCH", json: { userId: m.userId, ...body } });
+    setBusy(null);
+    if (!r.ok) { setError(r.error); await load(); return; }
+    setNote(r.data.message ?? "Saved.");
     await load();
   };
 
@@ -117,10 +133,11 @@ export default function MembersPage() {
 
           <h2 style={{ fontSize: 16, margin: "18px 0 4px" }}>Members ({data.members.length})</h2>
           <p className="muted" style={{ fontSize: 13, maxWidth: 760, marginTop: 0 }} data-testid="members-review">
-            Until 14 December 2026 an account could join a workspace by typing its organisation name at sign-up. Look down this list once: if someone here should not be, tell the platform&apos;s administrator, who can disable the account.
+            Until 14 December 2026 an account could join a workspace by typing its organisation name at sign-up. Look down this list once: if someone here should not be, remove them.
+            A member&apos;s role applies to the workspace&apos;s projects; a project shared with someone one by one keeps the role it was shared with.
           </p>
           <table className="grid" data-testid="members-list" style={{ maxWidth: 860, fontSize: 13.5 }}>
-            <thead><tr><th>Name</th><th>User ID</th><th>In the workspace since</th><th>Role here</th><th>Account</th></tr></thead>
+            <thead><tr><th>Name</th><th>User ID</th><th>In the workspace since</th><th>Role here</th><th>Account</th><th /></tr></thead>
             <tbody>
               {data.members.map((m) => (
                 <tr key={m.userId} data-testid="members-row">
@@ -128,9 +145,30 @@ export default function MembersPage() {
                   <td className="mono">{m.userCode ?? "—"}</td>
                   <td>{day(m.joinedAt)}</td>
                   <td data-testid="members-role">{m.workspaceAdmin ? "Workspace administrator" : "Member"}{m.platformAdmin ? " · platform administrator" : ""}
-                    <div className="muted" style={{ fontSize: 12.5 }}>{m.workspaceRole === "none" ? "No project access unless shared" : m.workspaceRole ? `${m.workspaceRole.charAt(0).toUpperCase()}${m.workspaceRole.slice(1)} on the workspace's projects` : "The workspace's baseline role"}</div>
+                    {m.canManage ? (
+                      <select className="select small" data-testid="members-role-select" aria-label={`${m.name}'s role on the workspace's projects`} disabled={busy !== null} style={{ display: "block", marginTop: 4 }}
+                        value={roleFromStored(m.workspaceRole)} onChange={(e) => void change(m, { action: "set_role", role: e.target.value as MemberRole })}>
+                        {MEMBER_ROLES.map((r) => <option key={r} value={r}>{MEMBER_ROLE_LABEL[r]}</option>)}
+                      </select>
+                    ) : (
+                      <div className="muted" style={{ fontSize: 12.5 }}>{MEMBER_ROLE_LABEL[roleFromStored(m.workspaceRole)]}</div>
+                    )}
                   </td>
-                  <td>{m.status === "active" ? "Active" : <span className="chip warn">Disabled</span>}</td>
+                  <td>{m.status === "active" ? "Active" : <span className="chip warn">Deactivated</span>}</td>
+                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    {m.canManage ? <>
+                      <button className="btn small" data-testid="members-admin-toggle" disabled={busy !== null || (!m.workspaceAdmin && m.status !== "active")}
+                        onClick={() => void change(m, { action: "set_admin", value: !m.workspaceAdmin }, m.workspaceAdmin ? `Remove ${m.name} as a workspace administrator?` : undefined)}>
+                        {m.workspaceAdmin ? "Remove as admin" : "Make admin"}
+                      </button>{" "}
+                      {m.status === "active"
+                        ? <button className="btn small" data-testid="members-deactivate" disabled={busy !== null}
+                            onClick={() => void change(m, { action: "deactivate" }, `Deactivate ${m.name}'s account?\n\nThey are signed out now and cannot sign in until it is reactivated. They stay a member and keep what they own.`)}>Deactivate</button>
+                        : <button className="btn small" data-testid="members-reactivate" disabled={busy !== null} onClick={() => void change(m, { action: "reactivate" })}>Reactivate</button>}{" "}
+                      <button className="btn small danger" data-testid="members-remove" disabled={busy !== null}
+                        onClick={() => void change(m, { action: "remove" }, `Remove ${m.name} from this workspace?\n\nThey lose the workspace's projects, including any shared with them one by one, and are signed out. Their account is not deleted: it moves to an empty workspace of its own.`)}>Remove</button>
+                    </> : <span className="muted" style={{ fontSize: 12.5 }}>{m.you ? "You" : "Managed by the platform"}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>

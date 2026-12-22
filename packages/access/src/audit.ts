@@ -99,6 +99,10 @@ export const AUDIT_EVENTS = [
   "workspace.invitation_withdrawn",
   "workspace.member_joined",
   "workspace.join_refused",
+  /* managing members (2026-12-22, migration 0131): a member's own role changed, and a member removed (written by
+     the database, in the transaction that removes them) */
+  "workspace.member_role_changed",
+  "workspace.member_removed",
 
   /* projects */
   "project.created",
@@ -428,6 +432,11 @@ export function describeEvent(r: AuditRow): string {
     case "project.deleted": return `${who} deleted ${d.title ? `the project “${str(d.title)}”` : "a project"}${d.code ? ` (${str(d.code)})` : ""}`;
     case "project.shared": return `${who} shared this project with ${target}${role ? ` as ${role}` : ""}${d.expiresAt ? `, until ${str(d.expiresAt).slice(0, 10)}` : ""}`;
     case "workspace.ai_byok_policy_changed": return `${who} ${d.allowed === false ? "turned off" : "turned on"} user-managed AI providers for ${str(d.workspace) || "a workspace"}`;
+    case "workspace.member_role_changed": {
+      const word = (r: unknown) => (r === "baseline" ? "the workspace's baseline" : r === "none" ? "no access unless shared" : str(r) || "?");
+      return `${who} changed ${target || "a member"}'s role on the workspace's projects from ${word(d.from)} to ${word(d.to)}`;
+    }
+    case "workspace.member_removed": return `${who} removed ${target || "a member"} from the workspace${Number(d.sharesRevoked) > 0 ? `; ${str(d.sharesRevoked)} shared project${Number(d.sharesRevoked) === 1 ? "" : "s"} taken back` : ""}${Number(d.sessionsEnded) > 0 ? `; ${str(d.sessionsEnded)} session${Number(d.sessionsEnded) === 1 ? "" : "s"} ended` : ""}`;
     case "workspace.member_invited": return `${who} invited ${str(d.email) || "someone"} to the workspace${d.asAdmin ? " as a workspace administrator" : ""}${d.replaced ? " again (the earlier link no longer works)" : ""}`;
     case "workspace.invitation_withdrawn": return `${who} withdrew the invitation to ${str(d.email) || "someone"}`;
     case "workspace.member_joined": return `${who} joined the workspace by invitation${d.asAdmin ? ", as a workspace administrator" : ""}${d.newAccount ? " (a new account)" : d.movedFrom ? " (an existing account, moved from another workspace)" : ""}`;
@@ -617,7 +626,7 @@ const ATTENTION: readonly AuditEvent[] = [
   "user.login_without_mfa", "user.password_reset_completed",
   "session.taken_over", "session.revoked",
   "account.disabled", "account.role_changed", "account.workspace_admin_granted",
-  "workspace.member_invited", "workspace.member_joined", "workspace.join_refused",
+  "workspace.member_invited", "workspace.member_joined", "workspace.join_refused", "workspace.member_role_changed", "workspace.member_removed",
   "workspace.access_policy_changed",
   "project.deleted", "project.ownership_transferred", "lock.force_released",
   "responses.purged", "privacy.erasure", "api_key.created", "audit.purged",

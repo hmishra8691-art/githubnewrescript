@@ -2225,6 +2225,56 @@ Not done:
   hardening, followed by the Security section's redesign. The brief is followed; SAML and the expiry warnings
   move after it and are not built.
 
+## Single sign-on, patch 5: managing a workspace's members (22 December, 0384)
+
+The brief's patch 5: member management and roles, enforced on the server. Patch 0383 is on a branch; migration
+0130 is applied on production (read 22 December).
+
+**What an administrator can now do to a member**, from Workspace members:
+
+- **Give them a role of their own** on the workspace's projects: the baseline, no access unless shared, viewer,
+  reviewer or editor (0130's column). It takes effect on the member's next request, because project access is
+  read from the database every time.
+- **Make or unmake them a workspace administrator.** Someone who stops administering also stops being a
+  break-glass account.
+- **Deactivate or reactivate their account.** Deactivating ends every live session at once.
+- **Remove them from the workspace** (migration 0131, `rescript_remove_workspace_member`, one transaction). They
+  lose membership, every project in this workspace that was shared with them one by one (marked revoked, not
+  deleted), their role, administrator and break-glass standing, and every live session. The account is not
+  deleted or deactivated: it moves to an empty workspace of its own, so no account exists without one.
+
+**What is refused, and by what.** The rules are one function (`lib/workspace/memberRules.ts`) asked by the server
+before every change: nobody changes their own membership; a workspace's administrator cannot change a platform
+administrator; the workspace's only active administrator cannot be removed, deactivated or demoted, by anyone;
+where single sign-on is required, neither can the one break-glass account that would work; a role outside the
+five is refused. The database refuses a removal again for what only it can see in one transaction: the member
+owns projects here, or is the last administrator. The member is looked up inside the caller's workspace, so an
+id from another workspace is not found.
+
+**Also:** `sso_connections.create_accounts` now defaults to off, as the owner asked on 22 December. Existing
+connections are not changed by the migration.
+
+The security log gains `workspace.member_role_changed` and `workspace.member_removed` (written by the database).
+
+Not done:
+
+- **Not run against a database through the application.** The rules are unit-tested (9), the removal is proved
+  in Postgres (16 checks), and the page is tested in a browser with written API answers (22). The route itself
+  has not been run. Nothing here has been seen on staging or production.
+- **Projects a member owns cannot be transferred from this page.** A removal is refused until they are; the
+  transfer is done on each project, or by the platform's administrator.
+- **Production's one connection still has "create accounts" on** (read 22 December). The new default applies
+  to new connections; the owner was given the statement to switch the existing one off.
+- **A deactivated member's project shares and API keys are untouched.** Deactivation stops sign-in; it does not
+  revoke what the account holds.
+- **A removed member keeps their sign-in.** With a password (where the workspace they came from allowed one)
+  they reach their own empty workspace. Through the old workspace's provider they are refused.
+- **The platform's Administration page can still demote or disable the last workspace administrator or the last
+  break-glass account.** The rules here guard the Members page only. That is the next patch (the brief's 6).
+- **Permissions inside a project** (who may export, publish, see data) are unchanged: they follow the role.
+  There are no custom per-member permission sets at workspace level.
+- **No bulk actions**, and no search or paging on the list.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2351,3 +2401,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 14 December, 0381: Postgres 16, migration 0128 applied twice, `scripts/sso-sql-test.sql` 23 of 23 (two new); access 137; Studio 1,496 (`sso/required.test.ts` 8, `sso/signInStep.test.ts` 6); Studio type-checks; `pnpm audit:code` passes; Studio production build; browser on the production server, API answers written by the test: `sso-required-page-test.mjs` 16 (run twice), `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No route of this patch was run against a database.
 - 14 December, 0382: Postgres 16, migration 0129 applied (three times), `scripts/workspace-invite-sql-test.sql` 31 of 31 (rolled back, run several times), `access-sql-test.sql` 44 of 44, `audit-log-sql-test.sql` 29 of 29, `sso-sql-test.sql` 23 of 23; mail 34 (one new); access 137; Studio 1,500 (`workspace/invite.test.ts` 4); Studio type-checks; `pnpm audit:code` passes (387 handlers); Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 17, `sso-required-page-test.mjs` 16, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. `auth-collaboration-test.mjs` changed, not run. No route of this patch was run against a database.
 - 22 December, 0383: Postgres 16, migration 0130 applied twice; `workspace-invite-sql-test.sql` 48 of 48 (17 new: a member's own role, and an account created the way single sign-on creates it), `access-sql-test.sql` 44 of 44 (unchanged, on the changed access function), `sso-sql-test.sql` 23, `audit-log-sql-test.sql` 29; access 137; Studio 1,506 (`sso/decide.test.ts` 15, four new; `sso/provisionRules.test.ts` 2); Studio type-checks; `pnpm audit:code` passes (387 handlers); Studio production build; browser on the production server, API answers written by the test: `sso-required-page-test.mjs` 17 (one new), `workspace-members-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No route of this patch was run against a database or a provider.
+- 22 December, 0384: Postgres 16, migration 0131 applied twice; `workspace-invite-sql-test.sql` 64 of 64 (16 new: removal), `access-sql-test.sql` 44, `sso-sql-test.sql` 23, `audit-log-sql-test.sql` 29; access 137; Studio 1,515 (`workspace/memberRules.test.ts` 9); Studio type-checks; `pnpm audit:code` passes (388 handlers); Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 22 (five new), `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. The route was not run against a database.
