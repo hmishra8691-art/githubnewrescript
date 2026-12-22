@@ -104,6 +104,10 @@ const PUBLIC = {
     + "and names no project — audio now uploads straight to storage through media/{ticket,parts,confirm}, "
     + "which is guarded. Kept only so a stale tab gets a sentence instead of a 404, and guarding it would "
     + "mean a signed-out stale tab gets 401 instead of the explanation",
+  "cron/unverified-accounts/route.ts":
+    "the nightly removal of accounts that never confirmed their e-mail address: the same bearer-token credential "
+    + "as the other scheduled jobs, checked against CRON_SECRET by `timingSafeEqual` in each handler's first "
+    + "statement, refusing everything when the variable is unset. It acts on no project and for no person",
   "cron/sso-domains/route.ts":
     "the daily check of the e-mail domains claimed for single sign-on: the same bearer-token credential as the "
     + "media job, checked against CRON_SECRET by `timingSafeEqual` in each handler's first statement, refusing "

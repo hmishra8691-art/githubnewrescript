@@ -2482,6 +2482,62 @@ Not done:
 - **"An account with that e-mail address already exists" still tells a stranger the address is registered.**
   That was so before and is unchanged.
 
+## Four loose ends of e-mail confirmation (22 December, 0389)
+
+The four things 0388 listed as not done, as the owner asked. No migration.
+
+**1. A project invitation is proof of the address.** Someone invited to one project who signs up from that
+invitation's link, with the address it was sent to, is no longer asked to confirm the address a second time. The
+invitation is looked up by its token's hash before the account exists and must be open (not used, withdrawn or
+out of time) and addressed to the address typed; the token with any other address typed proves nothing.
+
+**2. A password reset confirms the address.** A reset link is mailed to the account's address; using it proves
+the mailbox exactly as a confirmation link does. An account still waiting to be confirmed becomes usable when its
+reset is completed, and the security log says by which route. A disabled account is not touched.
+
+**3. Unconfirmed accounts are removed on a schedule.** A nightly job (`/api/cron/unverified-accounts`, 03:41 UTC)
+removes accounts that asked to be confirmed more than seven days ago and never were, a hundred a night. Each is
+checked again (still waiting, no session ever, owns no project) before it is removed. One line in the security
+log per run that removed anything, with the count and no addresses.
+
+**4. Sign-up no longer says whether an address is registered.** Where the address is confirmed by e-mail, a
+sign-up for an address that already has an account is answered exactly as a new one: "We sent a message to …".
+What differs is said only in that address's own inbox. A new account gets its link. An existing, active account
+gets a note that someone tried to create an account with its address, that nothing changed, and where to sign in
+or reset the password (once in ten minutes). A disabled one gets nothing. The attempt is in the security log of
+the existing account's workspace.
+
+**And the second half of 4, found while doing it.** Hiding it on the sign-up form was not enough. 0388 made
+sign-in tell an unconfirmed account "confirm your e-mail address first" once the password proved right. That
+was a two-step test for the same thing: sign up with an address, then sign in with the password just chosen. A
+new account said "confirm"; an address that already had an account said "do not match". So sign-in now answers
+an unconfirmed account exactly as it answers a wrong password: the same words, counted and locked the same. The
+person who really is waiting is not left guessing: under every refused password for an e-mail address the
+sign-in page asks "Just created your account?" and offers to send the confirmation link again, which needs the
+password and answers one sentence whatever happened. The security log keeps the true reason.
+
+Not done:
+
+- **Not run against a database or a mail provider.** The rules are unit-tested (9 in this file, four new), the
+  note's wording is tested, and the pages are tested in a browser with written API answers. The sign-up route's
+  new branches, the reset route's confirmation, the nightly job and both e-mails have not been run. The job
+  answers 401 without its secret (checked on the built server); it has not been run with it.
+- **The one answer holds only where the address is confirmed by e-mail** (production, with mail). Elsewhere a
+  sign-up ends in a signed-in session, which cannot be made to look like "check your e-mail"; there "an account
+  with that e-mail address already exists" is still said. The same is true for a sign-up that carries a
+  workspace or project invitation: its holder was told about the address by the invitation.
+- **When the confirmation e-mail cannot be sent**, a new account's sign-up says so ("could not be sent just
+  now"), and an existing address's does not. That difference needs the mail provider to fail and cannot be
+  caused by the person asking.
+- **Timing.** A sign-up that creates an account does more work than one that finds the address taken. The
+  answers are the same; how long they take was not measured or equalised.
+- **The nightly job leaves the removed accounts' empty workspaces in place**, as removal on re-use does.
+- **CRON_SECRET must be set** on the deployment for the nightly job to run; without it the job refuses
+  everything, like the other scheduled jobs.
+- **Not seen working on production.** Migrations 0132 and 0133 are applied there (read 22 December, after this
+  was written), so once this code is deployed it is in effect; no sign-up, confirmation or reset has been
+  watched going through it.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2613,3 +2669,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 22 December, 0386: Studio 1,528 (`securityOverview.test.ts` 6); Studio type-checks; `pnpm audit:code` passes (389 handlers); Studio production build; browser on the production server, API answers written by the test: `security-nav-page-test.mjs` 13 (run four times; screenshots at 1360, 820 and 390 pixels looked at), `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration in this patch. The overview route was not run against a database.
 - 22 December, 0387: Studio 1,540 (`workspace/signInRules.test.ts` 12); Studio type-checks; `pnpm audit:code` passes (391 handlers); Studio production build; browser on the production server, API answers written by the test: `security-nav-page-test.mjs` 16 (three new: the editor; run three times, one screenshot looked at), `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration. The route was not run against a database.
 - 22 December, 0388: Postgres 16, migration 0133 applied twice; `workspace-invite-sql-test.sql` 79 of 79 (15 new: confirming an address), `access-sql-test.sql` 44, `sso-sql-test.sql` 30, `audit-log-sql-test.sql` 29; mail 35 (one new); access 137; Studio 1,545 (`signup/verification.test.ts` 5); Studio type-checks; `pnpm audit:code` passes; Studio production build; browser on the production server, API answers written by the test: `signup-verify-page-test.mjs` 9 (run twice), `security-nav-page-test.mjs` 16, `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. Not run: `collaboration-test.mjs` (the older sign-up browser test); any route against a database or a mail provider.
+- 22 December, 0389: mail 36 (one new); access 137; Studio 1,549 (`signup/verification.test.ts` 9, four new); Studio type-checks; `pnpm audit:code` passes; Studio production build (twice); the nightly job answers 401 without its secret on the built server; browser on the production server, API answers written by the test: `signup-verify-page-test.mjs` 9 (run three times), `sso-required-page-test.mjs` 17, `security-nav-page-test.mjs` 16, `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration; the SQL tests were not re-run (nothing they cover changed). No route was run against a database or a mail provider.

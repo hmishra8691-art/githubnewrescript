@@ -11,7 +11,6 @@ import {
 import { audit } from "@/lib/guard";
 import { secondFactor } from "@/lib/mfa";
 import { domainOfEmail } from "@/lib/sso/domains";
-import { UNVERIFIED_MESSAGE } from "@/lib/signup/verification";
 import { passwordRefusalMessage } from "@/lib/sso/required";
 import { domainRequiresSso, passwordRuleFor } from "@/lib/sso/requiredServer";
 
@@ -165,9 +164,20 @@ export async function POST(req: NextRequest) {
   }
 
   const verified = await verifyPassword(account.email, password);
-  if (!verified) {
-    await recordAttempt({ identifier: throttleKey, userId: account.id, ipHash, success: false, reason: "bad_password" });
-    await audit({ req, action: "user.login_failed", userId: null, ipHash, customerId: account.customer_id, detail: { identifier: rawIdentifier, reason: "bad_password" } });
+  /*
+   * AN ACCOUNT WHOSE ADDRESS IS NOT YET CONFIRMED (0133) ANSWERS EXACTLY AS A WRONG PASSWORD DOES, even when the
+   * password is right. It used to say "confirm your e-mail address first", and that made a two-step test for
+   * whether an address is registered: sign up with it, then sign in with the password just chosen. A new account
+   * said "confirm"; an address that already had an account said "do not match". Now both say "do not match",
+   * are counted the same and lock the same. The person who really is waiting is not left guessing: the sign-in
+   * page offers "just created your account? send the link again" under EVERY failed sign-in, and that request
+   * needs the password and answers one sentence whatever happened. The log keeps the true reason.
+   */
+  const unconfirmed = !!verified && account.status === "pending";
+  if (!verified || unconfirmed) {
+    const why = unconfirmed ? "unverified" : "bad_password";
+    await recordAttempt({ identifier: throttleKey, userId: account.id, ipHash, success: false, reason: why });
+    await audit({ req, action: "user.login_failed", userId: null, ipHash, customerId: account.customer_id, detail: { identifier: rawIdentifier, reason: why } });
     /*
      * `profiles.locked_until` is the other arm of `decideThrottle`, and it was
      * read on every sign-in, cleared by two admin actions, and WRITTEN
@@ -186,14 +196,6 @@ export async function POST(req: NextRequest) {
   }
 
   /* ---------------------------------------------------------- 3. account status */
-  /*
-   * The address has not been proved yet (0133). Said only here, AFTER the password proved right, so it tells a
-   * stranger nothing; and said differently from "disabled", because this person can fix it themselves: the page
-   * offers to send the link again. Not counted as a failed attempt.
-   */
-  if (account.status === "pending") {
-    return NextResponse.json({ error: UNVERIFIED_MESSAGE, code: "email_unverified" }, { status: 403 });
-  }
   if (account.status !== "active") {
     await recordAttempt({ identifier: throttleKey, userId: account.id, ipHash, success: false, reason: "disabled" });
     return NextResponse.json(

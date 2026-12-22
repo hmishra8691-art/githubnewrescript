@@ -9,7 +9,7 @@ import {
   estimateSeconds, isEmail, type SentOutcome,
 } from "./rules.js";
 import {
-  passwordResetEmail, projectInvitationEmail, respondentInvitationEmail, testEmail, workspaceInvitationEmail, emailVerificationEmail,
+  passwordResetEmail, projectInvitationEmail, respondentInvitationEmail, testEmail, workspaceInvitationEmail, emailVerificationEmail, accountExistsEmail,
   mediaDeliveryEmail,
 } from "./templates.js";
 
@@ -136,6 +136,7 @@ test("every template writes its own plain text — never stripped from HTML", ()
     respondentInvitationEmail({ senderName: "Acme", surveyTitle: "Two questions", url: "https://x.test/s/a/b?token=t" }),
     workspaceInvitationEmail({ inviterName: "Ada", workspaceName: "Acme Research", url: "https://x.test/join?token=t", expiresAt: "2026-12-21T00:00:00Z", asAdmin: false }),
     emailVerificationEmail({ name: "Ada", url: "https://x.test/verify?token=t", expiresInHours: 24 }),
+    accountExistsEmail({ name: "Ada", signInUrl: "https://x.test/login", resetUrl: "https://x.test/forgot" }),
     testEmail({ tier: "production", database: "abc", from: "no-reply@x.test", requestedBy: "ada@x.test" }),
   ];
   for (const m of all) {
@@ -333,4 +334,13 @@ test("the address confirmation says what to do if you did not sign up, carries t
   assert.equal(m.subject, "Confirm your e-mail address for ResLens");
   assert.match(m.html, /Ada &lt;script&gt;/);
   assert.match(emailVerificationEmail({ url: "https://x.test/v", expiresInHours: 24 }).text, /^Hello,/);
+});
+
+test("the note to someone whose address was tried says nothing changed, and its subject is the confirmation's", () => {
+  const m = accountExistsEmail({ name: "Ada", signInUrl: "https://x.test/login", resetUrl: "https://x.test/forgot" });
+  assert.match(m.text, /You already have one, so no new account was made and nothing has changed/);
+  assert.match(m.text, /https:\/\/x\.test\/login/);
+  assert.match(m.text, /https:\/\/x\.test\/forgot/);
+  assert.match(m.text, /If it was not you, there is nothing to do/);
+  assert.equal(m.subject, emailVerificationEmail({ url: "https://x.test/v", expiresInHours: 24 }).subject);
 });

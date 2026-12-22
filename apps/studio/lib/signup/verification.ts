@@ -35,8 +35,12 @@ export function verifyMessage(outcome: VerifyOutcome): { ok: boolean; status: nu
   }
 }
 
-/** Said at sign-in to someone whose password was right and whose address is not yet proved. */
-export const UNVERIFIED_MESSAGE = "Confirm your e-mail address first: open the link we sent when you created the account. It can be sent again from here.";
+/**
+ * Shown under EVERY failed sign-in with an e-mail address, never only for an account that is waiting: the server
+ * answers a waiting account exactly as it answers a wrong password, so that signing in cannot be used to find out
+ * whether a sign-up made a new account.
+ */
+export const UNVERIFIED_HINT = "Just created your account? Confirm your e-mail address before signing in: open the message we sent, and look in spam if it is not there.";
 /** Said whatever happened when a new link is asked for, so the answer says nothing about which accounts exist. */
 export const RESEND_ANSWER = "If that account is waiting to be confirmed, a new link is on its way. Check your inbox, including spam.";
 
@@ -56,3 +60,35 @@ export function pendingGivesWay(createdAt: string | null, now = Date.now()): boo
 export function mayResend(recent: number): boolean {
   return recent < VERIFY_RESENDS;
 }
+
+/* ------------------------------------------------------------ 2026-12-22, second part: four loose ends */
+
+/**
+ * A PROJECT INVITATION AS PROOF. An invitation to one project is mailed to one address with a token. Presenting
+ * that token while signing up with THAT address proves the address exactly as a confirmation link would, so the
+ * person is not asked twice. It must be open (not used, withdrawn or out of time) and for the same address: the
+ * token alone, with a different address typed, proves nothing about the address typed.
+ */
+export function projectInviteProves(inv: { email: string | null; accepted_at: string | null; revoked_at: string | null; expires_at: string | null } | null | undefined, email: string, now = Date.now()): boolean {
+  if (!inv || !inv.email || inv.accepted_at || inv.revoked_at) return false;
+  if (inv.expires_at && !(Date.parse(inv.expires_at) > now)) return false;
+  return inv.email.trim().toLowerCase() === email.trim().toLowerCase();
+}
+
+/**
+ * ONE ANSWER FOR EVERY SIGN-UP, where the address is confirmed by e-mail. "An account with that address already
+ * exists" told anyone who asked whether a person is registered. Now a sign-up for an address that already has an
+ * account is answered exactly like a new one, and the difference is said in the only place it is safe to say it:
+ * the address's own inbox (a new account gets its link; an existing one gets a note that someone tried).
+ */
+export function signupAnswer(email: string): { ok: true; verify: "sent"; email: string; message: string } {
+  return { ok: true, verify: "sent", email, message: `We sent a message to ${email}. Open it to confirm your address, then sign in.` };
+}
+/** At most one "someone tried to sign up with your address" note per address per ten minutes. */
+export function existingNoticeKey(email: string, now = Date.now()): string {
+  return `signup-existing:${email.trim().toLowerCase()}:${Math.floor(now / (PENDING_HOLD_MINUTES * 60_000))}`;
+}
+
+/** How long an account that never confirmed its address is kept before the nightly job removes it. */
+export const UNVERIFIED_KEEP_DAYS = 7;
+export const unverifiedCutoff = (now = Date.now()): string => new Date(now - UNVERIFIED_KEEP_DAYS * 86_400_000).toISOString();
