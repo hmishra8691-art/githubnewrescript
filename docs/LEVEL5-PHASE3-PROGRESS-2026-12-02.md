@@ -2378,6 +2378,55 @@ Not done:
 - **Checked in Chromium only**, at 1360, 820 and 390 pixels wide.
 - **Not yet built from the earlier design:** SAML, and warnings before a provider's secret expires.
 
+## A workspace sets its own sign-in rules: stricter than the platform, never looser (22 December, 0387)
+
+The owner was offered three things on 22 December (SAML, warnings before a provider's secret expires, an editor
+for the sign-in rules) and asked for whichever gives the deepest security. The editor was chosen: it is the only
+one of the three that lets a workspace raise its own protection. SAML adds a way in for more providers, and the
+warnings prevent an outage; neither makes any sign-in harder to abuse.
+
+**What a workspace's administrator can now set**, on Workspace security, "Edit rules": when a session goes idle,
+when a quiet session is released, the longest a session may last, whether two-step sign-in is required of
+administrators or of everyone, how many wrong passwords lock an account and for how long, and the members'
+baseline role. Until now only the platform's administrator could change these, and only for their own workspace.
+
+**The one rule** (`lib/workspace/signInRules.ts`): a workspace may be stricter than the platform, never looser.
+Shorter sessions, fewer attempts, a longer lock, two-step for everyone are accepted. Longer sessions, more
+attempts, a shorter lock, or less two-step than the platform requires are refused, each against its own field,
+with the platform's figure in the message. Two-step sign-in cannot be switched off. The check is made in
+minutes for the message and again in exact seconds for what is stored, so a platform figure that is not a whole
+number of minutes cannot be rounded past. Values strict enough to lock the workspace out (idle under two
+minutes, a session under an hour, fewer than three attempts) are refused too. The baseline role has no floor:
+which of its own projects a workspace shows its own members is its own decision.
+
+**Stored correctly under the platform's document.** The database lays a workspace's document over the
+platform's, section by section. The document written here always carries every value of a section that
+differs from the built-in default, including the ones the page does not show (heartbeat, the attempt window,
+the per-source limit, session takeover), and writes a section out in full where the platform overrides it, so
+the platform's value does not show through.
+
+**The page** shows the platform's limit beside each field before it is hit, asks for confirmation before
+requiring two-step sign-in of everyone, says what changed after a save, and then shows the rules the server
+says are in force. Someone who administers no workspace sees the rules read-only. Each change is in the
+security log as "changed the workspace access policy", with what changed and what it was.
+
+No migration: the table (`access_settings`) and the function that merges it have existed since 0008.
+
+Not done:
+
+- **Not run against a database.** The rules are unit-tested (12) and the page is tested in a browser with
+  written API answers (three new checks). The route has not been run; no workspace's rules have been changed
+  with it anywhere.
+- **The platform's own rules are still edited on the Administration page**, by the platform's administrator,
+  for the platform administrator's own workspace as before. If the platform later tightens a rule, a workspace
+  whose stored value is now looser than the new limit keeps its stored value until it is next saved: nothing
+  re-checks stored documents.
+- **Two-step for everyone does not sign anyone out.** It is asked at each person's next password sign-in.
+  People who sign in through single sign-on are not asked for ResLens's own second step, as before.
+- **No password rules here** (length, reuse, expiry). Password length is a platform constant.
+- **No per-network or per-country sign-in restriction**, and no list of trusted devices.
+- **SAML, and warnings before a provider's secret expires, are not built.**
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2507,3 +2556,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 22 December, 0384: Postgres 16, migration 0131 applied twice; `workspace-invite-sql-test.sql` 64 of 64 (16 new: removal), `access-sql-test.sql` 44, `sso-sql-test.sql` 23, `audit-log-sql-test.sql` 29; access 137; Studio 1,515 (`workspace/memberRules.test.ts` 9); Studio type-checks; `pnpm audit:code` passes (388 handlers); Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 22 (five new), `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. The route was not run against a database.
 - 22 December, 0385: Postgres 16, migration 0132 applied twice; `sso-sql-test.sql` 30 of 30 (seven new: the rate limit), `workspace-invite-sql-test.sql` 64, `access-sql-test.sql` 44, `audit-log-sql-test.sql` 29; schema 20, engine 3,118, import 249, renderer 24, runtime 183, mail 34, access 137; Studio 1,522 (`rateLimitRules.test.ts` 4; `workspace/memberRules.test.ts` 11, two new; `sso/required.test.ts` 9, one new); Studio type-checks; `pnpm audit:code` passes (388 handlers), `pnpm audit:deps` 0 problems; Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 22 (failed once in six runs before the page fix, then five of five), `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. Not run: analytics, exporters, designs, templates, quality, interviews (not touched by patches 3 to 6); `auth-collaboration-test.mjs`; anything against a provider.
 - 22 December, 0386: Studio 1,528 (`securityOverview.test.ts` 6); Studio type-checks; `pnpm audit:code` passes (389 handlers); Studio production build; browser on the production server, API answers written by the test: `security-nav-page-test.mjs` 13 (run four times; screenshots at 1360, 820 and 390 pixels looked at), `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration in this patch. The overview route was not run against a database.
+- 22 December, 0387: Studio 1,540 (`workspace/signInRules.test.ts` 12); Studio type-checks; `pnpm audit:code` passes (391 handlers); Studio production build; browser on the production server, API answers written by the test: `security-nav-page-test.mjs` 16 (three new: the editor; run three times, one screenshot looked at), `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration. The route was not run against a database.

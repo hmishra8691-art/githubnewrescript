@@ -2,6 +2,7 @@
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
 import { SecurityNav } from "@/components/security/SecurityNav";
+import { SignInRulesEditor } from "@/components/security/SignInRulesEditor";
 import { ApiKeysCard } from "@/components/settings/ApiKeysCard";
 import { ruleLines, securityIssues, type SecurityArea, type SecurityOverview } from "@/lib/securityOverview";
 import { api, useSession } from "@/lib/useSession";
@@ -151,6 +152,13 @@ export default function SecurityPage() {
    */
   const [overview, setOverview] = React.useState<SecurityOverview | null>(null);
   const issues = overview ? securityIssues(overview) : [];
+  /* a workspace's administrator can set the workspace's rules here (2026-12-22); everyone else reads them */
+  const [editingRules, setEditingRules] = React.useState(false);
+  const refreshOverview = React.useCallback(async () => {
+    const r = await api<SecurityOverview>("/api/security/overview");
+    if (r.ok) setOverview(r.data);
+    await load();
+  }, [load]);
   const PAGE_OF: Record<SecurityArea, { href: string; label: string }> = {
     workspace: { href: "/security", label: "Here" }, log: { href: "/security/audit", label: "Open the log" },
     members: { href: "/security/members", label: "Open members" }, sso: { href: "/security/sso", label: "Open single sign-on" },
@@ -178,11 +186,22 @@ export default function SecurityPage() {
             </section>
           )}
           <section className="sec-panel" data-testid="security-rules" aria-label="Sign-in rules">
-            <h2>Sign-in rules for your account</h2>
-            <dl className="sec-rules">
-              {ruleLines(overview.rules).map((l) => <React.Fragment key={l.label}><dt>{l.label}</dt><dd>{l.value}</dd></React.Fragment>)}
-            </dl>
-            <p className="muted" style={{ fontSize: 12.5, margin: "10px 0 0" }}>These are set for the workspace by the platform&apos;s administrator. Single sign-on, where it is on, is set on its own page.</p>
+            <div className="row" style={{ alignItems: "baseline", gap: 8 }}>
+              <h2 className="grow">{overview.workspace ? "Sign-in rules for this workspace" : "Sign-in rules for your account"}</h2>
+              {overview.workspace && !editingRules && <button className="btn small" type="button" data-testid="rules-edit" onClick={() => setEditingRules(true)}>Edit rules</button>}
+            </div>
+            {editingRules && overview.workspace
+              ? <SignInRulesEditor onSaved={() => void refreshOverview()} onClose={() => setEditingRules(false)} />
+              : <>
+                <dl className="sec-rules">
+                  {ruleLines(overview.rules).map((l) => <React.Fragment key={l.label}><dt>{l.label}</dt><dd>{l.value}</dd></React.Fragment>)}
+                </dl>
+                <p className="muted" style={{ fontSize: 12.5, margin: "10px 0 0" }} data-testid="rules-who">
+                  {overview.workspace
+                    ? "You can make these stricter than the platform's for your workspace, never looser. Single sign-on is set on its own page."
+                    : "These are set by your workspace's administrator, within what the platform allows."}
+                </p>
+              </>}
           </section>
         </div>
       )}

@@ -2876,3 +2876,12 @@ table.grid { border-collapse: separate; border-spacing: 0; width: 100%; font-siz
 .sec-rules { display: grid; grid-template-columns: minmax(120px, max-content) 1fr; gap: 6px var(--sp-4); margin: 0; font-size: var(--fs-small); }
 .sec-rules dt { color: var(--c-text-3); } .sec-rules dd { margin: 0; }
 @media (max-width: 520px) { .sec-rules { grid-template-columns: 1fr; gap: 2px; } .sec-rules dd { margin-bottom: 6px; } }
+
+/* the sign-in rules editor on the Workspace security page */
+.sec-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.sec-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sec-field-label { font-size: var(--fs-small); font-weight: 600; }
+.sec-field-hint { font-size: var(--fs-caption); color: var(--c-text-3); line-height: 1.4; }
+.sec-field-error { font-size: var(--fs-caption); color: var(--c-error-fg); line-height: 1.4; font-weight: 600; }
+.sec-field.bad .input, .sec-field.bad .select { border-color: var(--c-error); }
+.sec-panel .sec-rules + p { max-width: 60ch; }
