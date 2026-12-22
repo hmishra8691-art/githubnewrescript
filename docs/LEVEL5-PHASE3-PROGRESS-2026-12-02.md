@@ -2165,6 +2165,66 @@ Not done:
 - **Single sign-on does not yet create accounts** (patch 4). With "required" switched on, an invited colleague
   creates an account with a password they then cannot use, and signs in through the provider.
 
+## Single sign-on, patch 4: accounts created on first sign-in, and a member's own role (22 December, 0383)
+
+Since 0382: patches 0381 and 0382 are merged and migrations 0128 and 0129 are applied on staging and production
+(read 22 December). The owner's brief of 22 December asks for patches 4, 5 and 6 and a redesign of the Security
+section, in that order. This is patch 4.
+
+**The problem with creating accounts as things stood.** Every member of a workspace held the same role on its
+projects, the workspace's baseline (an editor unless changed). Creating an account for everyone a company's
+directory lets in would have made each of them an editor of every study.
+
+**A member's own role** (migration 0130, `profiles.workspace_role`). When set, it stands in place of the baseline
+for that member: none (only what is shared with them project by project), viewer, reviewer or editor. Null is the
+baseline, which is what every existing account has: nothing changes for anyone. A share on a project, a
+revocation and ownership still outrank it. One database function decides project access and it is the only one
+changed. The role is cleared when an account moves to another workspace.
+
+**Accounts created on first sign-in.** When the workspace's connection has "create accounts" on, someone its
+provider vouches for, whose address is in a domain the workspace has verified and who has no ResLens account, gets
+one in the sign-in itself and is signed in. It starts with the role the workspace chose for new accounts: viewer
+unless changed (`sso_connections.new_account_role`). It has no password. If a person had already invited that
+address from Workspace members, the account is what they invited instead. An address that already has an account
+anywhere is never created again: the existing rules apply (used, refused as another workspace's, or refused as
+disabled). A test sign-in creates nothing.
+
+**How it lands in the workspace.** Through the one door 0129 left: the server writes an invitation for that
+address, five minutes long, and names it in the new account's metadata. If the account does not end up in the
+workspace, or its role cannot be set, the account is removed again and the sign-in is refused
+("account_not_created"), so that nobody is left holding more than was chosen.
+
+**The setup page** has "People who are new to ResLens": the switch and the starting role. The Members page shows
+each member's role on the workspace's projects. The security log gains `sso.account_created` and
+`sso.provisioning_changed`.
+
+Not done:
+
+- **Not run against a provider or through the application.** The decision is unit-tested (15), the database's
+  part is proved in Postgres (access with each role, the account landing in the workspace as a viewer), and the
+  pages are tested in a browser with written API answers. The callback's new branch, `provision.ts` (which calls
+  the account service) and the connection route's new setting have not been run. Nothing here has been seen on
+  staging or production.
+- **"Create accounts" is already ON for existing connections.** The column was added in patch 1 with a default of
+  on, as the approved design said. On production one connection exists; once this is deployed and 0130 applied,
+  anyone its provider lets in with an address in its verified domain gets an account, as a viewer. Before 0130 is
+  applied, such a first sign-in is refused and nothing is left behind.
+- **A member's role cannot be changed from the page yet.** It is set at creation and shown; changing it, and
+  removing a member, is the next patch (the brief's patch 5).
+- **The role is not shown in the project's own sharing panel.** There a member's access still reads "workspace";
+  the role they get is right, the label does not say it is their own.
+- **Accounts are not removed when the directory removes someone.** No SCIM, as the approved design says. A
+  person removed at the provider can no longer sign in through it; under "allowed" a password they had set
+  earlier would still work until the account is disabled.
+- **Signing out of ResLens does not sign out of the provider.** With a live provider session, "Continue with
+  single sign-on" signs straight back in.
+- **Groups and roles from the provider are not read.** Every created account gets the one role the workspace
+  chose.
+- **The brief's order differs from the approved design's.** The design had patch 5 as SAML and patch 6 as expiry
+  warnings and a setup guide. The brief makes patch 5 member management and roles, and patch 6 validation and
+  hardening, followed by the Security section's redesign. The brief is followed; SAML and the expiry warnings
+  move after it and are not built.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2290,3 +2350,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 14 December, 0380: Studio 1,482 (`sso/oidc.test.ts` 18, two new: a provider that does not decode the header, and a 401 challenge); the first of the two fails with the library's own header and passes with this one; Studio type-checks.
 - 14 December, 0381: Postgres 16, migration 0128 applied twice, `scripts/sso-sql-test.sql` 23 of 23 (two new); access 137; Studio 1,496 (`sso/required.test.ts` 8, `sso/signInStep.test.ts` 6); Studio type-checks; `pnpm audit:code` passes; Studio production build; browser on the production server, API answers written by the test: `sso-required-page-test.mjs` 16 (run twice), `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No route of this patch was run against a database.
 - 14 December, 0382: Postgres 16, migration 0129 applied (three times), `scripts/workspace-invite-sql-test.sql` 31 of 31 (rolled back, run several times), `access-sql-test.sql` 44 of 44, `audit-log-sql-test.sql` 29 of 29, `sso-sql-test.sql` 23 of 23; mail 34 (one new); access 137; Studio 1,500 (`workspace/invite.test.ts` 4); Studio type-checks; `pnpm audit:code` passes (387 handlers); Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 17, `sso-required-page-test.mjs` 16, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. `auth-collaboration-test.mjs` changed, not run. No route of this patch was run against a database.
+- 22 December, 0383: Postgres 16, migration 0130 applied twice; `workspace-invite-sql-test.sql` 48 of 48 (17 new: a member's own role, and an account created the way single sign-on creates it), `access-sql-test.sql` 44 of 44 (unchanged, on the changed access function), `sso-sql-test.sql` 23, `audit-log-sql-test.sql` 29; access 137; Studio 1,506 (`sso/decide.test.ts` 15, four new; `sso/provisionRules.test.ts` 2); Studio type-checks; `pnpm audit:code` passes (387 handlers); Studio production build; browser on the production server, API answers written by the test: `sso-required-page-test.mjs` 17 (one new), `workspace-members-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No route of this patch was run against a database or a provider.

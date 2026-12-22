@@ -25,7 +25,7 @@ const state = {
   signedInAs: ME, refused: false, mailFails: false,
   members: [
     { userId: "u-1", name: "Sarah Lee", email: "admin@acme.example", userCode: "USR-10001", status: "active", workspaceAdmin: true, platformAdmin: false, joinedAt: "2026-10-01T09:00:00Z", you: true },
-    { userId: "u-2", name: "Tom Reed", email: "tom@acme.example", userCode: "USR-10002", status: "disabled", workspaceAdmin: false, platformAdmin: false, joinedAt: "2026-11-02T09:00:00Z", you: false },
+    { userId: "u-2", name: "Tom Reed", email: "tom@acme.example", userCode: "USR-10002", status: "disabled", workspaceAdmin: false, workspaceRole: "viewer", platformAdmin: false, joinedAt: "2026-11-02T09:00:00Z", you: false },
   ],
   invitations: [],
   invite: { workspace: "Acme Research", email: "nina@acme.example", asAdmin: false, expiresAt: "2026-12-21T09:00:00Z", hasAccount: false },
@@ -83,7 +83,8 @@ try {
   assert.equal(await page.locator('[data-testid="members-row"]').count(), 2);
   const rows = await page.locator('[data-testid="members-row"]').allInnerTexts();
   assert.match(rows[0], /Sarah Lee \(you\)[\s\S]*USR-10001[\s\S]*Workspace administrator[\s\S]*Active/);
-  assert.match(rows[1], /Tom Reed[\s\S]*Member[\s\S]*Disabled/);
+  assert.match(rows[1], /Tom Reed[\s\S]*Member[\s\S]*Viewer on the workspace's projects[\s\S]*Disabled/);
+  assert.match(rows[0], /The workspace's baseline role/);
   assert.match(await text('[data-testid="members-review"]'), /Look down this list once/);
   assert.equal(await page.isDisabled('[data-testid="members-invite"]'), true);
   ok("the workspace's members are listed with their role and whether the account is active; the reader is asked to review the list");

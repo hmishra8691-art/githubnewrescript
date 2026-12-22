@@ -11,15 +11,17 @@ export type SsoRefusal =
 export type SsoOutcomeCode =
   | SsoRefusal
   | "passed" | "attempt_expired" | "not_configured" | "wrong_person"
-  | "provider_unreachable" | "provider_misconfigured" | "provider_refused" | "answer_rejected" | "no_identity" | "session_failed";
+  | "provider_unreachable" | "provider_misconfigured" | "provider_refused" | "answer_rejected" | "no_identity" | "session_failed"
+  /* patch 4: the provider's answer was good and the person is new, but their account could not be made */
+  | "account_not_created";
 
 const ADMIN: Record<SsoOutcomeCode, string> = {
-  passed: "The test sign-in worked: the provider answered, the answer was verified, and it matches an account in this workspace.",
+  passed: "The test sign-in worked: the provider answered, the answer was verified, and the address is one this workspace would sign in.",
   sso_off: "Single sign-on is switched off for this workspace.",
   no_email: "The provider's answer carried no e-mail address. Add the email claim (Okta, Google) or make sure the sign-in name is an address (Entra).",
   email_unverified: "The provider says this e-mail address is not verified.",
   domain_not_verified: "The address the provider sent is not in a domain this workspace has verified. Verify the domain first.",
-  no_account: "The provider's answer is valid, but nobody in this workspace has that e-mail address yet. Invite them first.",
+  no_account: "The provider's answer is valid, but nobody in this workspace has that e-mail address yet. Invite them, or switch on \"Create accounts on first sign-in\".",
   other_workspace: "The account with that address belongs to a different workspace.",
   disabled: "That account is disabled in ResLens.",
   identity_conflict: "The account with that address is already tied to a different person at this provider.",
@@ -32,6 +34,7 @@ const ADMIN: Record<SsoOutcomeCode, string> = {
   answer_rejected: "The identity provider's answer could not be verified, so nobody was signed in.",
   no_identity: "The identity provider's answer did not say who signed in.",
   session_failed: "The provider's answer was accepted, but the ResLens session could not be created. Try again.",
+  account_not_created: "The provider's answer was accepted and the person is new, but their ResLens account could not be created. The security log has the reason.",
 };
 
 const KNOWN = new Set(Object.keys(ADMIN));
@@ -53,6 +56,7 @@ export function personMessage(code: SsoOutcomeCode): string {
   if (code === "attempt_expired") return "That sign-in took too long or was started in another browser. Please start again.";
   if (code === "provider_unreachable") return "Your organisation's sign-in service could not be reached. Try again in a moment.";
   if (code === "session_failed") return "Sign-in failed. Please try again.";
+  if (code === "account_not_created") return "Your organisation's sign-in worked, but your ResLens account could not be set up. Please tell your workspace administrator.";
   return "Single sign-on did not sign you in. Ask your workspace administrator to check that you have a ResLens account and that your address is covered.";
 }
 

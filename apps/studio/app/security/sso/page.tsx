@@ -2,6 +2,7 @@
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
 import { adminMessage, isSsoOutcomeCode } from "@/lib/sso/messages";
+import { NEW_ACCOUNT_ROLE_LABEL, NEW_ACCOUNT_ROLES, type NewAccountRole } from "@/lib/sso/provisionRules";
 import { api, useSession } from "@/lib/useSession";
 
 /**
@@ -26,6 +27,7 @@ interface ConnectionView {
   protocol: string; mode: "off" | "allowed" | "required"; issuer: string | null; clientId: string | null;
   hasSecret: boolean; secretSetAt: string | null; testedAt: string | null; testedWithCurrentSettings: boolean;
   guestsMayUsePassword?: boolean;
+  createAccounts?: boolean; newAccountRole?: NewAccountRole;
 }
 interface BreakGlassAccount { userId: string; name: string; email: string | null; status: string; workspaceAdmin: boolean; breakGlass: boolean; hasTwoStep: boolean; usable: boolean; you: boolean }
 interface BreakGlassPayload { accounts: BreakGlassAccount[]; usable: number }
@@ -126,6 +128,11 @@ export default function SsoSetupPage() {
     const r = await api<{ warning?: string }>("/api/security/sso/break-glass", { method: "PUT", json: { userId: a.userId, breakGlass: on } });
     if (!r.ok) { setError(r.error); return; }
     setNote(r.data.warning ?? (on ? `${a.name} is now a break-glass account.` : `${a.name} is no longer a break-glass account.`));
+    await load();
+  });
+  const setProvisioning = (change: { createAccounts?: boolean; newAccountRole?: NewAccountRole }) => run("provision", async () => {
+    const r = await api("/api/security/sso/connection", { method: "PUT", json: change });
+    if (!r.ok) { setError(r.error); return; }
     await load();
   });
   const setGuests = (allowed: boolean) => run("guests", async () => {
@@ -239,8 +246,24 @@ export default function SsoSetupPage() {
                   title={!c ? "Save the provider first" : verified === 0 ? "Verify a domain first" : !c.testedWithCurrentSettings ? "Run a test sign-in that passes first" : undefined}
                   onClick={() => void setMode("allowed")}>Switch on</button>}
           </div>
-          <p className="muted" style={{ fontSize: 13, maxWidth: 760 }}>
-            Single sign-on signs in people who already have a ResLens account in this workspace. Creating accounts automatically on first sign-in is not available yet.
+          <h3 style={{ fontSize: 14.5, margin: "18px 0 4px" }}>People who are new to ResLens</h3>
+          <label className="row" style={{ gap: 8, alignItems: "center", fontSize: 14, maxWidth: 760 }}>
+            <input type="checkbox" data-testid="sso-create-accounts" disabled={busy !== null || !c} checked={c?.createAccounts === true} onChange={(e) => void setProvisioning({ createAccounts: e.target.checked })} />
+            <span>Create their account on first sign-in. It applies to anyone your identity provider lets in whose address is in one of your verified domains.</span>
+          </label>
+          {c?.createAccounts ? (
+            <label style={{ display: "block", fontSize: 13, margin: "8px 0 0", maxWidth: 560 }}>A new account starts as
+              <select className="select" data-testid="sso-new-account-role" disabled={busy !== null} value={c.newAccountRole ?? "viewer"} onChange={(e) => void setProvisioning({ newAccountRole: e.target.value as NewAccountRole })}>
+                {NEW_ACCOUNT_ROLES.map((r) => <option key={r} value={r}>{NEW_ACCOUNT_ROLE_LABEL[r]}</option>)}
+              </select>
+            </label>
+          ) : (
+            <p className="muted" style={{ fontSize: 13, maxWidth: 760, margin: "6px 0 0" }} data-testid="sso-create-off">
+              Off: single sign-on signs in only people who already have a ResLens account in this workspace. Invite the others from Workspace members.
+            </p>
+          )}
+          <p className="muted" style={{ fontSize: 12.5, maxWidth: 760, margin: "6px 0 0" }}>
+            Someone you have invited from Workspace members joins as you invited them, whatever is chosen here. Each account created is written to the security log.
           </p>
 
           {/* ---------------------------------------------------------------- 4. the only way in */}

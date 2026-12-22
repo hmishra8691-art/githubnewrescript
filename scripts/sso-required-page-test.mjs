@@ -24,7 +24,7 @@ const ME = {
 const account = (o) => ({ userId: "u-1", name: "Sarah Lee", email: "admin@acme.example", status: "active", workspaceAdmin: true, breakGlass: false, hasTwoStep: false, ...o });
 const withUsable = (a) => ({ ...a, usable: a.breakGlass && a.workspaceAdmin && a.status === "active" && a.hasTwoStep });
 const state = {
-  connection: { protocol: "oidc", mode: "allowed", issuer: "https://acme.okta.example", clientId: "0oa", hasSecret: true, secretSetAt: "2026-12-14T09:05:00Z", testedAt: "2026-12-14T09:10:00Z", testedWithCurrentSettings: true, guestsMayUsePassword: true },
+  connection: { protocol: "oidc", mode: "allowed", issuer: "https://acme.okta.example", clientId: "0oa", hasSecret: true, secretSetAt: "2026-12-14T09:05:00Z", testedAt: "2026-12-14T09:10:00Z", testedWithCurrentSettings: true, guestsMayUsePassword: true, createAccounts: false, newAccountRole: "viewer" },
   accounts: [account({ you: true }), account({ userId: "u-2", name: "Tom Reed", email: "tom@acme.example", hasTwoStep: true })],
   /* the sign-in page: what the server says about addresses in acme.example */
   sso: { sso: true, required: false },
@@ -52,6 +52,8 @@ await page.route("**/api/security/sso/connection**", async (r) => {
   if (body.mode === "required" && !state.accounts.map(withUsable).some((a) => a.usable)) return r.fulfill({ status: 409, json: { error: "Choose at least one break-glass account first.", code: "not_ready" } });
   if (body.mode) state.connection = { ...state.connection, mode: body.mode };
   if (typeof body.guestsMayUsePassword === "boolean") state.connection = { ...state.connection, guestsMayUsePassword: body.guestsMayUsePassword };
+  if (typeof body.createAccounts === "boolean") state.connection = { ...state.connection, createAccounts: body.createAccounts };
+  if (body.newAccountRole) state.connection = { ...state.connection, newAccountRole: body.newAccountRole };
   return r.fulfill({ json: { ok: true, connection: state.connection } });
 });
 await page.route("**/api/security/sso/break-glass**", async (r) => {
@@ -131,6 +133,20 @@ try {
   await page.waitForSelector('[data-testid="sso-mode"][data-mode="allowed"]');
   assert.ok(calls.includes('connection PUT {"mode":"allowed"}'));
   ok("passwords can be allowed again in one step");
+
+  /* ---- A2. people who are new (patch 4) */
+  assert.equal(await page.isChecked('[data-testid="sso-create-accounts"]'), false);
+  assert.match(await text('[data-testid="sso-create-off"]'), /only people who already have a ResLens account/);
+  assert.equal(await page.locator('[data-testid="sso-new-account-role"]').count(), 0);
+  await page.click('[data-testid="sso-create-accounts"]');
+  await page.waitForSelector('[data-testid="sso-new-account-role"]');
+  assert.ok(calls.includes('connection PUT {"createAccounts":true}'));
+  assert.equal(await page.inputValue('[data-testid="sso-new-account-role"]'), "viewer", "a new account starts as a viewer unless the workspace says otherwise");
+  await page.selectOption('[data-testid="sso-new-account-role"]', "none");
+  await page.waitForFunction(() => document.querySelector('[data-testid="sso-new-account-role"]')?.value === "none");
+  assert.ok(calls.includes('connection PUT {"newAccountRole":"none"}'));
+  assert.equal(await page.locator('[data-testid="sso-new-account-role"] option').count(), 5);
+  ok("creating accounts on first sign-in is a switch on the page; a new account starts as a viewer, and the workspace can choose otherwise");
 
   /* ---- B. the sign-in page: single sign-on allowed */
   await ctx.clearCookies();

@@ -4,6 +4,7 @@ import { envelopeStatus, guardedFetch, openEnvelope, sealEnvelope } from "@rescr
 import { platformDb } from "@/lib/db";
 import { beginOidc, forgetOidcConfigurations, type OidcAttempt, type OidcOptions, type OidcSettings } from "./oidc";
 import { settingsHash } from "./decide";
+import { isNewAccountRole, type NewAccountRole } from "./provisionRules";
 
 /**
  * SINGLE SIGN-ON, SERVER SIDE (2026-12-14; patch 2): reading a workspace's connection, keeping its secret sealed,
@@ -22,6 +23,7 @@ export interface ConnectionRow {
   id: string; customer_id: string; protocol: "oidc" | "saml"; mode: "off" | "allowed" | "required";
   oidc_issuer: string | null; oidc_client_id: string | null; oidc_client_secret_sealed: string | null; oidc_secret_set_at: string | null;
   create_accounts: boolean; guests_may_use_password: boolean;
+
   tested_at: string | null; tested_settings_hash: string | null; updated_at: string;
 }
 export const CONNECTION_COLUMNS = "id, customer_id, protocol, mode, oidc_issuer, oidc_client_id, oidc_client_secret_sealed, oidc_secret_set_at, create_accounts, guests_may_use_password, tested_at, tested_settings_hash, updated_at";
@@ -62,13 +64,25 @@ export async function loadConnectionById(id: string): Promise<ConnectionRow | nu
 export const currentSettingsHash = (c: ConnectionRow) => settingsHash({ protocol: c.protocol, issuer: c.oidc_issuer, clientId: c.oidc_client_id, secretSetAt: c.oidc_secret_set_at });
 
 /** A connection as the setup page shows it. The secret is never part of it: only whether one is stored, and since when. */
-export function connectionView(c: ConnectionRow | null) {
+/**
+ * What an account created by single sign-on starts with (0130). Read on its own, never with the connection's
+ * other columns: on a database the migration has not reached, the connection must still load and sign people in.
+ * There the answer is "viewer", which is also what the column defaults to.
+ */
+export async function newAccountRoleOf(connectionId: string): Promise<NewAccountRole> {
+  const { data, error } = await platformDb().from("sso_connections").select("new_account_role").eq("id", connectionId).maybeSingle();
+  return !error && isNewAccountRole(data?.new_account_role) ? data.new_account_role : "viewer";
+}
+
+export function connectionView(c: ConnectionRow | null, newAccountRole: NewAccountRole = "viewer") {
   if (!c) return null;
   return {
     protocol: c.protocol, mode: c.mode, issuer: c.oidc_issuer, clientId: c.oidc_client_id,
     hasSecret: !!c.oidc_client_secret_sealed, secretSetAt: c.oidc_secret_set_at,
     testedAt: c.tested_at, testedWithCurrentSettings: !!c.tested_at && c.tested_settings_hash === currentSettingsHash(c),
     guestsMayUsePassword: c.guests_may_use_password !== false,
+    createAccounts: c.create_accounts === true,
+    newAccountRole,
     updatedAt: c.updated_at,
   };
 }
