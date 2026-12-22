@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
   const inv = await openInvitation(token);
   if (inv === "migration") return NextResponse.json(INVITE_MIGRATION, { status: 503, headers });
   if (!inv) return NextResponse.json({ error: "This invitation is no longer valid: it has expired, was withdrawn or has already been used. Ask for a new one.", code: "invalid" }, { status: 404, headers });
-  const account = await platformDb().from("profiles").select("id").eq("email", inv.email).maybeSingle();
-  return NextResponse.json({ workspace: inv.workspaceName, email: inv.email, asAdmin: inv.makeAdmin, expiresAt: inv.expiresAt, hasAccount: !!account.data }, { headers });
+  const account = await platformDb().from("profiles").select("id, status").eq("email", inv.email).maybeSingle();
+  /* an account that never confirmed its address (0133) cannot sign in: the invited person creates theirs, which replaces it */
+  return NextResponse.json({ workspace: inv.workspaceName, email: inv.email, asAdmin: inv.makeAdmin, expiresAt: inv.expiresAt, hasAccount: !!account.data && account.data.status !== "pending" }, { headers });
 }

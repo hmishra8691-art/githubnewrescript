@@ -2427,6 +2427,61 @@ Not done:
 - **No per-network or per-country sign-in restriction**, and no list of trusted devices.
 - **SAML, and warnings before a provider's secret expires, are not built.**
 
+## Sign-up proves the e-mail address, and is rate-limited (22 December, 0388)
+
+The last open item from the sign-up work of 14 December: an account was usable the moment the form was sent, in
+anyone's name, as often as anyone liked. Since 0129 such an account reaches nobody's data, but it could pose as a
+real person to whoever was later asked to share a project with "that address", and it held the address so that
+its real owner could not sign up.
+
+**Now** (migration 0133). Where mail is really delivered (production, with a mail provider configured), a new
+account is created 'pending', a third status beside active and disabled. No session is started. A link is mailed
+to the address (24 hours, token stored as a hash); opening the link's page and pressing its button makes the
+account usable (`rescript_verify_email`). It signs nobody in: the person then signs in with their password.
+
+- **A pending account cannot sign in.** Everything that checks an account checks for 'active'. With the right
+  password it is told to confirm its address and offered the link again; the resend needs that password, sends
+  at most three in a quarter of an hour, and answers the same sentence whatever happened.
+- **The link's page does nothing on opening.** Mail scanners follow every link in a message; the confirmation is
+  a POST made by a button.
+- **A link never re-enables a disabled account.**
+- **Not asked of:** an account that arrives by a workspace invitation (its link was mailed to that address) or
+  by single sign-on (the provider vouches for it), and the first account on an installation.
+- **An unconfirmed account does not hold its address.** The same address signing up again, being invited, or
+  arriving by single sign-on removes it first: it never signed in and owns nothing (checked: no session, no
+  project). Against another UNINVITED sign-up it holds for ten minutes, so a person's address cannot be signed
+  up over and over to kill their link and fill their inbox.
+- **Where mail is not delivered** (no provider, or not production) the account is active at once, as before,
+  and the server's log says so on each such sign-up. Asking for a link nobody can receive would make sign-up
+  impossible there.
+
+**Rate limits** (0132's counter): ten sign-ups an hour per network address; twenty confirmations or resends in
+five minutes.
+
+The security log gains `user.verification_sent` and `user.email_verified` (written by the database).
+
+Not done:
+
+- **Not run against a database or a mail provider through the application.** The database's part is proved in
+  Postgres (15 checks: pending, invited, links good, old, used and unknown, disabled accounts), the rules are
+  unit-tested, and the three pages are tested in a browser with written API answers (9). The sign-up route's new
+  branches, the verify route and the e-mail itself have not been run. No confirmation e-mail has been sent.
+- **Migration 0133 is not applied anywhere, and until it is, nothing is confirmed.** The code asks for a pending
+  account through the sign-up's metadata. A database without 0133 ignores that and creates the account active;
+  the route checks the status the database actually gave and signs the person in as before. So the order of
+  deploying does not break sign-up, but the address is only confirmed once 0133 is applied.
+- **Existing accounts are not asked to confirm anything.** All of them stay active.
+- **A project invitation does not count as proof.** Someone invited to one project who signs up from that link
+  is still asked to confirm their address.
+- **A password reset does not confirm the address**, although its link proves the same thing. A pending account
+  that resets its password is still pending.
+- **Unconfirmed accounts are not cleaned up on a schedule.** They are removed when the address is used again;
+  one whose address never returns stays, pending, with an empty workspace.
+- **Direct sign-ups to the account service**, if it accepts them without this application, are not covered: the
+  request for a pending account is made by this application's own sign-up route.
+- **"An account with that e-mail address already exists" still tells a stranger the address is registered.**
+  That was so before and is unchanged.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2557,3 +2612,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 22 December, 0385: Postgres 16, migration 0132 applied twice; `sso-sql-test.sql` 30 of 30 (seven new: the rate limit), `workspace-invite-sql-test.sql` 64, `access-sql-test.sql` 44, `audit-log-sql-test.sql` 29; schema 20, engine 3,118, import 249, renderer 24, runtime 183, mail 34, access 137; Studio 1,522 (`rateLimitRules.test.ts` 4; `workspace/memberRules.test.ts` 11, two new; `sso/required.test.ts` 9, one new); Studio type-checks; `pnpm audit:code` passes (388 handlers), `pnpm audit:deps` 0 problems; Studio production build; browser on the production server, API answers written by the test: `workspace-members-page-test.mjs` 22 (failed once in six runs before the page fix, then five of five), `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-log-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. Not run: analytics, exporters, designs, templates, quality, interviews (not touched by patches 3 to 6); `auth-collaboration-test.mjs`; anything against a provider.
 - 22 December, 0386: Studio 1,528 (`securityOverview.test.ts` 6); Studio type-checks; `pnpm audit:code` passes (389 handlers); Studio production build; browser on the production server, API answers written by the test: `security-nav-page-test.mjs` 13 (run four times; screenshots at 1360, 820 and 390 pixels looked at), `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration in this patch. The overview route was not run against a database.
 - 22 December, 0387: Studio 1,540 (`workspace/signInRules.test.ts` 12); Studio type-checks; `pnpm audit:code` passes (391 handlers); Studio production build; browser on the production server, API answers written by the test: `security-nav-page-test.mjs` 16 (three new: the editor; run three times, one screenshot looked at), `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration. The route was not run against a database.
+- 22 December, 0388: Postgres 16, migration 0133 applied twice; `workspace-invite-sql-test.sql` 79 of 79 (15 new: confirming an address), `access-sql-test.sql` 44, `sso-sql-test.sql` 30, `audit-log-sql-test.sql` 29; mail 35 (one new); access 137; Studio 1,545 (`signup/verification.test.ts` 5); Studio type-checks; `pnpm audit:code` passes; Studio production build; browser on the production server, API answers written by the test: `signup-verify-page-test.mjs` 9 (run twice), `security-nav-page-test.mjs` 16, `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. Not run: `collaboration-test.mjs` (the older sign-up browser test); any route against a database or a mail provider.

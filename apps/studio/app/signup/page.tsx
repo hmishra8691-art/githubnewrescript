@@ -24,6 +24,8 @@ interface SignedUp {
   workspaceJoined?: string | null;
   signedIn?: boolean;
 }
+/** The answer when the address has to be confirmed first (0133): no account details, no session. */
+interface MustVerify { verify: "sent" | "not_sent"; email: string; message: string }
 /** A workspace invitation as /api/auth/workspace-invite describes it (0129). */
 interface WorkspaceInvite { workspace: string; email: string; asAdmin: boolean }
 
@@ -40,6 +42,7 @@ export default function SignupPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [done, setDone] = React.useState<SignedUp | null>(null);
+  const [mustVerify, setMustVerify] = React.useState<MustVerify | null>(null);
   const [invited, setInvited] = React.useState(false);
   const [inviteToken, setInviteToken] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
@@ -113,6 +116,9 @@ export default function SignupPage() {
     });
     setBusy(false);
     if (res.ok) {
+      /* the address is confirmed first: there is no session yet and nothing to continue to */
+      const v = res.data as unknown as Partial<MustVerify>;
+      if (v.verify === "sent" || v.verify === "not_sent") { setMustVerify({ verify: v.verify, email: String(v.email ?? email), message: String(v.message ?? "") }); return; }
       setDone(res.data);
       return;
     }
@@ -134,6 +140,22 @@ export default function SignupPage() {
       setError("Could not copy automatically — select the User ID and copy it.");
     }
   };
+
+  if (mustVerify) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card wide">
+          <div className="auth-brand">AI-ASSISTED RESEARCH WORKSPACE</div>
+          <h1 className="auth-title">{mustVerify.verify === "sent" ? "Check your e-mail" : "Almost there"}</h1>
+          <div className={mustVerify.verify === "sent" ? "auth-note ok" : "auth-note err"} data-testid="signup-verify" data-sent={mustVerify.verify}>{mustVerify.message}</div>
+          <p className="muted" style={{ fontSize: 13.5, lineHeight: 1.5 }}>
+            The link works for 24 hours. Until you open it you cannot sign in. If it does not arrive, look in spam, then sign in with your password: the sign-in page can send it again.
+          </p>
+          <div className="auth-actions"><a className="btn primary" href="/login" data-testid="signup-to-login">Go to sign in</a></div>
+        </div>
+      </div>
+    );
+  }
 
   if (done) {
     const claimed = Number(done.invitationsClaimed ?? 0);

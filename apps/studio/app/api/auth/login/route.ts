@@ -11,6 +11,7 @@ import {
 import { audit } from "@/lib/guard";
 import { secondFactor } from "@/lib/mfa";
 import { domainOfEmail } from "@/lib/sso/domains";
+import { UNVERIFIED_MESSAGE } from "@/lib/signup/verification";
 import { passwordRefusalMessage } from "@/lib/sso/required";
 import { domainRequiresSso, passwordRuleFor } from "@/lib/sso/requiredServer";
 
@@ -185,6 +186,14 @@ export async function POST(req: NextRequest) {
   }
 
   /* ---------------------------------------------------------- 3. account status */
+  /*
+   * The address has not been proved yet (0133). Said only here, AFTER the password proved right, so it tells a
+   * stranger nothing; and said differently from "disabled", because this person can fix it themselves: the page
+   * offers to send the link again. Not counted as a failed attempt.
+   */
+  if (account.status === "pending") {
+    return NextResponse.json({ error: UNVERIFIED_MESSAGE, code: "email_unverified" }, { status: 403 });
+  }
   if (account.status !== "active") {
     await recordAttempt({ identifier: throttleKey, userId: account.id, ipHash, success: false, reason: "disabled" });
     return NextResponse.json(

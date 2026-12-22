@@ -1,5 +1,5 @@
 -- ============================================================================
--- SIGN-UP, WORKSPACE INVITATIONS (0129) A MEMBER'S OWN ROLE (0130) AND REMOVING A MEMBER (0131) — proved against a real Postgres.
+-- SIGN-UP, WORKSPACE INVITATIONS (0129) A MEMBER'S OWN ROLE (0130) REMOVING A MEMBER (0131) AND PROVING AN ADDRESS (0133) — proved against a real Postgres.
 -- ============================================================================
 --   psql -d <a database with every migration applied> -v ON_ERROR_STOP=1 -f scripts/workspace-invite-sql-test.sql
 --
@@ -239,6 +239,54 @@ select pg_temp.check_eq('the API roles cannot run the removal',
   has_function_privilege('authenticated', 'public.rescript_remove_workspace_member(uuid, uuid, uuid)', 'execute')::text || has_function_privilege('anon', 'public.rescript_remove_workspace_member(uuid, uuid, uuid)', 'execute')::text, 'falsefalse');
 select pg_temp.check_eq('a new connection does not create accounts unless switched on',
   (select column_default from information_schema.columns where table_schema = 'public' and table_name = 'sso_connections' and column_name = 'create_accounts'), 'false');
+
+-- ---------------------------------------------------------------- 8. proving the e-mail address (0133)
+select pg_temp.signup('unproved@wsinv.example', '{"full_name":"Una Unproved","email_verification":"required"}') as id \gset pend_
+select pg_temp.check_eq('a sign-up that asks for it creates an account that cannot be used yet',
+  (select status from public.profiles where id = :'pend_id'), 'pending');
+select pg_temp.signup('asbefore@wsinv.example', '{"full_name":"As Before"}') as id \gset asb_
+select pg_temp.check_eq('a sign-up that does not ask is active at once, as before',
+  (select status from public.profiles where id = :'asb_id'), 'active');
+insert into public.workspace_invitations (customer_id, email, token_hash, expires_at) values (:'acme_id', 'invited2@acme-research.example', pg_temp.h('token-invited2'), now() + interval '7 days');
+select pg_temp.signup('invited2@acme-research.example', jsonb_build_object('email_verification', 'required', 'workspace_invite', pg_temp.h('token-invited2'))) as id \gset inv2_
+select pg_temp.check_eq('an invited account is active even when verification is asked for: the invitation''s token is the proof',
+  (select status || '/' || (customer_id = :'acme_id')::text from public.profiles where id = :'inv2_id'), 'active/true');
+select pg_temp.check_eq('the security log says the new account is waiting to be verified',
+  (select detail->>'awaitingVerification' from public.audit_logs where action = 'user.created' and user_id = :'pend_id'), 'true');
+
+insert into public.email_verifications (user_id, token_hash, expires_at) values
+  (:'pend_id', pg_temp.h('verify-old'), now() - interval '1 minute'),
+  (:'pend_id', pg_temp.h('verify-good'), now() + interval '1 day'),
+  (:'pend_id', pg_temp.h('verify-other'), now() + interval '1 day');
+select pg_temp.check_eq('an unknown link proves nothing',
+  (select outcome from public.rescript_verify_email(pg_temp.h('no-such-link'))), 'invalid');
+select pg_temp.check_eq('nor does one that is out of time',
+  (select outcome from public.rescript_verify_email(pg_temp.h('verify-old'))), 'invalid');
+select pg_temp.check_eq('and the account is still pending',
+  (select status from public.profiles where id = :'pend_id'), 'pending');
+select pg_temp.check_eq('a good link proves the address',
+  (select outcome || '/' || email from public.rescript_verify_email(pg_temp.h('verify-good'))), 'verified/unproved@wsinv.example');
+select pg_temp.check_eq('and the account is active',
+  (select status from public.profiles where id = :'pend_id'), 'active');
+select pg_temp.check_eq('every other link for the account is closed with it',
+  (select count(*)::text from public.email_verifications where user_id = :'pend_id' and used_at is null and expires_at > now()), '0');
+select pg_temp.check_eq('opening the same link again says so and changes nothing',
+  (select outcome from public.rescript_verify_email(pg_temp.h('verify-good'))), 'already');
+select pg_temp.check_eq('the proof is in the security log, once',
+  (select count(*)::text from public.audit_logs where action = 'user.email_verified' and user_id = :'pend_id'), '1');
+
+-- a link never re-enables an account an administrator disabled
+select pg_temp.signup('blocked@wsinv.example', '{"email_verification":"required"}') as id \gset blk_
+insert into public.email_verifications (user_id, token_hash, expires_at) values (:'blk_id', pg_temp.h('verify-blocked'), now() + interval '1 day');
+update public.profiles set status = 'disabled' where id = :'blk_id';
+select pg_temp.check_eq('a link does not make a DISABLED account active',
+  (select outcome from public.rescript_verify_email(pg_temp.h('verify-blocked'))) || '/' || (select status from public.profiles where id = :'blk_id'), 'invalid/disabled');
+do $$ begin
+  begin update public.profiles set status = 'verified' where email = 'blocked@wsinv.example'; perform pg_temp.check_eq('an account has one of three statuses', 'not refused', '23514');
+  exception when check_violation then perform pg_temp.check_eq('an account has one of three statuses', '23514', '23514'); end;
+end $$;
+select pg_temp.check_eq('the API roles can read no link and cannot verify',
+  has_table_privilege('authenticated', 'public.email_verifications', 'select')::text || has_function_privilege('anon', 'public.rescript_verify_email(text)', 'execute')::text, 'falsefalse');
 
 -- ---------------------------------------------------------------- report
 \pset format unaligned

@@ -73,7 +73,9 @@ export type MailKind =
   | "report_delivery"
   | "metric_alert"
   /* 2026-12-14: an invitation to join a workspace (0129 widens the log's kinds) */
-  | "workspace_invitation";
+  | "workspace_invitation"
+  /* 2026-12-22: the link that proves a new account's address (0133 widens the log's kinds) */
+  | "email_verification";
 
 export interface MailMessage {
   to: string;

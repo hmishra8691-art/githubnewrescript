@@ -9,7 +9,7 @@ import {
   estimateSeconds, isEmail, type SentOutcome,
 } from "./rules.js";
 import {
-  passwordResetEmail, projectInvitationEmail, respondentInvitationEmail, testEmail, workspaceInvitationEmail,
+  passwordResetEmail, projectInvitationEmail, respondentInvitationEmail, testEmail, workspaceInvitationEmail, emailVerificationEmail,
   mediaDeliveryEmail,
 } from "./templates.js";
 
@@ -135,6 +135,7 @@ test("every template writes its own plain text — never stripped from HTML", ()
     projectInvitationEmail({ inviterName: "Ada", projectTitle: "Tracker", projectCode: "T1", roleLabel: "Editor", url: "https://x.test/signup?invite=i", hasAccount: false }),
     respondentInvitationEmail({ senderName: "Acme", surveyTitle: "Two questions", url: "https://x.test/s/a/b?token=t" }),
     workspaceInvitationEmail({ inviterName: "Ada", workspaceName: "Acme Research", url: "https://x.test/join?token=t", expiresAt: "2026-12-21T00:00:00Z", asAdmin: false }),
+    emailVerificationEmail({ name: "Ada", url: "https://x.test/verify?token=t", expiresInHours: 24 }),
     testEmail({ tier: "production", database: "abc", from: "no-reply@x.test", requestedBy: "ada@x.test" }),
   ];
   for (const m of all) {
@@ -322,4 +323,14 @@ test("a workspace invitation names the workspace and its expiry, carries the lin
   assert.doesNotMatch(m.subject, /Acme/);
   assert.match(m.html, /Ada &lt;b&gt;/);
   assert.match(m.html, /Acme &amp; Sons/);
+});
+
+test("the address confirmation says what to do if you did not sign up, carries the link as text, and names nobody in the subject", () => {
+  const m = emailVerificationEmail({ name: "Ada <script>", url: "https://x.test/verify?token=abc", expiresInHours: 24 });
+  assert.match(m.text, /https:\/\/x\.test\/verify\?token=abc/);
+  assert.match(m.text, /works for 24 hours/);
+  assert.match(m.text, /If you did not create an account, ignore this message/);
+  assert.equal(m.subject, "Confirm your e-mail address for ResLens");
+  assert.match(m.html, /Ada &lt;script&gt;/);
+  assert.match(emailVerificationEmail({ url: "https://x.test/v", expiresInHours: 24 }).text, /^Hello,/);
 });

@@ -23,6 +23,10 @@ export const RATE_BUCKETS = {
   inviteLookup: { bucket: "invite.lookup", windowSeconds: 300, limit: 30 },
   /** accepting an invitation, per signed-in account */
   inviteJoin: { bucket: "invite.join", windowSeconds: 300, limit: 10 },
+  /** creating an account, per network address. An office onboarding a team fits; a script making thousands does not. */
+  signup: { bucket: "signup", windowSeconds: 3600, limit: 10 },
+  /** opening a confirmation link, or asking for another, per network address */
+  verify: { bucket: "signup.verify", windowSeconds: 300, limit: 20 },
 } as const satisfies Record<string, RateBucket>;
 
 export type RateVerdict = { allowed: true } | { allowed: false; retryAfterSeconds: number };
