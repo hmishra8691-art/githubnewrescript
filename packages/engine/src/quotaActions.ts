@@ -252,7 +252,7 @@ function removeChecksFor(def: SurveyDefinition, quotaId: string): void {
     if (!n.quotaIds.length) flow.splice(i, 1);
   }
 }
-function placeCheck(def: SurveyDefinition, quotas: Quota[], onFull: QuotaOnFull, ids: IdMinter, when?: Condition, afterIndex?: number): string {
+export function placeCheck(def: SurveyDefinition, quotas: Quota[], onFull: QuotaOnFull, ids: IdMinter, when?: Condition, afterIndex?: number): string {
   const flow = def.flow as FlowNode[];
   const at = afterIndex !== undefined ? afterIndex : checkPosition(def, quotas);
   const node = { type: "quota_check", id: ids("quota_check"), quotaIds: quotas.map((q) => q.id), onFull: { kind: onFull.kind === "warn" ? "flag" : onFull.kind, ...(onFull.url ? { url: onFull.url } : {}) }, ...(when ? { when } : {}) };

@@ -37,7 +37,7 @@ import { effectiveResponseModel, type Condition, type ConditionRule, type Questi
  * "Recount from data" fills them). A cell that is only relabelled or re-limited keeps its id.
  */
 
-export type VisualKind = "single" | "multi" | "number" | "date" | "text";
+export type VisualKind = "single" | "multi" | "number" | "date" | "text" | "grid" | "gridnum";
 
 /**
  * A question the builder can use: one coded answer (single), a set of them (multi), one number, one date, or one
@@ -51,7 +51,37 @@ export function visualKind(q: Pick<Question, "type" | "variant" | "options"> | u
   if (model === "multiple_choice") return q.options?.length ? "multi" : null;
   if (model === "numeric") return "number";
   if (model === "text") return q.type === "date" ? "date" : q.type === "time" ? null : "text";
+  /* a grid: one answer per row. `grid` = an option (or options) per row; `gridnum` = a number per row or field. */
+  const rows = (q as { rows?: unknown[] }).rows?.length ?? 0;
+  if (model === "per_row" && rows) return q.type === "matrix_numeric" ? "gridnum" : q.type === "matrix_text" ? null : q.options?.length ? "grid" : null;
+  if (model === "fields" && rows && q.type === "numeric_list") return "gridnum";
   return null;
+}
+const isGrid = (k: VisualKind | null): k is "grid" | "gridnum" => k === "grid" || k === "gridnum";
+
+/**
+ * HIDDEN AND CALCULATED VALUES (2026-12-24). A quota can be built on an embedded-data field or a calculation as
+ * well as on a question. Inside this module each is a stand-in "question" whose id says what it is
+ * (`embedded:REGION`, `calculation:SCORE`), with the type its declared data type implies: a number, a date, or
+ * text. The rule written for it reads the value where the runtime keeps it (`source.kind` embedded / calculation),
+ * so it is the value as calculated at the moment the quota is checked.
+ */
+export const VARIABLE_PREFIX = { embedded: "embedded:", calculation: "calculation:" } as const;
+export function variableStandIns(def: Partial<Pick<SurveyDefinition, "embeddedData" | "calculations">>): Question[] {
+  const out: unknown[] = [];
+  for (const e of def.embeddedData ?? []) {
+    const t = String(e.dataType ?? "string");
+    out.push({ id: `${VARIABLE_PREFIX.embedded}${e.name}`, code: e.name, variableName: e.name, text: e.label || e.name, type: t === "integer" || t === "decimal" ? "numeric" : t === "date" ? "date" : "open_text" });
+  }
+  for (const c of def.calculations ?? []) out.push({ id: `${VARIABLE_PREFIX.calculation}${c.targetVariable}`, code: c.targetVariable, variableName: c.targetVariable, text: c.label || c.targetVariable, type: c.dataType === "numeric" ? "numeric" : "open_text" });
+  return out as Question[];
+}
+/** Where a step's value is read from: a question (one row of it, for a grid), a hidden field, or a calculation. */
+function sourceOf(step: Pick<VisualStep, "questionId" | "row">): { kind: "question" | "embedded" | "calculation"; ref: string; rowCode?: string } {
+  const id = step.questionId;
+  if (id.startsWith(VARIABLE_PREFIX.embedded)) return { kind: "embedded", ref: id.slice(VARIABLE_PREFIX.embedded.length) };
+  if (id.startsWith(VARIABLE_PREFIX.calculation)) return { kind: "calculation", ref: id.slice(VARIABLE_PREFIX.calculation.length) };
+  return { kind: "question", ref: id, ...(step.row !== undefined ? { rowCode: step.row } : {}) };
 }
 const isChoice = (k: VisualKind | null): k is "single" | "multi" => k === "single" || k === "multi";
 
@@ -61,7 +91,8 @@ export interface VisualQuestion { id: string; code: string; text: string; kind: 
 export function visualQuestions(def: Pick<SurveyDefinition, "questions">): { usable: VisualQuestion[]; unusable: { id: string; code: string; why: string }[] } {
   const usable: VisualQuestion[] = [], unusable: { id: string; code: string; why: string }[] = [];
   for (const q of def.questions) {
-    const kind = visualKind(q);
+    /* this list is for the one-sentence pickers (a list item's "only when"): a grid needs a row as well, which the quota matrix handles (quotaMatrix.ts) */
+    const kind = ((k) => (isGrid(k) ? null : k))(visualKind(q));
     if (kind) {
       usable.push({ id: q.id, code: q.code, text: plain(q.text) || q.code, kind, options: (q.options ?? []).map((o) => ({ code: String(o.code), label: plain(o.label) || String(o.code) })) });
     } else if ((q.options?.length ?? 0) > 0 || /numeric|text|time|matrix|rank|grid|allocation|list/.test(String(q.type))) {
@@ -86,28 +117,36 @@ export interface VisualStep {
   questionId: string;
   codes: string[];
   mode?: "none" | "all";
-  range?: { min?: string; max?: string };
+  /** `minOpen` / `maxOpen`: that end is NOT included ("greater than", "less than"); otherwise it is */
+  range?: { min?: string; max?: string; minOpen?: boolean; maxOpen?: boolean };
+  /** for a grid: the row (or field) this is about */
+  row?: string;
   text?: { op: "contains" | "eq"; value: string };
 }
 /** What a caller hands in for one new cell: a list of option codes, or the rest of a step. */
 export type StepInput = readonly string[] | Omit<VisualStep, "questionId" | "codes"> & { codes?: readonly string[] };
 
 const norm = (codes: readonly (string | number)[]): string[] => [...new Set(codes.map(String))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-export const stepKey = (s: VisualStep) => `${s.questionId}${s.mode === "none" ? "!=" : s.mode === "all" ? "==" : "="}${s.codes.join("|")}${s.range ? `[${s.range.min ?? ""}..${s.range.max ?? ""}]` : ""}${s.text ? `~${s.text.op}:${s.text.value}` : ""}`;
+export const stepKey = (s: VisualStep) => `${s.questionId}${s.row !== undefined ? `/${s.row}` : ""}${s.mode === "none" ? "!=" : s.mode === "all" ? "==" : "="}${s.codes.join("|")}${s.range ? `${s.range.minOpen ? "(" : "["}${s.range.min ?? ""}..${s.range.max ?? ""}${s.range.maxOpen ? ")" : "]"}` : ""}${s.text ? `~${s.text.op}:${s.text.value}` : ""}`;
 const sameStep = (a: VisualStep, b: VisualStep) => stepKey(a) === stepKey(b);
 const toStep = (questionId: string, input: StepInput): VisualStep => {
   if (Array.isArray(input)) return { questionId, codes: norm(input as string[]) };
   const i = input as Exclude<StepInput, readonly string[]>;
   const step: VisualStep = { questionId, codes: norm(i.codes ?? []) };
   if (i.mode === "none" || (i.mode === "all" && step.codes.length > 1)) step.mode = i.mode;
-  if (i.range) { const min = clean(i.range.min), max = clean(i.range.max); step.range = { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) }; }
+  if (i.row !== undefined && i.row !== null && String(i.row) !== "") step.row = String(i.row);
+  if (i.range) {
+    const min = clean(i.range.min), max = clean(i.range.max);
+    /* an open end only means something on a one-sided range: "between" has always included both ends */
+    const oneSided = (min === undefined) !== (max === undefined);
+    step.range = { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), ...(oneSided && min !== undefined && i.range.minOpen ? { minOpen: true } : {}), ...(oneSided && max !== undefined && i.range.maxOpen ? { maxOpen: true } : {}) };
+  }
   if (i.text) step.text = { op: i.text.op === "eq" ? "eq" : "contains", value: String(i.text.value ?? "").trim() };
   return step;
 };
 const clean = (v: unknown): string | undefined => { const t = v === null || v === undefined ? "" : String(v).trim(); return t === "" ? undefined : t; };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isNum = (v: string) => v !== "" && Number.isFinite(Number(v));
-export const visualPathKey = (p: readonly VisualStep[]) => p.map(stepKey).join(" & ");
 
 /**
  * The rule a step is. The operators are the ones the existing editor writes and the linter accepts for each kind:
@@ -116,17 +155,19 @@ export const visualPathKey = (p: readonly VisualStep[]) => p.map(stepKey).join("
  *   several, multi-select   "containsAny"  (at least one of these is among the answers)
  */
 export function stepToRule(step: VisualStep, kind: VisualKind): ConditionRule {
-  const source = { kind: "question" as const, ref: step.questionId };
+  const source = sourceOf(step);
   const rule = (operator: string, value: unknown, value2?: unknown) => ({ type: "rule", source, operator, value, ...(value2 !== undefined ? { value2 } : {}) }) as ConditionRule;
   if (step.range) {
     /* a number is written as a number, a date as the day it is; both ends are included, as "between" has always been */
-    const v = (x: string) => (kind === "number" ? Number(x) : x);
-    const { min, max } = step.range;
-    if (min !== undefined && max !== undefined) return rule("between", v(min), v(max));
-    return min !== undefined ? rule("gte", v(min)) : rule("lte", v(max ?? ""));
+    const v = (x: string) => (kind === "number" || kind === "gridnum" ? Number(x) : x);
+    const { min, max, minOpen, maxOpen } = step.range;
+    if (min !== undefined && max !== undefined) return min === max && kind !== "date" ? rule("eq", v(min)) : rule("between", v(min), v(max));
+    return min !== undefined ? rule(minOpen ? "gt" : "gte", v(min)) : rule(maxOpen ? "lt" : "lte", v(max ?? ""));
   }
   if (step.text) return rule(step.text.op === "eq" ? "eq" : "contains", step.text.value);
   const codes = norm(step.codes);
+  /* one cell of a grid, in the form the Studio keeps such a rule in (gridCell.ts): the row and the answer column name the cell, "selected", and no value */
+  if (kind === "grid" && step.row !== undefined && codes.length === 1) return { type: "rule", source: { ...source, columnId: codes[0] }, operator: "selected" } as ConditionRule;
   /*   none of these:  one option "is not selected"; several "is not one of" (single) / "chose none of" (multi)
    *   all of these:   "chose all of" (multi-select only; one option is simply "selected") */
   if (step.mode === "none") return codes.length === 1 ? rule("notSelected", codes[0]) : rule(kind === "multi" ? "containsNone" : "notIn", codes);
@@ -139,22 +180,33 @@ export function stepToRule(step: VisualStep, kind: VisualKind): ConditionRule {
 export function ruleToStep(rule: Condition, byId: ReadonlyMap<string, Question>): VisualStep | null {
   if (!rule || rule.type !== "rule") return null;
   const src = rule.source as Record<string, unknown>;
-  if (src.kind !== "question" || typeof src.ref !== "string") return null;
-  /* anything beyond "this question": a row, a column, a loop, a count */
-  for (const k of Object.keys(src)) if (k !== "kind" && k !== "ref" && src[k] !== undefined && src[k] !== null) return null;
-  const q = byId.get(src.ref);
+  if ((src.kind !== "question" && src.kind !== "embedded" && src.kind !== "calculation") || typeof src.ref !== "string") return null;
+  const q = byId.get(src.kind === "question" ? src.ref : `${VARIABLE_PREFIX[src.kind as "embedded" | "calculation"]}${src.ref}`);
   const kind = visualKind(q);
   if (!q || !kind) return null;
+  /* anything beyond "this value": a column, a position, a loop, a count. A row is read for a grid, and only for a grid. */
+  for (const k of Object.keys(src)) if (k !== "kind" && k !== "ref" && !(k === "rowCode" && isGrid(kind)) && !(k === "columnId" && kind === "grid") && src[k] !== undefined && src[k] !== null) return null;
+  let row: string | undefined;
+  if (isGrid(kind)) {
+    if (typeof src.rowCode !== "string" && typeof src.rowCode !== "number") return null;
+    row = String(src.rowCode);
+    if (!((q as { rows?: { code: string | number }[] }).rows ?? []).some((x) => String(x.code) === row)) return null;
+  }
+  const at = row !== undefined ? { row } : {};
   const r = rule as ConditionRule;
   const plain = (v: unknown): string | null => (typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" && v.trim() !== "" ? v.trim() : null);
-  if (kind === "number" || kind === "date") {
-    const fits = (v: string | null): v is string => v !== null && (kind === "number" ? isNum(v) : DAY.test(v));
+  if (kind === "number" || kind === "date" || kind === "gridnum") {
+    const numeric = kind !== "date";
+    const fits = (v: string | null): v is string => v !== null && (numeric ? isNum(v) : DAY.test(v));
     const a = plain(r.value), b = plain(r.value2);
-    if ((r.operator === "between" || (kind === "date" && r.operator === "dateBetween")) && fits(a) && fits(b)) return { questionId: q.id, codes: [], range: { min: a, max: b } };
+    const range = (x: VisualStep["range"]): VisualStep => ({ questionId: q.id, codes: [], range: x, ...at });
+    if ((r.operator === "between" || (kind === "date" && r.operator === "dateBetween")) && fits(a) && fits(b)) return range({ min: a, max: b });
     if (r.value2 !== undefined && r.value2 !== null) return null;
-    if (r.operator === "eq" && kind === "number" && fits(a)) return { questionId: q.id, codes: [], range: { min: a, max: a } };
-    if (r.operator === "gte" && fits(a)) return { questionId: q.id, codes: [], range: { min: a } };
-    if (r.operator === "lte" && fits(a)) return { questionId: q.id, codes: [], range: { max: a } };
+    if (r.operator === "eq" && numeric && fits(a)) return range({ min: a, max: a });
+    if (r.operator === "gte" && fits(a)) return range({ min: a });
+    if (r.operator === "lte" && fits(a)) return range({ max: a });
+    if (r.operator === "gt" && fits(a)) return range({ min: a, minOpen: true });
+    if (r.operator === "lt" && fits(a)) return range({ max: a, maxOpen: true });
     return null;
   }
   if (kind === "text") {
@@ -171,14 +223,25 @@ export function ruleToStep(rule: Condition, byId: ReadonlyMap<string, Question>)
   const op = rule.operator;
   let codes: string[] | null = null;
   let mode: VisualStep["mode"];
+  /* a grid cell is written two ways and both are read: the answer as the column (the canonical form), or as the value */
+  const column = kind === "grid" && src.columnId !== undefined && src.columnId !== null ? src.columnId : undefined;
+  if (kind === "grid") {
+    if (op !== "selected") return null;
+    const hasValue = rule.value !== undefined && rule.value !== null;
+    if (column !== undefined && hasValue && String(column) !== String(rule.value)) return null;   // the two disagree: not ours to settle
+    codes = take(column !== undefined ? column : rule.value);
+    return codes && codes.length === 1 ? { questionId: q.id, codes, ...at } : null;
+  }
   if (op === "selected" && !Array.isArray(rule.value)) codes = take(rule.value);
+  /* "equals this option" on a one-answer question: what quotas made from dimensions (quotaActions) have always written */
+  else if (op === "eq" && kind === "single" && !Array.isArray(rule.value)) codes = take(rule.value);
   else if (op === "in" && kind === "single" && Array.isArray(rule.value)) codes = take(rule.value);
   else if (op === "containsAny" && kind === "multi" && Array.isArray(rule.value)) codes = take(rule.value);
   else if (op === "notSelected" && !Array.isArray(rule.value)) { codes = take(rule.value); mode = "none"; }
   else if (op === "notIn" && kind === "single" && Array.isArray(rule.value)) { codes = take(rule.value); mode = "none"; }
   else if (op === "containsNone" && kind === "multi" && Array.isArray(rule.value)) { codes = take(rule.value); mode = "none"; }
   else if (op === "containsAll" && kind === "multi" && Array.isArray(rule.value) && rule.value.length > 1) { codes = take(rule.value); mode = "all"; }
-  return codes ? { questionId: q.id, codes, ...(mode ? { mode } : {}) } : null;
+  return codes ? { questionId: q.id, codes, ...(mode ? { mode } : {}), ...at } : null;
 }
 
 /** The path a cell's condition is, or null when the builder cannot draw it. An empty AND is the empty path: a cell that counts everyone. */
@@ -219,7 +282,10 @@ export interface VisualTree {
   advanced: QuotaCell[];
 }
 
-const index = (def: Pick<SurveyDefinition, "questions">) => new Map(def.questions.map((q) => [q.id, q] as const));
+const index = (def: Pick<SurveyDefinition, "questions"> & Partial<Pick<SurveyDefinition, "embeddedData" | "calculations">>) =>
+  new Map([...def.questions, ...variableStandIns(def)].map((q) => [q.id, q] as const));
+/** Every value a quota cell can be built on, by the id a step uses for it: the survey's questions, then its hidden fields and calculations. */
+export const quotaSourceIndex = index;
 
 export function quotaToTree(quota: Pick<Quota, "cells">, def: Pick<SurveyDefinition, "questions">): VisualTree {
   const byId = index(def);
@@ -275,20 +341,31 @@ function findNode(nodes: readonly VisualNode[], path: readonly VisualStep[]): Vi
 export function autoLabel(path: readonly VisualStep[], byId: ReadonlyMap<string, Question>): string {
   return path.map((s) => {
     const q = byId.get(s.questionId);
+    const rowName = s.row !== undefined ? plain(((q as { rows?: { code: string | number; label?: string }[] } | undefined)?.rows ?? []).find((x) => String(x.code) === s.row)?.label) || s.row : null;
     if (s.range) {
-      const { min, max } = s.range;
-      if (min !== undefined && max !== undefined) return min === max ? `${q?.code ?? ""} ${min}`.trim() : `${q?.code ?? ""} ${min}–${max}`.trim();
+      const { min, max, minOpen, maxOpen } = s.range;
+      const who = rowName ?? q?.code ?? "";
+      if (min !== undefined && max !== undefined) return `${who} ${min === max ? `= ${min}` : `${min}–${max}`}`.trim();
       const date = visualKind(q) === "date";
-      return `${q?.code ?? ""} ${min !== undefined ? (date ? `from ${min}` : `${min}+`) : date ? `to ${max}` : `up to ${max}`}`.trim();
+      return `${who} ${min !== undefined ? (date ? `${minOpen ? "after" : "from"} ${min}` : `${minOpen ? ">" : "≥"} ${min}`) : date ? `${maxOpen ? "before" : "to"} ${max}` : `${maxOpen ? "<" : "≤"} ${max}`}`.trim();
     }
     if (s.text) return `${q?.code ?? ""} ${s.text.op === "eq" ? "is" : "contains"} “${s.text.value}”`.trim();
     const names = s.codes.map((c) => plain(q?.options?.find((o) => String(o.code) === c)?.label) || c);
-    return s.mode === "none" ? `not ${names.join(" / ")}` : s.mode === "all" ? names.join(" + ") : names.join(" / ");
+    const said = s.mode === "none" ? `not ${names.join(" / ")}` : s.mode === "all" ? names.join(" + ") : names.join(" / ");
+    return rowName !== null ? `${rowName}: ${said}` : said;
   }).join(" · ") || "Everyone";
 }
 /** A label nobody typed: the automatic one for the cell's old meaning, or the "Cell 3" a new cell starts with. Only such labels are rewritten. */
 const isAuto = (cell: QuotaCell, oldPath: readonly VisualStep[] | null, byId: ReadonlyMap<string, Question>) =>
   !cell.label || /^Cell \d+$/.test(cell.label) || (!!oldPath && cell.label === autoLabel(oldPath, byId));
+
+/** One step, checked: what a caller gives for one value of one question, turned into a step or refused in words. */
+export function makeStep(def: Parameters<typeof index>[0], questionId: string, input: StepInput): { ok: true; step: VisualStep; kind: VisualKind } | { ok: false; error: string } {
+  const q = index(def).get(questionId);
+  const bad = checkGroups(q, [input]);
+  if (bad) return { ok: false, error: bad };
+  return { ok: true, step: toStep(questionId, input), kind: visualKind(q)! };
+}
 
 /* ------------------------------------------------------------ edits: cells in, cells out */
 
@@ -304,8 +381,17 @@ function checkGroups(q: Question | undefined, groups: readonly StepInput[]): str
   if (!q || !kind) return "That question cannot be used here: it needs one answer (an option, a number, a date or a line of text), or a set of options.";
   if (!groups.length) return isChoice(kind) ? "Tick at least one option." : "Nothing was given.";
   const known = new Set((q.options ?? []).map((o) => String(o.code)));
+  const rowCodes = new Set(((q as { rows?: { code: string | number }[] }).rows ?? []).map((x) => String(x.code)));
   for (const g of groups) {
     const s = toStep(q.id, g);
+    if (isGrid(kind)) {
+      if (s.row === undefined || !rowCodes.has(s.row)) return `Say which row of ${q.code} this is about.`;
+      if (kind === "grid") {
+        if (s.codes.length !== 1 || s.mode || s.range || s.text) return `Pick one answer for that row of ${q.code}.`;
+        if (!known.has(s.codes[0])) return `${q.code} has no answer "${s.codes[0]}".`;
+        continue;
+      }
+    } else if (s.row !== undefined) return `${q.code} has no rows.`;
     if (isChoice(kind)) {
       if (s.range || s.text) return `${q.code} has options: tick the ones that count.`;
       if (!s.codes.length) return "Tick at least one option.";
@@ -316,9 +402,10 @@ function checkGroups(q: Question | undefined, groups: readonly StepInput[]): str
       if (!s.text?.value) return "Type the text to look for.";
     } else {
       const { min, max } = s.range ?? {};
-      if (min === undefined && max === undefined) return kind === "number" ? "Give a lowest number, a highest number, or both." : "Give a first day, a last day, or both.";
-      for (const v of [min, max]) if (v !== undefined && !(kind === "number" ? isNum(v) : DAY.test(v))) return kind === "number" ? `"${v}" is not a number.` : `"${v}" is not a day (use YYYY-MM-DD).`;
-      if (min !== undefined && max !== undefined && (kind === "number" ? Number(min) > Number(max) : min > max)) return `The range runs backwards: ${min} is after ${max}.`;
+      if (min === undefined && max === undefined) return kind !== "date" ? "Give a lowest number, a highest number, or both." : "Give a first day, a last day, or both.";
+      const numeric = kind !== "date";
+      for (const v of [min, max]) if (v !== undefined && !(numeric ? isNum(v) : DAY.test(v))) return numeric ? `"${v}" is not a number.` : `"${v}" is not a day (use YYYY-MM-DD).`;
+      if (min !== undefined && max !== undefined && (numeric ? Number(min) > Number(max) : min > max)) return `The range runs backwards: ${min} is after ${max}.`;
     }
   }
   return null;
@@ -491,6 +578,16 @@ export function moveNode(cells: readonly QuotaCell[], def: Pick<SurveyDefinition
 /* ------------------------------------------------------------ what a researcher should know before fielding */
 
 export interface VisualWarning { kind: "overlap" | "multi" | "uncovered"; text: string }
+interface Bounds { lo: number; hi: number; loOpen: boolean; hiOpen: boolean }
+export function rangeBounds(step: VisualStep, kind: VisualKind | null): Bounds {
+  const val = (v: string | undefined, open: number) => (v === undefined ? open : kind === "date" ? Date.parse(v) : Number(v));
+  return { lo: val(step.range?.min, -Infinity), hi: val(step.range?.max, Infinity), loOpen: !!step.range?.minOpen, hiOpen: !!step.range?.maxOpen };
+}
+/** Do two ranges share a value? An end that is not included does not count as shared: "≤ 24" and "> 24" do not overlap. */
+export function rangesOverlap(a: Bounds, b: Bounds): boolean {
+  const below = (x: Bounds, y: Bounds) => x.hi < y.lo || (x.hi === y.lo && (x.hiOpen || y.loOpen));
+  return !below(a, b) && !below(b, a);
+}
 /** Notes someone has read and set aside. A note is known by its words, so when the situation changes the new note is shown. */
 export const withoutDismissed = (warnings: readonly VisualWarning[], dismissed: readonly string[]) => warnings.filter((w) => !dismissed.includes(w.text));
 
@@ -516,10 +613,9 @@ export function visualWarnings(tree: VisualTree, def: Pick<SurveyDefinition, "qu
       const kind = visualKind(q);
       if (kind === "number" || kind === "date") {
         /* two ranges side by side that share a value: both ends are included, so 18–25 and 25–34 both count a 25 */
-        const val = (v: string | undefined, open: number) => (v === undefined ? open : kind === "number" ? Number(v) : Date.parse(v));
-        const r = all.filter((n) => n.step.range).map((n) => ({ n, lo: val(n.step.range!.min, -Infinity), hi: val(n.step.range!.max, Infinity) }));
-        for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) if (r[i].lo <= r[j].hi && r[j].lo <= r[i].hi)
-          say({ kind: "overlap", text: `${q.code}${where}: ${autoLabel([r[i].n.step], byId)} and ${autoLabel([r[j].n.step], byId)} share at least one value (both ends of a range are included), so the same respondent counts in each.` });
+        const r = all.filter((n) => n.step.range).map((n) => ({ n, ...rangeBounds(n.step, kind) }));
+        for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) if (rangesOverlap(r[i], r[j]))
+          say({ kind: "overlap", text: `${q.code}${where}: ${autoLabel([r[i].n.step], byId)} and ${autoLabel([r[j].n.step], byId)} share at least one value (an end written ≥, ≤ or “to” is included), so the same respondent counts in each.` });
         continue;
       }
       /* "none of" and "all of" cells, and text, overlap by design or cannot be compared: the notes below are about plain "is one of" cells */
