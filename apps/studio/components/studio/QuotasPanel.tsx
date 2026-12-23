@@ -3,12 +3,13 @@ import { CountInput } from "./CountInput";
 import React from "react";
 import { useStudio, uid } from "./store";
 import { ConditionEditor, conditionToText } from "./ConditionBuilder";
-import { QuotaVisualBuilder } from "./QuotaVisualBuilder";
-import { isVisualQuota } from "@rescript/engine";
+import { QuotaMatrixBuilder } from "./QuotaMatrixBuilder";
+import { quotaMatrix, setQuotaFullAction } from "@rescript/engine";
 import { useVisualPrefs } from "./visualBuilderKit";
-import { prunePrefs, withDismissed, withMode, withNotesRestored } from "@/lib/visual/prefs";
+import { prunePrefs, withDismissed, withLayout, withMode, withNotesRestored } from "@/lib/visual/prefs";
 
 type Env = "TEST" | "LIVE";
+const EMPTY_LAYOUT = { tables: [] };
 
 /**
  * Quota manager + counts dashboard (requirement §15).
@@ -33,15 +34,15 @@ export function QuotasPanel({ focusQuotaId }: { focusQuotaId?: string } = {}) {
   const [note, setNote] = React.useState<{ text: string; ok: boolean } | null>(null);
   const [genOpen, setGenOpen] = React.useState(false);
   const [genQs, setGenQs] = React.useState<string[]>([]);
-  /* Visual builder or Advanced logic, per quota. Both edit the same cells, so the choice is only which editor is on
-     screen. The choice someone makes is remembered on this browser (lib/visual/prefs.ts), per survey and per quota.
-     With nothing remembered, a quota opens in the visual builder when every one of its cells can be drawn there;
-     one with cells that cannot opens in Advanced logic, where all of it is editable. */
+  /* Visual Quota Builder (the table of combinations, recommended) or Advanced Logic Builder, per quota. Both edit the
+     same cells, so the choice is only which editor is on screen. The choice someone makes is remembered on this
+     browser. With nothing remembered a quota opens in the visual builder, unless it has cells and not one of them
+     is a combination of answers (then there is nothing for the table to show, and it opens in Advanced Logic). */
   const { prefs, change: changePrefs, loaded: prefsLoaded } = useVisualPrefs("quota", s.surveyDbId);
   /* the editor a quota opened in stays put while this screen is open: fixing a cell in Advanced logic must not
      flip the quota to the visual builder under the person's hands */
   const opened = React.useRef<Record<string, "visual" | "advanced">>({});
-  const modeOf = (qt: { id: string; cells: unknown[] }): "visual" | "advanced" => prefs.mode[qt.id] ?? (opened.current[qt.id] ??= isVisualQuota(qt as never, s.def) ? "visual" : "advanced");
+  const modeOf = (qt: { id: string; cells: unknown[] }): "visual" | "advanced" => prefs.mode[qt.id] ?? (opened.current[qt.id] ??= qt.cells.length > 0 && quotaMatrix(qt as never, s.def).advanced.length === qt.cells.length ? "advanced" : "visual");
   const setMode = (id: string, m: "visual" | "advanced") => changePrefs((p) => withMode(prunePrefs(p, s.def.quotas.map((q) => q.id)), id, m));
   // opened from the dashboard's "Edit Logic": bring that quota into view once
   React.useEffect(() => {
@@ -158,7 +159,7 @@ export function QuotasPanel({ focusQuotaId }: { focusQuotaId?: string } = {}) {
           <div className="row" style={{ marginBottom: 8, flexWrap: "wrap" }}>
             <input className="input" style={{ width: 220 }} value={qt.name} aria-label="Quota name"
               onChange={(e) => s.update((d) => { d.quotas[qi].name = e.target.value; })} />
-            <select className="select" value={qt.mode}
+            <select className="select" style={{ width: 330, flex: "0 1 330px" }} aria-label="Hard or soft quota" value={qt.mode}
               onChange={(e) => s.update((d) => { d.quotas[qi].mode = e.target.value as any; })}>
               <option value="hard">hard — stops respondents when full</option><option value="soft">soft — never stops anyone, only marks them</option>
             </select>
@@ -166,27 +167,29 @@ export function QuotasPanel({ focusQuotaId }: { focusQuotaId?: string } = {}) {
               <CountInput value={qt.targetTotal} width={110} data-testid={`quota-target-total-${qi}`}
                 onChange={(v) => s.update((d) => { d.quotas[qi].targetTotal = v; })} />
             </label>
-            <select className="select" value={qt.onFull.kind}
-              onChange={(e) => s.update((d) => { d.quotas[qi].onFull.kind = e.target.value as any; })}>
+            {/* in the visual builder this is set, with its link and where it is enforced, under the table */}
+            {modeOf(qt) === "advanced" && <select className="select" value={qt.onFull.kind} data-testid={`quota-onfull-${qi}`}
+              onChange={(e) => s.update((d) => { setQuotaFullAction(d as never, qt.id, { kind: e.target.value as never, url: qt.onFull.url }); })}>
               <option value="terminate">when full: end the survey</option>
               <option value="redirect">when full: send to a link</option>
               <option value="flag">when full: continue, marked over quota</option>
               <option value="warn">warn</option>
-            </select>
+            </select>}
             <span className="grow" />
             <button className="btn small danger" onClick={() => s.update((d) => { d.quotas.splice(qi, 1); })}>× quota</button>
           </div>
 
-          <div className="row qv-modes" role="tablist" aria-label="How to edit this quota" data-testid="quota-mode">
+          <div className="row qv-modes" role="tablist" aria-label="Quota creation mode" data-testid="quota-mode">
             {(["visual", "advanced"] as const).map((m) => (
               <button key={m} role="tab" aria-selected={modeOf(qt) === m} className={`btn small ${modeOf(qt) === m ? "primary" : ""}`} data-testid={`quota-mode-${m}`}
-                onClick={() => setMode(qt.id, m)}>{m === "visual" ? "Visual builder" : "Advanced logic"}</button>
+                onClick={() => setMode(qt.id, m)}>{m === "visual" ? "Visual Quota Builder (recommended)" : "Advanced Logic Builder"}</button>
             ))}
-            <span className="muted" style={{ fontSize: 12.5 }}>Two views of the same cells: a change in one is the change in the other.</span>
+            <span className="muted" style={{ fontSize: 12.5 }}>{modeOf(qt) === "visual" ? "Tick the combinations you want and type a count in each. No conditions to write." : "For the rare cell that is not a combination of answers. Both modes edit the same cells."}</span>
           </div>
 
           {modeOf(qt) === "visual" && (
-            <QuotaVisualBuilder quota={qt as never} quotaIndex={qi} counts={counts[qt.id] ?? {}} onOpenAdvanced={() => setMode(qt.id, "advanced")}
+            <QuotaMatrixBuilder quota={qt as never} quotaIndex={qi} counts={counts[qt.id] ?? {}}
+              layout={prefs.layout[qt.id] ?? EMPTY_LAYOUT} onLayout={(l) => changePrefs((p) => withLayout(p, qt.id, l))} onOpenAdvanced={() => setMode(qt.id, "advanced")}
               dismissed={prefs.dismissed[qt.id] ?? []} onDismiss={(text) => changePrefs((p) => withDismissed(p, qt.id, text))} onRestoreNotes={() => changePrefs((p) => withNotesRestored(p, qt.id))} />
           )}
 

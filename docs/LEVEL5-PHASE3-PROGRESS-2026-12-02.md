@@ -2715,6 +2715,113 @@ drag, the shared picker, remembered choices), `ListFillVisualBuilder.tsx`, `Quot
 - Browser tests not re-run for this patch: the runtime halves of the existing list-fill tests (they need the
   respondent app running, which it was not); `listfill-test.mjs` and `s4c-randomization-test.mjs`.
 
+## The Visual Quota Builder, reworked as a table of combinations (24 December, 0392)
+
+The owner's brief: the visual builder of 0390/0391 still made people add questions and build relationships by
+hand. It is replaced. The new one is a spreadsheet: pick questions, every combination of their answers is a row,
+tick the rows that are wanted, type a count in each. Nobody writes a condition.
+
+**What is on the screen** (Quotas → Logic Builder → each quota; mode "Visual Quota Builder (recommended)")
+
+- **Which question is this quota on?** One menu, grouped Questions / Hidden values / Calculated values. Choosing a
+  question with answers lists every answer as a row at once, ticked, with a count.
+- **Cross with another question…** Every ticked row is split by every answer of the new question: Gender (2) × Age
+  (4) is 8 rows; with Region (5), 40. Each new row starts with the count of the row it came from.
+- **Each row:** an Include tick, the answers, an editable quota name, an editable count, completed, remaining, a
+  progress bar with percent, and a status (Open, Nearly full, Full, No limit). A footer totals them.
+- **Each question's answers** are shown as chips with **−** (take the answer out of the table: all its rows go)
+  and **+** (put it back).
+- **Find rows, then act on them:** search, show ticked / unticked, one filter per question, sort by name, count,
+  completed, remaining or progress. "Tick all", "Untick all" and "Set count … Apply" act on the rows shown, so
+  "filter to Female, set 75" is three clicks. More than 50 rows are shown 50 to a page.
+- **Cross-tab view** for a table with two axes: the first question down, the second across, a tick and a count in
+  every box, row totals.
+- **A grid question** is recognised: its rows × its answer columns are the cells (3 × 4 = 12), shown as the grid
+  itself in the cross-tab view.
+- **A number question** is not forced into a list of answers. Its rows are conditions the researcher adds: equal
+  to, greater than, at least, less than, at most, between. A condition can be edited or removed. **A question with
+  several number fields** asks which field first. Dates work the same way; text is "is exactly" or "contains".
+- **Hidden fields and calculated values** can be picked like questions. Their values are typed (the survey does
+  not declare a list of them): text values, or number conditions.
+- **When a cell of this quota is full:** end the survey, send to a link (with the link, and a warning while it is
+  missing), or continue marked. The screen says whether the quota is actually enforced, and where; if it is not,
+  one button puts the check in the survey after the last question the quota reads (the existing placement rule).
+  The quota's own setting and the check that carries it out are changed together.
+- **Cells that are not a combination of answers** (an OR across questions, a NOT around a group, the same
+  combination twice) are listed under "Written in Advanced Logic" with their count and condition in words, and a
+  button that opens them there. Nothing here rewrites them.
+
+**How it is stored: only as cells, as before.** There is no second quota model and no second engine. The table
+is worked out from the quota's cells every time: a row is ticked exactly when a cell with that condition exists,
+and a tick writes an ordinary cell ("Gender is Female AND Age is 25–34"). Advanced Logic, the dashboard and the
+runtime read the same cells. A quota made before this (by hand, by the Copilot, by import) is read as a table
+without being changed; an edit that changes nothing rewrites nothing.
+
+**A cell's id is made from its combination.** The same combination of the same quota is always the same id, so a
+row unticked and ticked again is the same cell with the same counter. A different combination is a different id
+and starts its own count; the screen says so and points to "Recount from data" when that happens.
+
+**What the browser remembers, and the survey does not:** which answers are kept in a table although none of their
+rows is ticked, and conditions that were written. Without it (another browser, another person) such an answer is
+shown as taken out, with its + beside it; which rows are in the quota is never affected. While the screen is open
+an unticked row also keeps its name and count, so ticking it again restores them.
+
+**What it warns about:** number ranges that share a value (an end that is "greater than" or "less than" is not
+counted as shared); an answer that is in two values of a column; a multi-select column (one person in several
+rows); a grid column (a respondent answers every row of the grid, so counts once per grid row). Each can be set
+aside with "This is intended".
+
+**Refused, in words:** a question already in the table; a question that cannot be used (a ranking, a time of
+day, text in several boxes), named with the reason; a backwards range; a value that is not a number or a day; a
+condition already in the table; a table of more than 5,000 rows or a quota of more than 1,000 cells.
+
+**Changed from 0390/0391.** The tree-and-drag builder for quotas is gone from the screen (the brief asked for
+this model instead). A quota built with it opens in the table: evenly crossed cells as one table, uneven ones
+(Male alone beside Female × Age) as separate tables of the same quota. Its engine functions remain and are still
+tested, but no screen calls them. The List Fill visual builder is unchanged.
+
+Also fixed on the way: a cell on one grid row was written in a form the Studio rewrites on save (answer as value);
+it is now written in the form the Studio keeps (row + answer column), and both forms are read.
+
+Files: engine `quotaMatrix.ts` (new), `quotaVisual.ts` (grid rows, hidden and calculated values, strict
+greater/less than, "equals" on a one-answer question), `quotaActions.ts` (one function exported); Studio
+`QuotaMatrixBuilder.tsx` (new), `QuotaVisualBuilder.tsx` (removed), `QuotasPanel.tsx`, `lib/visual/prefs.ts`,
+styles; `scripts/quota-visual-test.mjs` (rewritten). No migration, no route, no change to the runtime.
+
+**Not done**
+
+- **A different action per cell.** One action applies to every cell of a quota, as the runtime has always worked:
+  the check in the flow carries one action for the quotas it reads. Per-cell actions need a change to the survey
+  definition and to the respondent app; not in this patch.
+- **A custom quota-full message per quota.** The respondent app shows one "quota full" message for the whole
+  survey (the survey's own text setting). The quota has a message field in the definition that nothing reads, so
+  the screen does not offer it: a box that did nothing would be worse than none.
+- **"Disable" as a state separate from "not included".** Unticking a row removes its cell. There is no cell that
+  is kept but switched off; that would need the runtime to skip it.
+- **Selecting rows one by one for a bulk action.** Bulk actions apply to the rows shown by the filter and search,
+  not to a hand-picked set (the table has one tick column, Include).
+- **A virtualised table.** Large tables are paged (50 rows) and filtered. The whole table (up to 5,000 rows) is
+  computed in the browser on each change; it was tried at 120 rows in a browser and at 144 in the tests, not at
+  thousands.
+- **Pasting counts from Excel**, and moving between count boxes with the arrow keys (Tab works).
+- **Combined answers as one row** ("25–34 or 35–44"), **"none of"** and **"all of"**: existing cells of that kind
+  are shown as rows, but new ones are made in Advanced Logic. (0391's tree builder could make them.)
+- **Changing a cell between count and percent** is in Advanced Logic; the table shows a % cell as %.
+- **Gaps in number ranges** are not pointed out (18–24 and 26–34 leaves 25 in no row), only overlaps.
+- **Hidden and calculated values:** the list of possible values is typed by hand; a yes/no value is compared as
+  text ("true"). The value used is the one held when the quota check runs. The automatic placement of the check
+  looks at the questions a quota reads, not at where a calculation happens: for a quota on a calculated value,
+  the position of the check in the Survey Flow has to be looked at by a person.
+- **Question types still not usable:** rankings, time of day, text typed into several boxes, allocation.
+- **Not tested with real respondents or a database.** The engine tests run the real quota functions on what the
+  table writes (who falls in which cell on option, grid, number, multi-field, hidden and calculated values; when a
+  cell is full and stops someone). The browser test drives the real screen on the sandbox with counts answered by
+  the test. Nobody has taken a deployed survey built this way. The runtime suite was not re-run (the runtime does
+  not import anything changed).
+- **Narrow screens:** looked at 390 px only (the table scrolls sideways inside its card). Touch was not re-tested
+  for this screen; it has no dragging.
+- **Screen readers** not tested.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2849,3 +2956,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 22 December, 0389: mail 36 (one new); access 137; Studio 1,549 (`signup/verification.test.ts` 9, four new); Studio type-checks; `pnpm audit:code` passes; Studio production build (twice); the nightly job answers 401 without its secret on the built server; browser on the production server, API answers written by the test: `signup-verify-page-test.mjs` 9 (run three times), `sso-required-page-test.mjs` 17, `security-nav-page-test.mjs` 16, `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration; the SQL tests were not re-run (nothing they cover changed). No route was run against a database or a mail provider.
 - 22 December, 0390: engine 3,138 (`quotaVisual.test.ts` 20 new, including the real quota engine counting and stopping on cells the builder wrote, and the linter accepting them); Studio 1,549; Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (twice); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 19 (run three times; drag and drop, nesting, crossing, both editors in step, an OR cell left identical), `quota-dashboard-test.mjs` 16 (existing, unchanged). Not run: the runtime suite and the other packages (nothing they cover changed); any survey taken by a respondent; anything against a database.
 - 23 December, 0391: engine 3,152 (`quotaVisual.test.ts` 26, six new; `listFillVisual.test.ts` 8 new, the real allocation engine deciding on what the builder wrote); Studio 1,552 (`visual/prefs.test.ts` 3 new); Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (three times); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 33 (run twice on the final build; mouse drag, touch drag by CDP touch events, reorder, numbers/dates/text/none/all, notes set aside, editor remembered, 820 px and 390 px), `listfill-visual-test.mjs` 16 (run three times), `quota-dashboard-test.mjs` 16, `listfill-simple-test.mjs` 5, the Studio half of `listfill-least-test.mjs` (3; its runtime half needs the respondent app, not running). Screenshots at 1,700, 820 and 390 px were looked at. Not run: runtime suite and other packages (nothing they cover changed); any real touch device; anything against a database.
+- 24 December, 0392: engine 3,168 (`quotaMatrix.test.ts` 16 new: the real quota engine counting and stopping on option, grid, number, multi-field, hidden and calculated cells; `quotaVisual.test.ts` 26, updated for ≥ / > labels); Studio 1,553 (`visual/prefs.test.ts` 4, one new); Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (four times); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 17 (rewritten; run twice on the final build), `quota-dashboard-test.mjs` 16, `listfill-visual-test.mjs` 16, `listfill-simple-test.mjs` 5. Screenshots of the row view, the cross-tab, the grid, the number conditions, an existing quota and 390 px were looked at. Not run: runtime suite and other packages; anything against a database; any deployed survey.

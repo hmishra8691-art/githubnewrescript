@@ -6,9 +6,43 @@
  * is the same as an empty one.
  */
 export type EditorMode = "visual" | "advanced";
-export interface VisualPrefs { mode: Record<string, EditorMode>; dismissed: Record<string, string[]> }
+/**
+ * The shape of a quota's table as someone left it (2026-12-24): per table, per question, which answers are kept in
+ * the table and which conditions were written. It only says what is SHOWN. Which rows are in the quota is read from
+ * the quota's cells and from nothing else, so this can be stale, missing or wrong without the quota meaning
+ * anything different: at worst an answer with no ticked row is shown as taken out.
+ */
+export interface StoredStep { questionId: string; codes: string[]; mode?: "none" | "all"; row?: string; range?: { min?: string; max?: string; minOpen?: boolean; maxOpen?: boolean }; text?: { op: "contains" | "eq"; value: string } }
+export interface StoredLayout { tables: { dims: { key: string; on: string[]; extra: StoredStep[] }[] }[] }
+export interface VisualPrefs { mode: Record<string, EditorMode>; dismissed: Record<string, string[]>; layout: Record<string, StoredLayout> }
 
-export const emptyPrefs = (): VisualPrefs => ({ mode: {}, dismissed: {} });
+export const emptyPrefs = (): VisualPrefs => ({ mode: {}, dismissed: {}, layout: {} });
+const str = (v: unknown): v is string => typeof v === "string";
+function step(v: unknown): StoredStep | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (!str(o.questionId) || !Array.isArray(o.codes) || !o.codes.every(str)) return null;
+  const out: StoredStep = { questionId: o.questionId, codes: o.codes as string[] };
+  if (o.mode === "none" || o.mode === "all") out.mode = o.mode;
+  if (str(o.row)) out.row = o.row;
+  const r = o.range as Record<string, unknown> | undefined;
+  if (r && typeof r === "object") out.range = { ...(str(r.min) ? { min: r.min } : {}), ...(str(r.max) ? { max: r.max } : {}), ...(r.minOpen === true ? { minOpen: true } : {}), ...(r.maxOpen === true ? { maxOpen: true } : {}) };
+  const t = o.text as Record<string, unknown> | undefined;
+  if (t && typeof t === "object" && str(t.value) && (t.op === "eq" || t.op === "contains")) out.text = { op: t.op, value: t.value };
+  return out;
+}
+function layoutOf(v: unknown): StoredLayout | null {
+  const tables = (v as { tables?: unknown } | null)?.tables;
+  if (!Array.isArray(tables)) return null;
+  const out: StoredLayout = { tables: [] };
+  for (const t of tables.slice(0, 20)) {
+    const dims = (t as { dims?: unknown } | null)?.dims;
+    if (!Array.isArray(dims) || !dims.length) continue;
+    const kept = dims.map((d) => { const o = d as Record<string, unknown> | null; return o && str(o.key) ? { key: o.key, on: Array.isArray(o.on) ? (o.on.filter(str) as string[]).slice(0, 2000) : [], extra: Array.isArray(o.extra) ? (o.extra.map(step).filter(Boolean) as StoredStep[]).slice(0, 500) : [] } : null; });
+    if (kept.every(Boolean)) out.tables.push({ dims: kept as StoredLayout["tables"][number]["dims"] });
+  }
+  return out;
+}
 export const prefsKey = (scope: "quota" | "listfill", surveyId: string) => `rescript.visual.${scope}.${surveyId}`;
 
 /** A note is remembered by its words. Old notes are dropped past this many, oldest first, so the document cannot grow without end. */
@@ -25,6 +59,8 @@ export function parsePrefs(raw: string | null | undefined): VisualPrefs {
   if (d.dismissed && typeof d.dismissed === "object") for (const [k, v] of Object.entries(d.dismissed as Record<string, unknown>)) {
     if (Array.isArray(v)) out.dismissed[k] = v.filter((x): x is string => typeof x === "string").slice(-MAX_DISMISSED);
   }
+  const lay = (doc as { layout?: unknown }).layout;
+  if (lay && typeof lay === "object") for (const [k, v] of Object.entries(lay as Record<string, unknown>)) { const l = layoutOf(v); if (l) out.layout[k] = l; }
   return out;
 }
 
@@ -34,9 +70,11 @@ export function withDismissed(p: VisualPrefs, id: string, text: string): VisualP
   return { ...p, dismissed: { ...p.dismissed, [id]: [...list, text].slice(-MAX_DISMISSED) } };
 }
 export const withNotesRestored = (p: VisualPrefs, id: string): VisualPrefs => ({ ...p, dismissed: { ...p.dismissed, [id]: [] } });
+export const withLayout = (p: VisualPrefs, id: string, layout: StoredLayout): VisualPrefs => ({ ...p, layout: { ...p.layout, [id]: layout } });
 
 /** Forget what belongs to quotas or lists that no longer exist, so a deleted quota's choices do not linger. */
 export function prunePrefs(p: VisualPrefs, liveIds: readonly string[]): VisualPrefs {
   const live = new Set(liveIds);
-  return { mode: Object.fromEntries(Object.entries(p.mode).filter(([k]) => live.has(k))), dismissed: Object.fromEntries(Object.entries(p.dismissed).filter(([k]) => live.has(k))) };
+  const keep = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([k]) => live.has(k)));
+  return { mode: keep(p.mode), dismissed: keep(p.dismissed), layout: keep(p.layout ?? {}) };
 }
