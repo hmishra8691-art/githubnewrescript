@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SurveyDefinition, type Condition, type QuotaCell } from "@rescript/schema";
 import {
-  addDimension, addValue, changeValue, checkQuotas, createResponseState, enforceQuota, filterRows, includeRows, lintSurveyLogic, matchingCells, matrixCellId, matrixSources, matrixTotals, matrixWarnings,
+  addDimension, addValue, applyCountBlock, changeValue, checkQuotas, distribute, parseCountBlock, sharesOf, spreadOver, spreadTotal, createResponseState, enforceQuota, filterRows, includeRows, lintSurveyLogic, matchingCells, matrixCellId, matrixSources, matrixTotals, matrixWarnings,
   MAX_MATRIX_ROWS, quotaFullSetting, quotaMatrix, removeDimension, setLimits, setQuotaFullAction, setValueOn, setValuesOn, sortRows, tableRows, tableSize,
   type MatrixEdit, type MatrixLayout, type MatrixTable,
 } from "./index.js";
@@ -363,4 +363,86 @@ test("several answers of a question are ticked at once, and all cleared or all s
   assert.equal(filterRows(rows, t, { pick: { [G]: ["q_gender=1", "q_gender=2"], [A]: ["q_age=1", "q_age=4"] } }).length, 4);
   assert.equal(filterRows(rows, t, { pick: { [G]: [], [A]: ["q_age=1"] } }).length, 5, "nothing chosen for a question: every value of it");
   assert.equal(filterRows(rows, t, { pick: { [G]: "q_gender=2" } }).length, 4, "one value, as before");
+});
+
+/* ------------------------------------------------------------ counts from a total, row and column totals, paste */
+
+test("whole numbers that add up exactly, in proportion", () => {
+  assert.deepEqual(distribute(100, [1, 1, 1]), [34, 33, 33]);
+  assert.deepEqual(distribute(500, [50, 50]), [250, 250]);
+  assert.deepEqual(distribute(10, [20, 30, 50]), [2, 3, 5]);
+  assert.deepEqual(distribute(7, [0, 0, 0]), [3, 2, 2], "nothing to go on: equal parts");
+  assert.deepEqual(distribute(5, [1, -3, Number.NaN]), [5, 0, 0]);
+  assert.deepEqual(distribute(0, [1, 2]), [0, 0]);
+  assert.deepEqual(distribute(9.6, [1]), [10]);
+  assert.deepEqual(distribute(3, []), []);
+  for (const [t, w] of [[1000, [33.3, 33.3, 33.4]], [137, [5, 1, 9, 2, 2, 7]], [1, [1, 1, 1, 1]]] as const) assert.equal(distribute(t, [...w]).reduce((a, b) => a + b, 0), t);
+});
+
+test("a total and a split per question fill every count: 500, 40 % men / 60 % women, age 10 / 20 / 30 / 40", () => {
+  const def = base();
+  let cells = done(addDimension([], def, null, G, O)).cells;
+  cells = done(setValuesOn(cells, def, table(cells), G, ["q_gender=3", "q_gender=4", "q_gender=5"], false, O)).cells;
+  cells = done(addDimension(cells, def, table(cells), A, O)).cells;
+  const t = table(cells);
+  assert.deepEqual(sharesOf(t), { [G]: { "q_gender=1": 50, "q_gender=2": 50 }, [A]: { "q_age=1": 25, "q_age=2": 25, "q_age=3": 25, "q_age=4": 25 } }, "the split the counts imply today");
+  const r = spreadTotal(cells, t, 500, { [G]: { "q_gender=1": 40, "q_gender=2": 60 }, [A]: { "q_age=1": 10, "q_age=2": 20, "q_age=3": 30, "q_age=4": 40 } });
+  assert.deepEqual(r.cells.map((c) => c.limit), [20, 40, 60, 80, 30, 60, 90, 120]);
+  assert.deepEqual([r.set, r.total], [8, 500]);
+  assert.deepEqual(sharesOf(table(r.cells)), { [G]: { "q_gender=1": 40, "q_gender=2": 60 }, [A]: { "q_age=1": 10, "q_age=2": 20, "q_age=3": 30, "q_age=4": 40 } }, "and reads back as typed");
+  assert.deepEqual(r.cells.map((c) => [c.id, c.when]), cells.map((c) => [c.id, c.when]), "only the counts change");
+  assert.deepEqual(spreadTotal(cells, t, 100).cells.map((c) => c.limit), [13, 13, 13, 13, 12, 12, 12, 12], "no split given: equal, and still exactly 100");
+  assert.deepEqual(spreadTotal(cells, t, 100, { [G]: { "q_gender=1": 3, "q_gender=2": 1 } }).cells.map((c) => c.limit), [19, 19, 19, 19, 6, 6, 6, 6], "shares are proportions: 3 to 1 is 75 / 25, and a question left out is equal");
+});
+
+test("with rows unticked the total is spread over the rows that are in the quota, and cells elsewhere are untouched", () => {
+  const def = base();
+  let cells = done(addDimension([], def, null, G, O)).cells;
+  cells = done(setValuesOn(cells, def, table(cells), G, ["q_gender=3", "q_gender=4", "q_gender=5"], false, O)).cells;
+  const crossed = done(addDimension(cells, def, table(cells), A, O));
+  let t = table(crossed.cells, def, { tables: [crossed.layout!] });
+  const cut = done(includeRows(crossed.cells, def, t, tableRows(t).filter((x) => x.labels[0] === "Male" && x.labels[1] !== "25–34").map((x) => x.key), false, O));
+  const or = { id: "or", label: "odd", limit: 30, limitType: "count", when: { type: "group", op: "or", children: [rule(G, "selected", 1), rule(A, "selected", 4)] } } as QuotaCell;
+  const pct = { ...cut.cells[4], limitType: "percent" as const, limit: 10 };
+  const all = [or, ...cut.cells.slice(0, 4), pct];
+  t = quotaMatrix({ cells: all }, def, { tables: [cut.layout!] }).tables[0];
+  const r = spreadTotal(all, t, 200);
+  assert.deepEqual(r.cells.map((c) => `${c.label}:${c.limit}${c.limitType === "percent" ? "%" : ""}`), ["odd:30", "Male · 25–34:50", "Female · 18–24:50", "Female · 25–34:50", "Female · 35–44:50", "Female · 45+:10%"]);
+  assert.deepEqual([r.set, r.total], [4, 200], "four counted rows share the 200; the percent cell and the cell written in Advanced are left as they are");
+});
+
+test("typing a row's or a column's total rescales its cells, keeping their proportions", () => {
+  const def = base();
+  let cells = done(addDimension([], def, null, A, O)).cells;
+  cells = cells.map((c, i) => ({ ...c, limit: [100, 50, 50, 0][i] }));
+  const ids = cells.map((c) => c.id);
+  assert.deepEqual(spreadOver(cells, ids, 400).map((c) => c.limit), [200, 100, 100, 0]);
+  assert.deepEqual(spreadOver(cells, ids.slice(0, 2), 30).map((c) => c.limit), [20, 10, 50, 0], "only the cells named");
+  assert.deepEqual(spreadOver(cells.map((c) => ({ ...c, limit: 0 })), ids, 10).map((c) => c.limit), [3, 3, 2, 2], "all zero: equal parts");
+  assert.deepEqual(spreadOver(cells, ["nope"], 10), cells);
+});
+
+test("a block copied from a spreadsheet is read as numbers, and what is not a number is skipped", () => {
+  assert.deepEqual(parseCountBlock("50\t60\t70\n80\t90\t100\n"), [[50, 60, 70], [80, 90, 100]]);
+  assert.deepEqual(parseCountBlock("50\r\n60\r\n\r\n"), [[50], [60]]);
+  assert.deepEqual(parseCountBlock("1,250\t 300 \t\tn/a\t-5\t12.0\t12.5"), [[1250, 300, null, null, null, 12, null]]);
+  assert.deepEqual(parseCountBlock("10;20;30"), [[10, 20, 30]]);
+  assert.deepEqual(parseCountBlock("10, 20, 30"), [[10, 20, 30]]);
+  assert.deepEqual(parseCountBlock("1 250"), [[1250]]);
+  assert.deepEqual(parseCountBlock("1,250"), [[1250]], "one number with a thousands separator, not two numbers");
+  assert.deepEqual(parseCountBlock("Male\t18–24\t40"), [[null, null, 40]]);
+  assert.deepEqual(parseCountBlock(""), []);
+});
+
+test("a pasted block lands on the boxes from where it was pasted; a number over a box that is not in the quota is not used", () => {
+  const def = base();
+  const cells = done(addDimension([], def, null, A, O)).cells;
+  const [a, b, c, d] = cells.map((x) => x.id);
+  const grid = [[a, b], [c, null], [d, null]];
+  const whole = applyCountBlock(cells, grid, [[10, 20], [30, 40], [50, null]]);
+  assert.deepEqual([whole.cells.map((x) => x.limit), whole.set, whole.skipped], [[10, 20, 30, 50], 4, 1]);
+  const from = applyCountBlock(cells, grid, [[7], [8], [9]], { row: 1, col: 0 });
+  assert.deepEqual([from.cells.map((x) => x.limit), from.set, from.skipped], [[50, 50, 7, 8], 2, 1], "pasted from the second box down: the third number falls off the end");
+  assert.deepEqual(applyCountBlock(cells, grid, []).cells, cells);
+  assert.deepEqual(whole.cells.map((x) => [x.id, x.label, x.when]), cells.map((x) => [x.id, x.label, x.when]));
 });

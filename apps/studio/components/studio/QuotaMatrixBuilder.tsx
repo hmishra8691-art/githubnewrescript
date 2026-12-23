@@ -2,7 +2,7 @@
 import React from "react";
 import {
   addDimension, addValue, changeValue, enforceQuota, filterRows, includeRows, matrixSources, matrixTotals, matrixWarnings, quotaCellRow, quotaFullSetting, quotaMatrix,
-  QUOTA_STATE_LABEL, removeDimension, setLimits, setQuotaFullAction, setValueOn, setValuesOn, sortRows, tableRows, withoutDismissed,
+  QUOTA_STATE_LABEL, removeDimension, setLimits, setQuotaFullAction, setValueOn, setValuesOn, sortRows, applyCountBlock, parseCountBlock, sharesOf, spreadOver, spreadTotal, tableRows, withoutDismissed,
   type MatrixDim, type MatrixEdit, type MatrixLayout, type MatrixRow, type MatrixSource, type MatrixTable, type MatrixValue, type RowSort, type StepInput, type VisualStep,
 } from "@rescript/engine";
 import type { Quota, QuotaCell } from "@rescript/schema";
@@ -32,8 +32,8 @@ const OPS = [
   { v: "gte", label: "≥ at least" }, { v: "gt", label: "> greater than" }, { v: "lte", label: "≤ at most" }, { v: "lt", label: "< less than" }, { v: "eq", label: "= equal to" }, { v: "between", label: "between" },
 ] as const;
 type Op = (typeof OPS)[number]["v"];
-interface TableUi { search: string; show: "all" | "included" | "excluded"; pick: Record<string, string[]>; sort: RowSort; dir: "asc" | "desc"; page: number; view: "list" | "grid"; bulk: string }
-const freshUi = (): TableUi => ({ search: "", show: "all", pick: {}, sort: "table", dir: "asc", page: 0, view: "list", bulk: "" });
+interface TableUi { search: string; show: "all" | "included" | "excluded"; pick: Record<string, string[]>; sort: RowSort; dir: "asc" | "desc"; page: number; /** unset: the cross-tab when the table has two axes, the rows otherwise */ view?: "list" | "grid"; bulk: string }
+const freshUi = (): TableUi => ({ search: "", show: "all", pick: {}, sort: "table", dir: "asc", page: 0, bulk: "" });
 
 export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout, dismissed, onDismiss, onRestoreNotes, onOpenAdvanced }: {
   quota: Quota; quotaIndex: number; counts: Record<string, number>;
@@ -111,6 +111,20 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
     const shownIncluded = shown.filter((r) => r.cell);
     const warnings = withoutDismissed(matrixWarnings(table, def), dismissed);
     const twoAxes = gridAxes(table);
+    /* two questions (or one grid) are shown as the grid they are, a count in every box; anything else as rows */
+    const view: "list" | "grid" = u.view ?? (twoAxes ? "grid" : "list");
+    const setCells = (label: string, next: QuotaCell[], said: string) => { s.labelNextEdit?.(label); s.update((d) => { d.quotas[quotaIndex].cells = next as never; }); setNote({ text: said, ok: true }); };
+    /* counts copied from a spreadsheet, pasted onto a box: the block lands from that box, right and down */
+    const paste = (grid: (string | null)[][], at: { row: number; col: number }) => (e: React.ClipboardEvent) => {
+      const text = e.clipboardData.getData("text/plain");
+      const block = parseCountBlock(text);
+      const numbers = block.flat().filter((n) => n !== null).length;
+      if (numbers < 2 && !/[\t\n]/.test(text.trim())) return;   // one number: an ordinary paste into the box
+      e.preventDefault();
+      const r = applyCountBlock(quota.cells, grid, block, at);
+      if (!r.set) { setNote({ text: "Nothing in what was pasted is a count for a box in this table.", ok: false }); return; }
+      setCells("paste quota counts", r.cells, `Pasted ${r.set} count${r.set === 1 ? "" : "s"}.${r.skipped ? ` ${r.skipped} number${r.skipped === 1 ? "" : "s"} fell on a box that is not in the quota (or past the edge) and ${r.skipped === 1 ? "was" : "were"} not used.` : ""}`);
+    };
     const head = (key: RowSort, text: string, cls = "") => (
       <th className={cls} aria-sort={u.sort === key ? (u.dir === "asc" ? "ascending" : "descending") : "none"}>
         <button className="qm-sort" data-testid={`qm-sort-${key}`} onClick={() => patchUi(table.id, { sort: key, dir: u.sort === key && u.dir === "asc" ? "desc" : "asc", page: 0 })}>{text}{u.sort === key ? (u.dir === "asc" ? " ▲" : " ▼") : ""}</button>
@@ -121,6 +135,11 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
     return (
       <div key={table.id} className="qm-table" data-testid="qm-table" data-table={table.dims.map((d) => d.code).join("x")}>
         {matrix.tables.length > 1 && <div className="flabel">Table {ti + 1} · {table.dims.map((d) => d.code).join(" × ")}</div>}
+        <p className="qm-summary" data-testid="qm-summary">
+          <strong>{totals.target}{totals.unlimited ? "+" : ""} completes</strong> across {totals.included} of {totals.rows} combination{totals.rows === 1 ? "" : "s"} of {table.dims.map((d) => d.text || d.code).join(" × ")}.
+          {totals.completed > 0 && <> {totals.completed} collected so far{totals.full ? `, ${totals.full} cell${totals.full === 1 ? "" : "s"} full` : ""}.</>}
+          {totals.unlimited > 0 && <> {totals.unlimited} cell{totals.unlimited === 1 ? " has" : "s have"} no limit.</>}
+        </p>
 
         {/* ---- the questions of this table, and their answers */}
         <div className="qm-dims">
@@ -137,21 +156,25 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
           </div>
         </div>
 
-        {/* ---- the toolbar: find rows, then act on the rows found */}
-        <div className="qm-tools" data-testid="qm-tools">
+        <PlanPanel key={`${table.id}:${table.dims.map((d) => d.values.filter((v) => v.on).map((v) => v.key).join(",")).join("|")}`} table={table} total={totals.target}
+          onApply={(total, shares) => { const r = spreadTotal(quota.cells, table, total, shares); setCells("fill quota counts", r.cells, `Counts filled: ${r.total} across ${r.set} ticked row${r.set === 1 ? "" : "s"}.`); }} />
+
+        {/* ---- the toolbar: find rows, then act on the rows found. Hidden for a small table, where there is nothing to find */}
+        {(all.length > 6 || u.search !== "" || u.show !== "all") && <div className="qm-tools" data-testid="qm-tools">
           <input className="input qm-search" placeholder="Search rows" aria-label="Search rows" data-testid="qm-search" value={u.search} onChange={(e) => patchUi(table.id, { search: e.target.value, page: 0 })} />
           <select className="select" aria-label="Which rows to show" data-testid="qm-show" value={u.show} onChange={(e) => patchUi(table.id, { show: e.target.value as TableUi["show"], page: 0 })}>
             <option value="all">All rows</option><option value="included">Ticked rows</option><option value="excluded">Unticked rows</option>
           </select>
           {table.dims.length > 1 && table.dims.map((d) => <PickFilter key={d.key} dim={d} picked={u.pick[d.key] ?? []} onPick={(keys) => patchUi(table.id, { pick: { ...u.pick, [d.key]: keys }, page: 0 })} />)}
+        </div>}
+        <div className="qm-bulk" data-testid="qm-bulk">
           {twoAxes && (
             <span className="qm-views" role="tablist" aria-label="How to show the table">
-              {(["list", "grid"] as const).map((v) => <button key={v} role="tab" aria-selected={u.view === v} className={`btn small ${u.view === v ? "primary" : ""}`} data-testid={`qm-view-${v}`} onClick={() => patchUi(table.id, { view: v })}>{v === "list" ? "Rows" : "Cross-tab"}</button>)}
+              {(["grid", "list"] as const).map((v) => <button key={v} role="tab" aria-selected={view === v} className={`btn small ${view === v ? "primary" : ""}`} data-testid={`qm-view-${v}`} onClick={() => patchUi(table.id, { view: v })}>{v === "list" ? "Rows" : "Cross-tab"}</button>)}
             </span>
           )}
-        </div>
-        <div className="qm-bulk" data-testid="qm-bulk">
           <span className="muted" data-testid="qm-shown">{shown.length === all.length ? `${all.length} row${all.length === 1 ? "" : "s"}` : `${shown.length} of ${all.length} rows shown`} · {shownIncluded.length} ticked</span>
+          <span className="muted qm-paste-hint">Counts can be pasted from Excel onto any count box.</span>
           <button className="btn small" data-testid="qm-include-shown" disabled={shownIncluded.length === shown.length} onClick={() => include(shown.filter((r) => !r.cell), true, "tick quota rows")}>Tick all {shown.length === all.length ? "" : "shown"}</button>
           <button className="btn small" data-testid="qm-exclude-shown" disabled={!shownIncluded.length} onClick={() => include(shownIncluded, false, "untick quota rows")}>Untick all {shown.length === all.length ? "" : "shown"}</button>
           <label className="qm-bulk-count">Set count
@@ -164,8 +187,9 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
         </div>
 
         {/* ---- the rows */}
-        {u.view === "grid" && twoAxes ? (
-          <CrossTab axes={twoAxes} table={table} counts={counts} onInclude={(row, on) => include([row], on, on ? "tick quota row" : "untick quota row")} onLimit={(id, v) => setCell(id, (c) => { c.limit = v; })} />
+        {view === "grid" && twoAxes ? (
+          <CrossTab axes={twoAxes} table={table} counts={counts} onInclude={(row, on) => include([row], on, on ? "tick quota row" : "untick quota row")} onLimit={(id, v) => setCell(id, (c) => { c.limit = v; })}
+            onPaste={paste} onSpread={(ids, total, what) => setCells("set quota total", spreadOver(quota.cells, ids, total), `${what} set to ${Math.max(0, Math.round(total))}: its ${ids.length} cell${ids.length === 1 ? "" : "s"} keep their proportions.`)} />
         ) : (
           <div className="table-wrap qm-wrap">
             <table className="qm-grid" data-testid="qm-rows">
@@ -185,7 +209,8 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
                       {cell && p ? (
                         <>
                           <td><input className="input qm-name" data-testid="qm-name" aria-label="Quota name" value={cell.label} onChange={(e) => setCell(cell.id, (c) => { c.label = e.target.value; })} /></td>
-                          <td className="num"><CountInput width={78} allowEmpty={false} value={cell.limit} data-testid="qm-count" onChange={(v) => setCell(cell.id, (c) => { c.limit = v ?? 0; })} />{cell.limitType === "percent" && <span className="muted"> %</span>}</td>
+                          <td className="num"><CountInput width={78} allowEmpty={false} value={cell.limit} data-testid="qm-count" onChange={(v) => setCell(cell.id, (c) => { c.limit = v ?? 0; })}
+                            onPaste={paste(shown.map((x) => [x.cell?.id ?? null]), { row: shown.indexOf(row), col: 0 })} />{cell.limitType === "percent" && <span className="muted"> %</span>}</td>
                           <td className="num mono" data-testid="qm-done">{p.current}</td>
                           <td className="num mono" data-testid="qm-left">{p.remainingToMaximum ?? "∞"}</td>
                           <td className="qm-c-bar"><div className="qbar"><div className={p.state === "FULL" ? "full" : ""} style={{ width: `${Math.min(100, p.pct ?? 0)}%` }} /></div><span className="mono muted" data-testid="qm-pct">{p.pct === null ? "no limit" : `${Math.round(p.pct)}%`}</span></td>
@@ -205,7 +230,7 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
             </table>
           </div>
         )}
-        {u.view !== "grid" && pages > 1 && (
+        {view !== "grid" && pages > 1 && (
           <div className="qm-pages" data-testid="qm-pages">
             <button className="btn small" data-testid="qm-prev" disabled={page === 0} onClick={() => patchUi(table.id, { page: page - 1 })}>← Previous</button>
             <span className="muted">Rows {page * PAGE + 1}–{Math.min(shown.length, page * PAGE + PAGE)} of {shown.length}</span>
@@ -450,36 +475,108 @@ function gridAxes(table: MatrixTable): Axes | null {
   }
   return null;
 }
-function CrossTab({ axes, counts, onInclude, onLimit }: { axes: Axes; table: MatrixTable; counts: Record<string, number>; onInclude: (row: MatrixRow, on: boolean) => void; onLimit: (cellId: string, v: number) => void }) {
+function CrossTab({ axes, counts, onInclude, onLimit, onPaste, onSpread }: {
+  axes: Axes; table: MatrixTable; counts: Record<string, number>;
+  onInclude: (row: MatrixRow, on: boolean) => void; onLimit: (cellId: string, v: number) => void;
+  onPaste: (grid: (string | null)[][], at: { row: number; col: number }) => (e: React.ClipboardEvent) => void;
+  /** a total typed for a row, a column or the whole table: its cells are rescaled to add up to it */
+  onSpread: (cellIds: string[], total: number, what: string) => void;
+}) {
   if (axes.cols.length > 40) return <div className="muted">Too many columns to show as a cross-tab ({axes.cols.length}). Use Rows.</div>;
+  const box = axes.rows.map((r) => axes.cols.map((c) => axes.find(r.key, c.key)));
+  const grid = box.map((line) => line.map((row) => row?.cell?.id ?? null));
+  const counted = (rows: (MatrixRow | undefined)[]) => rows.flatMap((x) => (x?.cell && x.cell.limitType === "count" ? [x.cell] : []));
+  const sum = (rows: (MatrixRow | undefined)[]) => counted(rows).reduce((n, c) => n + c.limit, 0);
+  const total = (rows: (MatrixRow | undefined)[], what: string, testid: string) => {
+    const cells = counted(rows);
+    return cells.length
+      ? <TotalInput value={sum(rows)} testid={testid} label={`${what}: type a number and press Enter to rescale its cells`} onCommit={(v) => onSpread(cells.map((c) => c.id), v, what)} />
+      : <span className="muted">–</span>;
+  };
   return (
     <div className="table-wrap qm-wrap">
       <table className="qm-grid qm-xtab" data-testid="qm-xtab">
-        <thead><tr><th>{axes.rowTitle} <span className="muted">↓</span> · {axes.colTitle} <span className="muted">→</span></th>{axes.cols.map((c) => <th key={c.key}>{c.label}</th>)}<th className="num">Total</th></tr></thead>
+        <thead><tr><th>{axes.rowTitle} <span className="muted">↓</span> · {axes.colTitle} <span className="muted">→</span></th>{axes.cols.map((c) => <th key={c.key}>{c.label}</th>)}<th>Total</th></tr></thead>
         <tbody>
-          {axes.rows.map((r) => {
-            let sum = 0;
-            return (
-              <tr key={r.key}>
-                <th scope="row">{r.label}</th>
-                {axes.cols.map((c) => {
-                  const row = axes.find(r.key, c.key);
-                  if (!row) return <td key={c.key} className="muted">–</td>;
-                  const cell = row.cell;
-                  if (cell && cell.limitType === "count") sum += cell.limit;
-                  return (
-                    <td key={c.key} className={`qm-x ${cell ? "" : "off"}`} data-testid="qm-x" data-x={`${r.label} · ${c.label}`} data-included={cell ? "1" : "0"}>
-                      <input type="checkbox" data-testid="qm-x-include" aria-label={`Include ${r.label}, ${c.label}`} checked={!!cell} onChange={(e) => onInclude(row, e.target.checked)} />
-                      {cell ? <><CountInput width={66} allowEmpty={false} value={cell.limit} data-testid="qm-x-count" onChange={(v) => onLimit(cell.id, v ?? 0)} /><span className="mono muted qm-x-done">{counts[cell.id] ?? 0} done</span></> : <span className="muted">out</span>}
-                    </td>
-                  );
-                })}
-                <td className="num mono">{sum}</td>
-              </tr>
-            );
-          })}
+          {axes.rows.map((r, ri) => (
+            <tr key={r.key}>
+              <th scope="row">{r.label}</th>
+              {axes.cols.map((c, ci) => {
+                const row = box[ri][ci];
+                if (!row) return <td key={c.key} className="muted">–</td>;
+                const cell = row.cell;
+                return (
+                  <td key={c.key} className={`qm-x ${cell ? "" : "off"}`} data-testid="qm-x" data-x={`${r.label} · ${c.label}`} data-included={cell ? "1" : "0"}>
+                    <input type="checkbox" data-testid="qm-x-include" aria-label={`Include ${r.label}, ${c.label}`} checked={!!cell} onChange={(e) => onInclude(row, e.target.checked)} />
+                    {cell ? <><CountInput width={66} allowEmpty={false} value={cell.limit} data-testid="qm-x-count" aria-label={`Count for ${r.label}, ${c.label}`} onChange={(v) => onLimit(cell.id, v ?? 0)} onPaste={onPaste(grid, { row: ri, col: ci })} /><span className="mono muted qm-x-done">{counts[cell.id] ?? 0} done</span></> : <span className="muted">out</span>}
+                  </td>
+                );
+              })}
+              <td className="qm-x-total" data-testid="qm-x-rowtotal" data-x={r.label}>{total(box[ri], `${r.label} total`, "qm-x-rowtotal-input")}</td>
+            </tr>
+          ))}
         </tbody>
+        <tfoot><tr>
+          <td>Total</td>
+          {axes.cols.map((c, ci) => <td key={c.key} className="qm-x-total" data-testid="qm-x-coltotal" data-x={c.label}>{total(box.map((line) => line[ci]), `${c.label} total`, "qm-x-coltotal-input")}</td>)}
+          <td className="qm-x-total" data-testid="qm-x-grandtotal">{total(box.flat(), "The table's total", "qm-x-grandtotal-input")}</td>
+        </tr></tfoot>
       </table>
     </div>
+  );
+}
+
+/** A total that is typed whole and then applied (on Enter or on leaving the box): rescaling on every keystroke would rescale to "3" on the way to "300". */
+function TotalInput({ value, testid, label, onCommit }: { value: number; testid: string; label: string; onCommit: (v: number) => void }) {
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const commit = () => { if (draft === null) return; const v = Number(draft); setDraft(null); if (draft.trim() !== "" && Number.isFinite(v) && v >= 0 && Math.round(v) !== value) onCommit(Math.round(v)); };
+  return <input className="input qm-total-input" type="number" min={0} inputMode="numeric" data-testid={testid} aria-label={label} title="Type a total and press Enter: the counts in it are rescaled to add up to it"
+    value={draft ?? String(value)} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } if (e.key === "Escape") setDraft(null); }} />;
+}
+
+/**
+ * COUNTS FROM A TOTAL (2026-12-26). "500 completes, half men and half women, a quarter in each age group" is how a
+ * quota is specified; typing forty counts is how it used to be entered. Here the total and the split per question
+ * are typed, and the counts are worked out so that they add up exactly (engine `spreadTotal`). The split shown at
+ * first is the one the table's counts already imply. Nothing is stored for this panel: it writes counts, and that
+ * is all.
+ */
+function PlanPanel({ table, total, onApply }: { table: MatrixTable; total: number; onApply: (total: number, shares: Record<string, Record<string, number>>) => void }) {
+  const [n, setN] = React.useState(String(total || ""));
+  const [shares, setShares] = React.useState<Record<string, Record<string, string>>>(() => Object.fromEntries(Object.entries(sharesOf(table)).map(([d, m]) => [d, Object.fromEntries(Object.entries(m).map(([k, v]) => [k, String(v)]))])));
+  const num = (x: string | undefined) => { const v = Number(x); return Number.isFinite(v) && v > 0 ? v : 0; };
+  /* a count changed by hand, or pasted, changes the total: the box follows it */
+  React.useEffect(() => { setN(String(total || "")); }, [total]);
+  const dims = table.dims.map((d) => ({ d, on: d.values.filter((v) => v.on) })).filter((x) => x.on.length > 0);
+  const sums = Object.fromEntries(dims.map(({ d, on }) => [d.key, Math.round(on.reduce((a, v) => a + num(shares[d.key]?.[v.key]), 0) * 10) / 10]));
+  const ready = num(n) > 0 && dims.length > 0 && table.cells.size > 0 && dims.every(({ d }) => sums[d.key] > 0);
+  /* equal shares to one decimal; what rounding leaves over goes to the first, so they still read as 100 */
+  const equal = (key: string, on: MatrixValue[]) => { const each = Math.floor(1000 / on.length) / 10; const first = Math.round((100 - each * (on.length - 1)) * 10) / 10; setShares((s) => ({ ...s, [key]: Object.fromEntries(on.map((v, i) => [v.key, String(i === 0 ? first : each)])) })); };
+  if (!dims.length) return null;
+  return (
+    <details className="qm-plan" data-testid="qm-plan" open={table.cells.size > 0 && dims.some(({ on }) => on.length > 1)}>
+      <summary><strong>Fill the counts from a total</strong> <span className="muted">type how many completes and how they split; the counts are worked out to add up exactly</span></summary>
+      <div className="qm-plan-body">
+        <label className="qm-plan-total">Total completes
+          <input className="input" style={{ width: 110 }} type="number" min={0} inputMode="numeric" data-testid="qm-plan-total" value={n} onChange={(e) => setN(e.target.value)} />
+        </label>
+        {dims.map(({ d, on }) => (
+          <div key={d.key} className="qm-plan-dim" data-testid="qm-plan-dim" data-dim={d.code}>
+            <span className="qm-plan-name"><strong>{d.code}</strong> split</span>
+            {on.map((v) => (
+              <label key={v.key} className="qm-plan-share">{v.label}
+                <input className="input" style={{ width: 84 }} type="number" min={0} step="any" inputMode="decimal" data-testid="qm-plan-share" data-value={v.label} aria-label={`Share of ${v.label}, in percent`} value={shares[d.key]?.[v.key] ?? ""} onChange={(e) => setShares((s) => ({ ...s, [d.key]: { ...(s[d.key] ?? {}), [v.key]: e.target.value } }))} />%
+              </label>
+            ))}
+            <button className="btn small" data-testid="qm-plan-equal" onClick={() => equal(d.key, on)}>Equal</button>
+            <span className={`qm-plan-sum ${Math.abs(sums[d.key] - 100) <= 0.15 ? "muted" : "warn"}`} data-testid="qm-plan-sum">{Math.abs(sums[d.key] - 100) <= 0.15 ? "= 100%" : sums[d.key] > 0 ? `adds to ${sums[d.key]}%: used as proportions` : "give at least one share"}</span>
+          </div>
+        ))}
+        <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button className="btn small primary" data-testid="qm-plan-apply" disabled={!ready} onClick={() => onApply(num(n), Object.fromEntries(dims.map(({ d, on }) => [d.key, Object.fromEntries(on.map((v) => [v.key, num(shares[d.key]?.[v.key])]))])))}>Fill {table.cells.size} count{table.cells.size === 1 ? "" : "s"}</button>
+          <span className="muted" style={{ fontSize: 12.5 }}>Only ticked rows get a count, and every count can still be changed by hand afterwards.</span>
+        </div>
+      </div>
+    </details>
   );
 }

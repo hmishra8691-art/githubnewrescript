@@ -2924,6 +2924,63 @@ exit hook), `quotaMatrix.ts` (`setValuesOn`, multi-value filter); Studio `ExitRu
 - **Quota Builder:** everything on 0392's "Not done" list still stands except the one-value filter.
 - The Help text that describes where things are was not checked for the new tab beyond the menu list it reads.
 
+## Quota counts from a total, a cross-tab you can type totals into, and paste from Excel (26 December, 0394)
+
+The owner asked how the quota screen could be easier, and to build what would matter most. Three things, all about
+the same step: getting the counts in. Before this a quota of forty cells was forty numbers typed one by one.
+
+**1. Fill the counts from a total.** Above each table: "Total completes" and, per question, the share of each
+ticked answer in percent. "Fill N counts" works every count out so that they add up to the total exactly (a row's
+part is the product of its answers' shares; the units rounding leaves over go to the rows that lost most). 500
+completes, 40 / 60 by gender and 10 / 20 / 30 / 40 by age gives 20, 40, 60, 80, 30, 60, 90, 120. The shares shown
+at first are the ones the table's counts already imply, so an existing quota reads back as its own split. "Equal"
+sets a question's answers to equal shares. Shares that do not add to 100 are used as proportions, and the panel
+says so. Only ticked rows counted in completes are filled; unticked rows, percent cells and cells written in
+Advanced Logic are left alone.
+
+**2. The cross-tab is the first view, and its totals can be typed.** A table with two questions (or one grid
+question) now opens as the cross-tab: one question down, one across, a tick and a count in every box. Each row
+total, each column total and the grand total is a box: type a number and press Enter, and the counts in that row,
+column or table are rescaled to add up to it, keeping their proportions (100 / 50 retyped as 300 becomes
+200 / 100; counts that were all zero share it equally). "Rows" is one click away and is still the view for one
+question or three and more.
+
+**3. Paste from a spreadsheet.** A block of numbers copied from Excel or Google Sheets and pasted onto any count
+box lands from that box, right and down, in the cross-tab; in the row view a column lands down the rows. A number
+that falls on an unticked box or past the edge is not used, and the screen says how many were not: a paste never
+ticks a row or adds a cell. A cell that is not a whole number changes nothing. Pasting a single number is an
+ordinary paste.
+
+**Also:** one sentence above each table says what the quota is ("500 completes across 8 of 8 combinations of
+Gender × Age group", with what has been collected and how many cells are full); and search, the show filter and
+the per-question filters are hidden for a table of six rows or fewer, where there is nothing to find.
+
+Nothing is stored for any of this: all three write the count of existing cells and nothing else. No cell's id,
+name or condition changes, so counters are untouched.
+
+Files: engine `quotaMatrix.ts` (`distribute`, `sharesOf`, `spreadTotal`, `spreadOver`, `parseCountBlock`,
+`applyCountBlock`); Studio `QuotaMatrixBuilder.tsx`, styles; `scripts/quota-visual-test.mjs`. No migration, no
+route, no runtime change.
+
+**Not done** (the rest of the list given to the owner)
+
+- **Ready-made starting points** ("Gender × Age" in one click).
+- **Fix-it buttons on warnings**, and adding the quota check automatically when the first cell is made.
+- **Number ranges typed in one go** ("18-24, 25-34, 45+").
+- **Pace** ("fills in about two days").
+- **Pasting names or whole rows**: a paste carries counts only. Row and column headings copied along with the
+  numbers are skipped as non-numbers, which shifts nothing but also matches nothing by name: the block lands by
+  position.
+- **Copying the table out** to a spreadsheet.
+- **A split that differs by row** (40 % of men are 18–24 but 20 % of women): the panel's split is one per
+  question. Different rows are set by typing the row totals, or by pasting.
+- **Percent cells** are not filled by the total; they keep reading the quota's target total.
+- **The paste was tested by sending a paste event** with tab- and line-separated text to the box in Chromium. A
+  real copy from Excel or Google Sheets on Windows or a Mac was not tried here; they put the same plain text on
+  the clipboard, but that was not verified with those programs.
+- Not tested with real respondents or a database; this patch changes how counts are typed, not how they are
+  counted.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3060,3 +3117,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 23 December, 0391: engine 3,152 (`quotaVisual.test.ts` 26, six new; `listFillVisual.test.ts` 8 new, the real allocation engine deciding on what the builder wrote); Studio 1,552 (`visual/prefs.test.ts` 3 new); Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (three times); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 33 (run twice on the final build; mouse drag, touch drag by CDP touch events, reorder, numbers/dates/text/none/all, notes set aside, editor remembered, 820 px and 390 px), `listfill-visual-test.mjs` 16 (run three times), `quota-dashboard-test.mjs` 16, `listfill-simple-test.mjs` 5, the Studio half of `listfill-least-test.mjs` (3; its runtime half needs the respondent app, not running). Screenshots at 1,700, 820 and 390 px were looked at. Not run: runtime suite and other packages (nothing they cover changed); any real touch device; anything against a database.
 - 24 December, 0392: engine 3,168 (`quotaMatrix.test.ts` 16 new: the real quota engine counting and stopping on option, grid, number, multi-field, hidden and calculated cells; `quotaVisual.test.ts` 26, updated for ≥ / > labels); Studio 1,553 (`visual/prefs.test.ts` 4, one new); Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (four times); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 17 (rewritten; run twice on the final build), `quota-dashboard-test.mjs` 16, `listfill-visual-test.mjs` 16, `listfill-simple-test.mjs` 5. Screenshots of the row view, the cross-tab, the grid, the number conditions, an existing quota and 390 px were looked at. Not run: runtime suite and other packages; anything against a database; any deployed survey.
 - 25 December, 0393: full run: schema 20, engine 3,181 (`exitRules.test.ts` 12 new: every one walks a respondent through start, answer, advance; `quotaMatrix.test.ts` 17, one new), import 249, renderer 24, Studio 1,553, runtime 183; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, Studio on its production server and the respondent app's preview on its own: `exit-rules-test.mjs` 11 (rules made on the screen, then 15 respondents walked through the real runner with the definition the Studio produced: three vendors, no vendor, a value on the link; completed, screened out, quota full), `vendor-setup-test.mjs` 10 (existing, unchanged), `quota-visual-test.mjs` 18 (one new section: several answers ticked per question), `quota-dashboard-test.mjs` 16, `listfill-visual-test.mjs` 16. Not run: any deployed survey, any database, a signed vendor exit with rules, the sign-in portal path.
+- 26 December, 0394: engine 3,187 (`quotaMatrix.test.ts` 23, six new: exact distribution, total and split, unticked rows, row and column totals, reading a pasted block, applying it); Studio 1,553; Studio type-checks; `pnpm audit:code` passes; Studio production build (twice); browser on the production server's sandbox: `quota-visual-test.mjs` 22 (four new: cross-tab by default with the summary sentence, 500 split 40/60 × 10/20/30/40, row / column / grand totals typed, paste into the cross-tab and into the row view; run twice on the final build), `quota-dashboard-test.mjs` 16. Screenshots looked at. Not run: runtime suite and the redirect browser test (nothing they cover changed); a real copy from Excel; anything against a database.

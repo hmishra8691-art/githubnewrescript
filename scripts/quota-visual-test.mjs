@@ -37,7 +37,7 @@ const def = {
   ],
   embeddedData: [{ name: "SEGMENT", label: "Customer segment" }],
   calculations: [{ id: "c1", targetVariable: "INDEX", label: "Purchase index", expression: "1", dataType: "numeric" }],
-  quotas: [empty("q_main", "Main"), empty("q_grid_quota", "Ratings"), empty("q_num", "Ages"), empty("q_var", "Segments"),
+  quotas: [empty("q_main", "Main"), empty("q_grid_quota", "Ratings"), empty("q_num", "Ages"), empty("q_var", "Segments"), empty("q_plan", "Plan"),
     { id: "q_legacy", name: "Legacy", mode: "hard", onFull: { kind: "terminate" }, countStatus: ["complete"], cells: LEGACY }],
   flow: [{ type: "page", id: "p1", title: "Page 1", questionIds: ["q_gender", "q_age", "q_region", "q_brands", "q_years", "q_grid", "q_rank"] }, { type: "end", id: "e1", status: "complete" }],
 };
@@ -49,19 +49,23 @@ await page.route("**/api/surveys/sandbox/quotas?environment=*", (route) => route
 await h.loadDef(def);
 
 const card = (id) => `[data-quota-logic-id="${id}"]`;
-const main = card("q_main"), legacy = card("q_legacy"), ratings = card("q_grid_quota"), ages = card("q_num"), segs = card("q_var");
+const main = card("q_main"), legacy = card("q_legacy"), ratings = card("q_grid_quota"), ages = card("q_num"), segs = card("q_var"), plan = card("q_plan");
+/* a table with two axes opens as a cross-tab; the checks that read rows ask for the row view first */
+const listView = async (scope = "") => { for (const b of await page.$$(`${scope} [data-testid="qm-view-list"][aria-selected="false"]`)) await b.click(); };
 const openLogic = async () => {
   await h.goTab("JSON");   // leave the Quotas screen first, so this is always a fresh visit to it
   await h.goTab("Quotas");
   await page.waitForSelector('[data-testid="quota-dashboard"]');
   await page.click('[data-testid="quota-open-logic"]');
   await page.waitForSelector(main);
+  await page.waitForTimeout(100);
+  await listView();
 };
 const fullDef = () => h.readDef();
 const quota = async (id) => (await fullDef()).quotas.find((q) => q.id === id);
 const labels = (q) => q.cells.map((c) => c.label);
 const texts = (sel) => page.$$eval(sel, (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
-const rows = (scope) => page.$$eval(`${scope} [data-testid="qm-row"]`, (els) => els.map((e) => `${e.dataset.included === "1" ? "✓" : "–"} ${e.dataset.row}`));
+const rows = async (scope) => { await listView(scope); return page.$$eval(`${scope} [data-testid="qm-row"]`, (els) => els.map((e) => `${e.dataset.included === "1" ? "✓" : "–"} ${e.dataset.row}`)); };
 const row = (scope, name) => `${scope} [data-testid="qm-row"][data-row="${name}"]`;
 const value = (scope, dim, name) => `${scope} [data-testid="qm-dim"][data-dim="${dim}"] [data-testid="qm-value"][data-value="${name}"]`;
 const shot = async (scope, name) => { if (shots) await page.locator(scope).screenshot({ path: `${shots}/${name}.png` }); };
@@ -240,8 +244,68 @@ assert.equal((await rows(main)).length, 8);
 assert.equal(await page.inputValue(`${row(main, "Male · 18–24")} [data-testid="qm-count"]`), "495", "33 × 5 regions × 3 brands, added back together");
 ok("taking questions out again merges the rows and adds their counts");
 
+/* ------------------------------------------------------------ counts from a total, totals that can be typed, paste */
+console.log("\nCOUNTS FROM A TOTAL, TYPED TOTALS, PASTE FROM A SPREADSHEET");
+const pv = (d, n) => `${plan} [data-testid="qm-dim"][data-dim="${d}"] [data-testid="qm-value"][data-value="${n}"] [data-testid="qm-value-check"]`;
+const share = (d, n) => `${plan} [data-testid="qm-plan-dim"][data-dim="${d}"] [data-testid="qm-plan-share"][data-value="${n}"]`;
+const box = (name) => `${plan} [data-testid="qm-x"][data-x="${name}"]`;
+const boxes = () => page.$$eval(`${plan} [data-testid="qm-x"]`, (els) => els.map((e) => (e.dataset.included === "1" ? e.querySelector('[data-testid="qm-x-count"]').value : "out")));
+const pasteInto = (sel, text) => page.$eval(sel, (el, t) => { const dt = new DataTransfer(); dt.setData("text/plain", t); el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); }, text);
+await page.selectOption(`${plan} [data-testid="qm-start-select"]`, "q_gender");
+assert.equal(await page.$(`${plan} [data-testid="qm-tools"]`), null, "a five-row table has no search or filters to wade through");
+for (const v of ["Other", "Prefer not to say", "Not specified"]) await page.uncheck(pv("Q1", v));
+await page.selectOption(`${plan} [data-testid="qm-cross"]`, "q_age");
+await page.waitForSelector(`${plan} [data-testid="qm-xtab"]`);
+assert.equal(await page.getAttribute(`${plan} [data-testid="qm-view-grid"]`, "aria-selected"), "true");
+assert.match((await texts(`${plan} [data-testid="qm-summary"]`))[0], /400 completes across 8 of 8 combinations of What is your gender\? × Age group/);
+ok("two questions open as the cross-tab, with one sentence above it saying what the quota is; a small table shows no search or filters");
+
+assert.deepEqual(await page.$$eval(`${plan} [data-testid="qm-plan-share"]`, (els) => els.map((e) => e.value)), ["50", "50", "25", "25", "25", "25"]);
+await page.fill(`${plan} [data-testid="qm-plan-total"]`, "500");
+await page.fill(share("Q1", "Male"), "40");
+assert.match((await texts(`${plan} [data-testid="qm-plan-dim"][data-dim="Q1"] [data-testid="qm-plan-sum"]`))[0], /adds to 90%: used as proportions/);
+await page.fill(share("Q1", "Female"), "60");
+for (const [v, p] of [["18–24", 10], ["25–34", 20], ["35–44", 30], ["45+", 40]]) await page.fill(share("Q2", v), String(p));
+assert.deepEqual(await texts(`${plan} [data-testid="qm-plan-sum"]`), ["= 100%", "= 100%"]);
+await page.click(`${plan} [data-testid="qm-plan-apply"]`);
+assert.deepEqual(await boxes(), ["20", "40", "60", "80", "30", "60", "90", "120"]);
+assert.match((await texts(`${plan} [data-testid="qm-note"]`))[0], /Counts filled: 500 across 8 ticked rows/);
+assert.match((await texts(`${plan} [data-testid="qm-summary"]`))[0], /^500 completes/);
+if (shots) await page.locator(plan).screenshot({ path: `${shots}/plan.png` });
+ok("500 completes, 40 / 60 by gender and 10 / 20 / 30 / 40 by age: eight counts worked out, adding up to exactly 500");
+
+await page.fill(`${plan} [data-testid="qm-x-rowtotal"][data-x="Male"] input`, "400");
+await page.press(`${plan} [data-testid="qm-x-rowtotal"][data-x="Male"] input`, "Enter");
+assert.deepEqual(await boxes(), ["40", "80", "120", "160", "30", "60", "90", "120"]);
+await page.fill(`${plan} [data-testid="qm-x-coltotal"][data-x="18–24"] input`, "140");
+await page.press(`${plan} [data-testid="qm-x-coltotal"][data-x="18–24"] input`, "Tab");
+assert.deepEqual(await boxes(), ["80", "80", "120", "160", "60", "60", "90", "120"]);
+await page.fill(`${plan} [data-testid="qm-x-grandtotal"] input`, "77");
+await page.press(`${plan} [data-testid="qm-x-grandtotal"] input`, "Enter");
+assert.equal((await boxes()).reduce((a, b) => a + Number(b), 0), 77);
+ok("a total typed for a row, a column or the whole table rescales the counts in it, keeping their proportions and adding up exactly");
+
+await pasteInto(`${box("Male · 18–24")} [data-testid="qm-x-count"]`, "10\t20\t30\t40\r\n50\t60\t70\t80\r\n");
+assert.deepEqual(await boxes(), ["10", "20", "30", "40", "50", "60", "70", "80"]);
+assert.match((await texts(`${plan} [data-testid="qm-note"]`))[0], /Pasted 8 counts\./);
+await pasteInto(`${box("Female · 25–34")} [data-testid="qm-x-count"]`, "1\t2\t3\t4");
+assert.deepEqual(await boxes(), ["10", "20", "30", "40", "50", "1", "2", "3"]);
+assert.match((await texts(`${plan} [data-testid="qm-note"]`))[0], /Pasted 3 counts\. 1 number fell on a box that is not in the quota \(or past the edge\) and was not used/);
+await page.uncheck(`${box("Male · 45+")} [data-testid="qm-x-include"]`);
+await pasteInto(`${box("Male · 18–24")} [data-testid="qm-x-count"]`, "100\t200\t300\t400\n500\tn/a\t700\t800");
+assert.deepEqual(await boxes(), ["100", "200", "300", "out", "500", "1", "700", "800"], "a number over an unticked box ticks nothing; a cell that is not a number changes nothing");
+await page.click(`${plan} [data-testid="qm-view-list"]`);
+await pasteInto(`${row(plan, "Male · 25–34")} [data-testid="qm-count"]`, "11\n12\n13");
+assert.deepEqual(await page.$$eval(`${plan} [data-testid="qm-row"]`, (els) => els.map((e) => (e.dataset.included === "1" ? e.querySelector('[data-testid="qm-count"]').value : "out"))), ["100", "11", "12", "out", "500", "1", "700", "800"], "in the row view a pasted column goes down the rows, and stops at an unticked one without ticking it");
+await pasteInto(`${row(plan, "Male · 18–24")} [data-testid="qm-count"]`, "42");
+q = await quota("q_plan");
+assert.deepEqual(q.cells.map((c) => `${c.label}:${c.limit}`), ["Male · 18–24:100", "Male · 25–34:11", "Male · 35–44:12", "Female · 18–24:500", "Female · 25–34:1", "Female · 35–44:700", "Female · 45+:800"]);
+assert.ok(q.cells.every((c) => c.when.type === "group" && c.when.children.length === 2), "only counts were written");
+ok("a block copied from a spreadsheet lands from the box it is pasted on, right and down, in the cross-tab and in the row view; a single number is an ordinary paste");
+
 /* ------------------------------------------------------------ grid */
 console.log("\nA GRID QUESTION: ROWS × COLUMNS");
+await openLogic();
 await page.selectOption(`${ratings} [data-testid="qm-start-select"]`, "q_grid");
 assert.equal((await rows(ratings)).length, 12);
 assert.deepEqual((await rows(ratings)).slice(0, 2), ["✓ Brand A: Excellent", "✓ Brand A: Good"]);
@@ -368,6 +432,7 @@ assert.equal(await page.getAttribute(`${main} [data-testid="quota-mode-advanced"
 await page.locator(`${main} > .card`).first().locator("input").first().fill("Young men");
 await page.click(`${main} [data-testid="quota-add-cell"]`);
 await page.click(`${main} [data-testid="quota-mode-visual"]`);
+await listView(main);
 assert.equal(await page.inputValue(`${row(main, "Male · 18–24")} [data-testid="qm-name"]`), "Young men");
 assert.equal((await page.$$(`${main} [data-testid="qm-everyone-cell"]`)).length, 1);
 await page.click(`${legacy} [data-testid="qm-open-advanced"]`);
