@@ -539,3 +539,112 @@ export function enforceQuota(def: FlowDef, quotaId: string, ids: (prefix: string
   if (!q || checksOf(def, quotaId).length) return null;
   return placeCheck(def as SurveyDefinition, [q], { kind: q.onFull.kind, ...(q.onFull.url ? { url: q.onFull.url } : {}) }, ids as never);
 }
+
+/* ------------------------------------------------------------ counts from a total (2026-12-26) */
+
+/**
+ * Whole numbers that add up to exactly `total`, in proportion to `weights` (largest remainder: each gets its
+ * share rounded down, and the units left over go to the ones that lost most by the rounding, earlier first on a
+ * tie). Weights that are all zero are treated as equal. Negative or non-numeric weights count as zero.
+ */
+export function distribute(total: number, weights: readonly number[]): number[] {
+  const t = Math.max(0, Math.round(Number.isFinite(total) ? total : 0));
+  if (!weights.length) return [];
+  let w = weights.map((x) => (Number.isFinite(x) && x > 0 ? x : 0));
+  let sum = w.reduce((a, b) => a + b, 0);
+  if (sum <= 0) { w = w.map(() => 1); sum = w.length; }
+  const raw = w.map((x) => (t * x) / sum);
+  const out = raw.map(Math.floor);
+  let left = t - out.reduce((a, b) => a + b, 0);
+  const order = raw.map((x, i) => ({ i, r: x - out[i] })).sort((a, b) => b.r - a.r || a.i - b.i);
+  for (const { i } of order) { if (left <= 0) break; out[i]++; left--; }
+  return out;
+}
+
+/** Per question, the share of each of its answers, in any unit (percent, or just weights): `shares[dimKey][valueKey]`. An answer left out counts as zero; a question left out is split equally. */
+export type MatrixShares = Record<string, Record<string, number>>;
+
+/**
+ * The shares a table's counts imply today: for each question, each answer's part of the total, in percent. This is
+ * what the planning panel shows before anything is typed, so "50 / 50" reads back as 50 / 50. With no counts yet,
+ * every answer of a question gets the same share.
+ */
+export function sharesOf(table: MatrixTable): MatrixShares {
+  const rows = tableRows(table).filter((r) => r.cell && r.cell.limitType === "count");
+  const total = rows.reduce((n, r) => n + Math.max(0, r.cell!.limit), 0);
+  const out: MatrixShares = {};
+  table.dims.forEach((d, at) => {
+    const on = d.values.filter((v) => v.on);
+    out[d.key] = {};
+    for (const v of on) {
+      const part = rows.filter((r) => stepKey(r.steps[at]) === v.key).reduce((n, r) => n + Math.max(0, r.cell!.limit), 0);
+      out[d.key][v.key] = total > 0 ? Math.round((part / total) * 1000) / 10 : Math.round(1000 / Math.max(1, on.length)) / 10;
+    }
+  });
+  return out;
+}
+
+/**
+ * Fill the table's counts from one total and a split per question. A row's part is the product of its answers'
+ * shares (40 % of 500 are women, a quarter of them 25–34: 50), taken over the rows that are ticked, so the counts
+ * always add up to the total exactly whatever has been unticked. Only cells counted in completes are set; a cell
+ * limited in percent, and every cell outside the table, is left alone.
+ */
+export function spreadTotal(all: readonly QuotaCell[], table: MatrixTable, total: number, shares: MatrixShares = {}): { cells: QuotaCell[]; set: number; total: number } {
+  const rows = tableRows(table).filter((r) => r.cell && r.cell.limitType === "count");
+  const weight = (r: MatrixRow) => table.dims.reduce((w, d, at) => {
+    const s = shares[d.key];
+    if (!s) return w;
+    const x = s[stepKey(r.steps[at])];
+    return w * (Number.isFinite(x) && x > 0 ? x : 0);
+  }, 1);
+  const counts = distribute(total, rows.map(weight));
+  const by = new Map(rows.map((r, i) => [r.cell!.id, counts[i]] as const));
+  return { cells: all.map((c) => (by.has(c.id) ? { ...c, limit: by.get(c.id)! } : c)), set: rows.length, total: counts.reduce((a, b) => a + b, 0) };
+}
+
+/**
+ * Make some cells add up to a total: what typing into a row's or a column's total does. Their counts keep their
+ * proportions (100 / 50 retyped as 300 becomes 200 / 100); cells that were all zero share it equally.
+ */
+export function spreadOver(all: readonly QuotaCell[], cellIds: readonly string[], total: number): QuotaCell[] {
+  const ids = cellIds.filter((id) => all.some((c) => c.id === id && c.limitType === "count"));
+  const now = ids.map((id) => Math.max(0, all.find((c) => c.id === id)!.limit));
+  const next = distribute(total, now);
+  const by = new Map(ids.map((id, i) => [id, next[i]] as const));
+  return all.map((c) => (by.has(c.id) ? { ...c, limit: by.get(c.id)! } : c));
+}
+
+/**
+ * A block of counts copied from a spreadsheet: rows on lines, columns separated by tabs (or by semicolons or
+ * commas when there are no tabs). A number may carry spaces or thousands separators ("1,250" in a tab-separated
+ * block, "1 250"). Anything that is not a whole number of zero or more is `null`: that box is skipped, not zeroed.
+ */
+export function parseCountBlock(text: string): (number | null)[][] {
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  if (!lines.length) return [];
+  const sep = lines.some((l) => l.includes("\t")) ? "\t" : lines.some((l) => l.includes(";")) ? ";" : lines.some((l) => /,\s*\d/.test(l) && !/^\s*\d{1,3}(,\d{3})+\s*$/.test(l)) ? "," : "\t";
+  return lines.map((line) => line.split(sep).map((raw) => {
+    const s = raw.trim().replace(/[\s\u00a0\u202f]/g, "").replace(sep === "," ? /$^/ : /,(?=\d{3}(\D|$))/g, "");
+    if (!/^\d+(\.0+)?$/.test(s)) return null;
+    const n = Number(s);
+    return Number.isSafeInteger(n) ? n : null;
+  }));
+}
+
+/**
+ * Put a pasted block onto a grid of cells, its top-left number landing on `at`. `grid[r][c]` is the id of the
+ * cell in that box, or null for a box that is not in the quota. Numbers that fall on such a box, or outside the
+ * grid, are not used, and how many is reported: a paste never ticks a row or adds a cell by itself.
+ */
+export function applyCountBlock(all: readonly QuotaCell[], grid: readonly (readonly (string | null)[])[], block: readonly (readonly (number | null)[])[], at: { row: number; col: number } = { row: 0, col: 0 }): { cells: QuotaCell[]; set: number; skipped: number } {
+  const by = new Map<string, number>();
+  let skipped = 0;
+  block.forEach((line, r) => line.forEach((n, c) => {
+    if (n === null) return;
+    const id = grid[at.row + r]?.[at.col + c];
+    if (id) by.set(id, n); else skipped++;
+  }));
+  return { cells: all.map((c) => (by.has(c.id) ? { ...c, limit: by.get(c.id)! } : c)), set: by.size, skipped };
+}
