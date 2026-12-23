@@ -2,7 +2,7 @@
 import React from "react";
 import {
   addDimension, addValue, changeValue, enforceQuota, filterRows, includeRows, matrixSources, matrixTotals, matrixWarnings, quotaCellRow, quotaFullSetting, quotaMatrix,
-  QUOTA_STATE_LABEL, removeDimension, setLimits, setQuotaFullAction, setValueOn, sortRows, tableRows, withoutDismissed,
+  QUOTA_STATE_LABEL, removeDimension, setLimits, setQuotaFullAction, setValueOn, setValuesOn, sortRows, tableRows, withoutDismissed,
   type MatrixDim, type MatrixEdit, type MatrixLayout, type MatrixRow, type MatrixSource, type MatrixTable, type MatrixValue, type RowSort, type StepInput, type VisualStep,
 } from "@rescript/engine";
 import type { Quota, QuotaCell } from "@rescript/schema";
@@ -32,7 +32,7 @@ const OPS = [
   { v: "gte", label: "≥ at least" }, { v: "gt", label: "> greater than" }, { v: "lte", label: "≤ at most" }, { v: "lt", label: "< less than" }, { v: "eq", label: "= equal to" }, { v: "between", label: "between" },
 ] as const;
 type Op = (typeof OPS)[number]["v"];
-interface TableUi { search: string; show: "all" | "included" | "excluded"; pick: Record<string, string>; sort: RowSort; dir: "asc" | "desc"; page: number; view: "list" | "grid"; bulk: string }
+interface TableUi { search: string; show: "all" | "included" | "excluded"; pick: Record<string, string[]>; sort: RowSort; dir: "asc" | "desc"; page: number; view: "list" | "grid"; bulk: string }
 const freshUi = (): TableUi => ({ search: "", show: "all", pick: {}, sort: "table", dir: "asc", page: 0, view: "list", bulk: "" });
 
 export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout, dismissed, onDismiss, onRestoreNotes, onOpenAdvanced }: {
@@ -128,6 +128,7 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
             onToggle={(v, on) => run(on ? "restore quota answer" : "remove quota answer", table, setValueOn(quota.cells, def, table, d.key, v.key, on, o), (r) => (on ? `${v.label} is back: ${r.added} row${r.added === 1 ? "" : "s"}, ticked.` : `${v.label} taken out of the table${r.removed ? `: ${r.removed} cell${r.removed === 1 ? "" : "s"} removed` : ""}.`))}
             onAdd={(input) => run("add quota condition", table, addValue(quota.cells, def, table, d.key, input, o), (r) => `Added: ${r.added} row${r.added === 1 ? "" : "s"}, ticked.`)}
             onChange={(v, input) => run("change quota condition", table, changeValue(quota.cells, def, table, d.key, v.key, input, o), (r) => (r.added ? `Changed.${fromZero}` : null))}
+            onMany={(keys, on) => run(on ? "select quota answers" : "clear quota answers", table, setValuesOn(quota.cells, def, table, d.key, keys, on, o), (r) => (on ? `${d.code}: ${keys.length} answer${keys.length === 1 ? "" : "s"} selected (${r.added} row${r.added === 1 ? "" : "s"} added, ticked).` : `${d.code}: all answers cleared${r.removed ? ` (${r.removed} cell${r.removed === 1 ? "" : "s"} removed)` : ""}. Tick the ones you want.`))}
             onRemove={() => run("remove quota question", table, removeDimension(quota.cells, def, table, d.key, o), (r) => (table.dims.length > 1 ? `${d.code} taken out: rows that differed only by it are now one row each, with their counts added.${r.added ? fromZero : ""}` : `${d.code} taken out.`))} />)}
           <div className="qm-cross">
             {sourceSelect(table.id, new Set(table.dims.map((d) => d.key)), "＋ Cross with another question…", "qm-cross")}
@@ -142,12 +143,7 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
           <select className="select" aria-label="Which rows to show" data-testid="qm-show" value={u.show} onChange={(e) => patchUi(table.id, { show: e.target.value as TableUi["show"], page: 0 })}>
             <option value="all">All rows</option><option value="included">Ticked rows</option><option value="excluded">Unticked rows</option>
           </select>
-          {table.dims.length > 1 && table.dims.map((d) => (
-            <select key={d.key} className="select" aria-label={`Only rows where ${d.code} is`} data-testid={`qm-pick-${d.code}`} value={u.pick[d.key] ?? ""} onChange={(e) => patchUi(table.id, { pick: { ...u.pick, [d.key]: e.target.value }, page: 0 })}>
-              <option value="">{d.code}: any</option>
-              {d.values.filter((v) => v.on).map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}
-            </select>
-          ))}
+          {table.dims.length > 1 && table.dims.map((d) => <PickFilter key={d.key} dim={d} picked={u.pick[d.key] ?? []} onPick={(keys) => patchUi(table.id, { pick: { ...u.pick, [d.key]: keys }, page: 0 })} />)}
           {twoAxes && (
             <span className="qm-views" role="tablist" aria-label="How to show the table">
               {(["list", "grid"] as const).map((v) => <button key={v} role="tab" aria-selected={u.view === v} className={`btn small ${u.view === v ? "primary" : ""}`} data-testid={`qm-view-${v}`} onClick={() => patchUi(table.id, { view: v })}>{v === "list" ? "Rows" : "Cross-tab"}</button>)}
@@ -305,6 +301,15 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
               : <><span className="warn"><strong>Not checked anywhere yet.</strong> The quota counts, but nobody is stopped.</span>
                 <button className="btn small primary" data-testid="qm-enforce" onClick={() => { s.labelNextEdit?.("add quota check"); s.update((d) => { enforceQuota(d as never, quota.id, uid); }); setNote({ text: "A quota check was added to the survey flow, after the last question this quota reads.", ok: true }); }}>Check it in the survey, after the last question it reads</button></>}
           </div>
+          <div className="qm-full-who" data-testid="qm-full-who">
+            <div className="flabel">Who that applies to</div>
+            <ul>
+              {(() => { const n = (def.exitRules ?? []).filter((r) => r.enabled !== false && (!r.outcomes?.length || r.outcomes.includes("quota_full")) && (!r.quotaIds?.length || r.quotaIds.includes(quota.id))).length; return n ? <li data-testid="qm-full-rules"><strong>{n} redirect rule{n === 1 ? "" : "s"}</strong> for “Quota full” {n === 1 ? "is" : "are"} read first (Exit Redirects). A respondent a rule applies to goes to that rule&apos;s link.</li> : null; })()}
+              {(def.panels ?? []).filter((p) => p.enabled !== false).map((p) => <li key={p.key} data-testid="qm-full-vendor">Respondents from <strong>{p.label}</strong> {p.redirects?.quota_full ? "leave by that vendor's own quota-full link, not by the action above." : "have no quota-full link from that vendor, so the action above applies to them."}</li>)}
+              <li>{(def.panels ?? []).some((p) => p.enabled !== false) || (def.exitRules ?? []).length ? "Everyone else" : "Every respondent who falls in a full cell"}: the action above.</li>
+            </ul>
+            <div className="muted">To send different respondents to different links when a quota is full (or at any other end), add rules in <strong>Exit Redirects</strong>.</div>
+          </div>
           <div className="muted qm-full-note">One action applies to every cell of the quota. A respondent who did not answer one of the questions falls in no row and is never stopped by it.</div>
         </div>
       )}
@@ -314,21 +319,27 @@ export function QuotaMatrixBuilder({ quota, quotaIndex, counts, layout, onLayout
 
 /* ------------------------------------------------------------ a question's answers: minus to take out, plus to put back */
 
-function DimPanel({ dim, source, onToggle, onAdd, onChange, onRemove }: {
+function DimPanel({ dim, source, onToggle, onMany, onAdd, onChange, onRemove }: {
   dim: MatrixDim; source?: MatrixSource;
-  onToggle: (v: MatrixValue, on: boolean) => void; onAdd: (input: StepInput) => void; onChange: (v: MatrixValue, input: StepInput) => void; onRemove: () => void;
+  onToggle: (v: MatrixValue, on: boolean) => void; onMany: (keys: string[], on: boolean) => void; onAdd: (input: StepInput) => void; onChange: (v: MatrixValue, input: StepInput) => void; onRemove: () => void;
 }) {
   const [editing, setEditing] = React.useState<string | null>(null);
   const on = dim.values.filter((v) => v.on).length;
+  const noun = dim.listed ? "answers" : "conditions";
   return (
-    <details className="qm-dim" data-testid="qm-dim" data-dim={dim.code} open={dim.values.length <= 24}>
-      <summary><strong>{dim.code}</strong> <span className="qm-dim-text">{dim.text}</span> <span className="muted">{on} of {dim.values.length} {dim.listed ? "answers" : "conditions"} in the table</span>
+    <details className="qm-dim" data-testid="qm-dim" data-dim={dim.code} open>
+      <summary><strong>{dim.code}</strong> <span className="qm-dim-text">{dim.text}</span> <span className="muted" data-testid="qm-dim-count">{on} of {dim.values.length} {noun} selected</span>
         <button className="btn small danger qm-dim-remove" data-testid="qm-dim-remove" aria-label={`Take ${dim.code} out of the table`} onClick={(e) => { e.preventDefault(); onRemove(); }}>× question</button></summary>
-      <div className="qm-values">
+      {/* every answer is its own checkbox: any number can be ticked, and ticking one never unticks another */}
+      <div className="qm-values" role="group" aria-label={`${noun} of ${dim.code} to use in this quota`}>
+        <span className="qm-allnone">
+          <button className="btn small" data-testid="qm-select-all" disabled={on === dim.values.length} onClick={() => onMany(dim.values.filter((v) => !v.on).map((v) => v.key), true)}>Select all</button>
+          <button className="btn small" data-testid="qm-clear-all" disabled={on === 0} onClick={() => onMany(dim.values.filter((v) => v.on).map((v) => v.key), false)}>Clear all</button>
+        </span>
         {dim.values.map((v) => (
           <span key={v.key} className={`qm-value ${v.on ? "on" : "off"}`} data-testid="qm-value" data-value={v.label} data-on={v.on ? "1" : "0"}>
-            {!dim.listed && v.on && source ? <button className="qm-value-name" data-testid="qm-value-edit" title="Change this condition" onClick={() => setEditing(editing === v.key ? null : v.key)}>{v.label}</button> : <span className="qm-value-name">{v.label}</span>}
-            <button className="qm-pm" data-testid={v.on ? "qm-minus" : "qm-plus"} aria-label={v.on ? `Take ${v.label} out of the table` : `Put ${v.label} back in the table`} title={v.on ? "Take out of the table" : "Put back in the table"} onClick={() => onToggle(v, !v.on)}>{v.on ? "−" : "+"}</button>
+            <label className="qm-value-check"><input type="checkbox" data-testid="qm-value-check" checked={v.on} onChange={(e) => onToggle(v, e.target.checked)} /> <span className="qm-value-name">{v.label}</span></label>
+            {!dim.listed && v.on && source && <button className="qm-pm" data-testid="qm-value-edit" title="Change this condition" aria-label={`Change ${v.label}`} onClick={() => setEditing(editing === v.key ? null : v.key)}>✎</button>}
           </span>
         ))}
       </div>
@@ -337,6 +348,34 @@ function DimPanel({ dim, source, onToggle, onAdd, onChange, onRemove }: {
           onSubmit={(input) => { onChange(dim.values.find((v) => v.key === editing)!, input); setEditing(null); }} />
       )}
       {!dim.listed && source && !editing && <ConditionForm source={source} submit="Add condition" onSubmit={onAdd} />}
+    </details>
+  );
+}
+
+/** The row filter of one question: a list of checkboxes, so several of its answers can be shown at once. It only narrows what is shown; it changes nothing in the quota. */
+function PickFilter({ dim, picked, onPick }: { dim: MatrixDim; picked: string[]; onPick: (keys: string[]) => void }) {
+  const values = dim.values.filter((v) => v.on);
+  const ref = React.useRef<HTMLDetailsElement>(null);
+  React.useEffect(() => {
+    const close = (e: MouseEvent) => { if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false; };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, []);
+  const shown = picked.filter((k) => values.some((v) => v.key === k));
+  return (
+    <details className="qm-filter" data-testid={`qm-pick-${dim.code}`} ref={ref}>
+      <summary aria-label={`Show only rows where ${dim.code} is…`}>{dim.code}: {!shown.length ? "any" : shown.length === 1 ? values.find((v) => v.key === shown[0])!.label : `${shown.length} selected`}</summary>
+      <div className="qm-filter-menu" role="group" aria-label={`Answers of ${dim.code} to show`}>
+        <div className="qm-allnone">
+          <button className="btn small" data-testid="qm-pick-all" onClick={() => onPick(values.map((v) => v.key))}>Select all</button>
+          <button className="btn small" data-testid="qm-pick-none" onClick={() => onPick([])}>Clear (show any)</button>
+        </div>
+        {values.map((v) => (
+          <label key={v.key} className="qm-filter-item">
+            <input type="checkbox" data-testid="qm-pick-check" data-value={v.label} checked={shown.includes(v.key)} onChange={(e) => onPick(e.target.checked ? [...shown, v.key] : shown.filter((k) => k !== v.key))} /> {v.label}
+          </label>
+        ))}
+      </div>
     </details>
   );
 }

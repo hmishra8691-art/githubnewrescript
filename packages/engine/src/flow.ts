@@ -21,13 +21,13 @@ import { questionDependencies } from "./dependencies.js";
 import { clearDerivedOnBack } from "./backClear.js";
 import { applyDefaultValues } from "./defaultValue.js";
 import { resolveUrlTemplate } from "./redirect.js";
+import { resolveExit } from "./exitRules.js";
 import { listFillHiddenDestinations } from "./listFill.js";
 import { containerVisibleByRules, visibleByRules } from "./displayRules.js";
 import { calcOptionsFor, noteCalcOutcome } from "./calcContext.js";
 import { designSlot, designRowSlot, experimentArmSlot, randomizerSlot, seedWindow, type BalanceSlot } from "./exactBalance.js";
 import { designRows, randomizerOrderKind, randomizerWeights, seededDesignRow } from "./randomizerDesign.js";
 import { randomizerOrderVariable } from "./displayOrder.js";
-import { vendorExit } from "./vendorSetup.js";
 import { applyForcedAnswers, forcedAndHidden } from "./singleOption.js";
 
 /**
@@ -520,6 +520,8 @@ export interface NavigationResult {
   redirectNewWindow?: boolean;
   triggeredSkips: { questionId: string; ruleId: string }[];
   quotaFull?: string[];
+  /** the redirect rule that decided `redirectUrl`, when one did (exitRules.ts) */
+  exitRuleId?: string;
   /** set when `start()` was asked to begin at a block */
   startAt?: { blockId: string; found: boolean };
 }
@@ -745,7 +747,7 @@ function moveForward(
   triggeredSkips: NavigationResult["triggeredSkips"],
   view: VisibilityOptions = {},
 ): NavigationResult {
-  return vendorExitOf(def, state, walkForward(def, state, quotaCounts, idx, triggeredSkips, view));
+  return vendorExitOf(def, state, walkForward(def, state, quotaCounts, idx, triggeredSkips, view), quotaCounts);
 }
 
 /**
@@ -756,13 +758,15 @@ function moveForward(
  * flow said. A redirect element (`redirectNewWindow` or a step of kind "redirect") and a skip rule that jumps to
  * an address are the survey's own routing and are returned as they are.
  */
-function vendorExitOf(def: SurveyDefinition, state: ResponseState, r: NavigationResult): NavigationResult {
-  if (!r.done || !def.panels?.length) return r;
+function vendorExitOf(def: SurveyDefinition, state: ResponseState, r: NavigationResult, quotaCounts?: QuotaCounts): NavigationResult {
+  if (!r.done || (!def.panels?.length && !def.exitRules?.length)) return r;
   if (r.steps[r.stepIndex]?.kind === "redirect" && r.endStatus === "complete" && r.redirectUrl) return r;
-  const exit = vendorExit(def, state, r.endStatus ?? "complete", r.redirectUrl);
-  if (exit.url === r.redirectUrl) return r;
+  /* 2026-12-25: the survey's redirect rules are read first, then the vendor's own link, then what the end said (exitRules.ts) */
+  const exit = resolveExit(def, state, { status: r.endStatus ?? "complete", current: r.redirectUrl, quotaFull: r.quotaFull, quotaCounts });
+  if (exit.url === r.redirectUrl && !exit.ruleId) return r;
   const { redirectUrl: _was, ...rest } = r;
-  return exit.url ? { ...rest, redirectUrl: exit.url } : rest;
+  const next = exit.url ? { ...rest, redirectUrl: exit.url } : rest;
+  return exit.ruleId ? { ...next, exitRuleId: exit.ruleId } : next;
 }
 
 /**

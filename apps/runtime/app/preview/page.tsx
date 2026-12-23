@@ -21,6 +21,8 @@ export default function PreviewPage() {
   const [entry, setEntry] = React.useState<{ startAt?: string; answers?: Record<string, unknown>; revision?: number | null } | null>(null);
   /** List Fill sample counters to decide against (a preview has no sample); optional, see RunnerProps.listFillCounts */
   const [listFillCounts, setListFillCounts] = React.useState<Record<string, Record<string, number>> | undefined>(undefined);
+  /** quota counters to decide against (a preview has no sample); optional: absent = every cell is empty, as before */
+  const [quotaCounts, setQuotaCounts] = React.useState<Record<string, Record<string, number>> | undefined>(undefined);
   /**
    * "AS A RESPONDENT" (hidden questions, brief 19/10/2026). By default a
    * preview is the programmer's view: hidden questions are shown in their
@@ -78,6 +80,8 @@ export default function PreviewPage() {
       if (e.data?.type === "rescript:preview" && e.data.definition) {
         tryLoad(e.data.definition);
         if (e.data.listFillCounts && typeof e.data.listFillCounts === "object") setListFillCounts(e.data.listFillCounts);
+        /* 2026-12-25: a preview can be told how full the quotas are, so "this cell is full" can be walked through (what a respondent is shown, where they are sent) without a database */
+        if (e.data.quotaCounts && typeof e.data.quotaCounts === "object") setQuotaCounts(e.data.quotaCounts);
         if (typeof e.data.respondentView === "boolean") setRespondentView(e.data.respondentView);
         if (e.data.startAt !== undefined || e.data.answers !== undefined) {
           setEntry({ startAt: e.data.startAt || undefined, answers: e.data.answers ?? undefined, revision: e.data.revision ?? null });
@@ -148,6 +152,7 @@ export default function PreviewPage() {
         seedAnswers={entry?.answers}
         urlParams={urlParams}
         listFillCounts={listFillCounts}
+        quotaCounts={quotaCounts}
         respondentView={respondentView}
       />
     </>

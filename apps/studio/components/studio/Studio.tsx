@@ -13,6 +13,7 @@ import { StudyDesignPanel } from "./StudyDesignPanel";
 import { LogicPanel, CalcPanel } from "./LogicPanel";
 import { VariablesPanel } from "./VariablesPanel";
 import { QuotaDashboard } from "./QuotaDashboard";
+import { ExitRulesPanel } from "./ExitRulesPanel";
 import { ListFillPanel } from "./ListFillPanel";
 import { CollabBar, ReadOnlyNotice } from "./CollabBar";
 import { CollaboratorsPanel } from "./CollaboratorsPanel";
@@ -60,7 +61,7 @@ import { WaveTrackerPanel } from "./WaveTrackerPanel";
 
 type Tab =
   | "questions" | "flow" | "logic" | "variables" | "calculations"
-  | "quotas" | "listfill" | "designs" | "qualitative" | "branding" | "assets" | "localization" | "scripts" | "allcode" | "tests" | "studydesign" | "data" | "tracker" | "fieldwork" | "recruitment"
+  | "quotas" | "listfill" | "exits" | "designs" | "qualitative" | "branding" | "assets" | "localization" | "scripts" | "allcode" | "tests" | "studydesign" | "data" | "tracker" | "fieldwork" | "recruitment"
   | "distribution" | "project" | "usage" | "versions" | "json"
   | "collaborators" | "notes" | "activity"
   | "settings";
@@ -74,7 +75,7 @@ type Tab =
  */
 const EDITING_TABS = new Set<Tab>([
   "questions", "settings", "flow", "logic", "variables", "calculations",
-  "quotas", "listfill", "designs", "branding", "assets", "localization", "scripts", "allcode", "json",
+  "quotas", "listfill", "exits", "designs", "branding", "assets", "localization", "scripts", "allcode", "json",
 ]);
 
 /*
@@ -458,6 +459,7 @@ function StudioShell({ collaboration }: { collaboration: boolean }) {
     questions: s.def.questions.length,
     quotas: s.def.quotas.length,
     listfill: s.def.listFills.length,
+    exits: s.def.exitRules?.length ?? 0,
     calculations: s.def.calculations.length,
     designs: s.def.designs.length,
     scripts: s.def.scripts.length,
@@ -1217,6 +1219,7 @@ function StudioShell({ collaboration }: { collaboration: boolean }) {
           {tab === "calculations" && <CalcPanel />}
           {tab === "quotas" && <QuotaDashboard />}
           {tab === "listfill" && <ListFillPanel />}
+          {tab === "exits" && <ExitRulesPanel />}
           {tab === "studydesign" && <StudyDesignPanel />}
           {tab === "designs" && <DesignsPanel />}
           {tab === "qualitative" && <QualPanel />}
