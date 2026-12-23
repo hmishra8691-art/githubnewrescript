@@ -2614,6 +2614,107 @@ Files: `packages/engine/src/quotaVisual.ts` (the translation between cells and t
 - The "in no cell" note appears for every deliberate gap (a quota on women only will always say men are in no
   cell); it cannot be dismissed.
 
+## A visual builder for list fills, and the seven things 0390 left out (23 December, 0391)
+
+The owner asked for every item on 0390's "Not done" list. All seven are in this patch. No migration, no route, no
+change to the runtime or to how a quota or a List Fill is stored.
+
+**1. The visual builder for conditional list fields (List Fill).** Each List Fill has two views of the same
+object, **Visual builder** and **Advanced** (the editor that was there, unchanged). The visual builder is a
+picture read left to right:
+
+- **1 · Reads from**: drag a question onto it (or press "Read from"); its answers become the items.
+- **2 · Items, in the order they are tried**: drag an item, or use ↑ ↓, to change the order. Each item can be
+  switched off, and given an **only when** condition by dragging a question onto it or from a menu (for example
+  "only when Gender: Female", or an age from 18 to 34). How many items each respondent is given is set here.
+- **3 · Fills these questions**: drag questions in; the first receives the first item, and so on; drag to reorder.
+- **What this list does**, in words (the existing summary), and **Try one respondent**: tick what they chose and
+  what they answered to the questions the conditions use, and see which item goes to which question, and why
+  each other item was not given. This calls the real allocation engine with the real counters; it is not a model
+  of it.
+
+What it writes is the existing fields: `source`, each item's `priority`, `eligible` and `eligibleWhen`,
+`selection.count`, `destinations`. Dragging items writes priority 1, 2, 3… in the new order and changes nothing
+else on any item. Targets, maximums, the picking method and the live counts table stay in Advanced.
+
+Kept as they are, and said on screen: a list that picks by something other than priority order (the picture says
+the order does not decide, with a button to switch); items that share a priority number (marked "shares a place";
+moving any item ends the sharing, and the screen says so when it happens); an "only when" written in Advanced
+that is not one plain sentence (shown in words, edited there); destination positions set by hand to anything
+other than 1, 2, 3… (shown as set, not draggable).
+
+A new list opens in the visual builder. A list that is already set up opens in Advanced, where its counts are,
+until someone chooses otherwise; the choice is remembered (item 6).
+
+**2. Dragging by finger.** Both builders now drag by pointer events, so a mouse, a pen and a finger use the same
+code (the browser's own drag-and-drop, which 0390 used, does not start from a touch on most phones and tablets).
+With a finger a drag starts from the grip (⋮⋮) only, so the rest of a card still scrolls the page; a tap is still
+a tap. Escape cancels; near the top or bottom edge the page scrolls.
+
+**3. Narrow screens.** Looked at in a browser at 820 px and 390 px. Under 900 px the quota builder is one column
+and its question list becomes one row that scrolls sideways, so the cells are not pushed a screen down; the list
+fill's three steps stack top to bottom under 1,100 px. The quota's own header row (name, mode, target) now wraps;
+before, it squeezed the name box to nothing on a phone.
+
+**4. Numbers, dates, text, "none of these", "all of these" in the quota builder.**
+
+- a number question: one or more ranges, each a cell ("from 18 to 24", "25 or more", "up to 17"); both ends are
+  included, as "between" always was;
+- a date question: the same with days;
+- a text question: "contains" or "is exactly";
+- on a question with options: "is none of the ticked options", and on a multi-select "includes all the ticked
+  options".
+
+Each is written with an operator the existing editor already offers for that kind of question (between, at
+least, at most, contains, equals, is not selected, is not one of, chose none of, chose all of), and the linter
+accepts every one. Refused, in words: a range that runs backwards, something that is not a number or a day,
+"all of" on a question that takes one answer, "none of" every option. Two ranges side by side that share a value
+are pointed out. "None of" says, in the picker, that it is also true for someone who was never asked the question.
+
+**5. Reordering cells.** A cell or a branch is dragged by its grip onto the top or bottom half of a cell beside
+it, or moved with ↑ ↓. Order only: no cell's condition, id, limit or count changes. A cell cannot be dragged
+under another branch (that would change what it means); the screen says to remove it and add it there.
+
+**6. The chosen editor is remembered**, per quota and per list, on this browser, and survives leaving the screen.
+It is kept in the browser's own storage, not in the survey: another person, or another browser, starts from the
+default. While a screen is open a quota or list also stays in the editor it opened in (before, fixing a cell in
+Advanced could flip the quota to the visual builder under the person's hands).
+
+**7. Notes can be set aside.** Each "worth checking" note has **This is intended**; a line underneath says how
+many are set aside and brings them back. A note is remembered by its words, so if the situation changes the new
+note is shown. Also remembered on this browser only.
+
+Files: engine `quotaVisual.ts` (extended), `listFillVisual.ts` (new); Studio `visualBuilderKit.tsx` (pointer
+drag, the shared picker, remembered choices), `ListFillVisualBuilder.tsx`, `QuotaVisualBuilder.tsx`,
+`lib/visual/prefs.ts`, the mode switch in `ListFillPanel.tsx`, `QuotasPanel.tsx`, styles;
+`scripts/quota-visual-test.mjs`, `scripts/listfill-visual-test.mjs`.
+
+**Not done**
+
+- **Not tested with real respondents or a database.** The engine tests run the real quota and allocation
+  functions on what the builders write. The browser tests drive the real screens on the sandbox with the counts
+  requests answered by the test. Nobody has taken a deployed survey built this way.
+- **Not tested on a real phone or tablet.** Touch was tested by sending touch events to desktop Chromium, at
+  desktop and narrow window sizes. Safari on iPhone/iPad and Chrome on Android were not run (no such browser
+  here). A finger drag was not tried inside a sideways-scrolling question row.
+- **Remembered choices are per browser**, not per account and not shared with colleagues. A note set aside by one
+  person is still shown to another.
+- **List fill visual builder does not cover**: targets, minimums, maximums, weights, the picking method (beyond
+  switching to priority order), what happens at a target or cap, a source that is not a question (a fixed list,
+  a calculation, another List Fill, a script), "repeat a block per item", and the piping-only setting of a field.
+  All remain in Advanced and are shown, not hidden, where they affect the picture.
+- **List fill preview**: a list that reads the rows of a grid cannot be tried in the visual builder (it says so
+  and points to Advanced). The preview shows one respondent; for a random method it says another respondent may
+  differ, and the "many respondents" simulation is still only in Advanced.
+- **An "only when" is one sentence about one question.** Two conditions joined by AND or OR are written in Advanced.
+- **Quota builder**: a time-of-day question, grids, rankings and multi-field questions are still Advanced only;
+  so are strict "greater than" / "less than", "not between", and text patterns. A cell cannot be dragged to
+  another branch. Percent limits are still not spread across cells automatically.
+- **Screen readers** were not tested. Every drag has a button or menu equivalent with a label, but the reading
+  order and announcements were not checked with assistive software.
+- Browser tests not re-run for this patch: the runtime halves of the existing list-fill tests (they need the
+  respondent app running, which it was not); `listfill-test.mjs` and `s4c-randomization-test.mjs`.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2747,3 +2848,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 22 December, 0388: Postgres 16, migration 0133 applied twice; `workspace-invite-sql-test.sql` 79 of 79 (15 new: confirming an address), `access-sql-test.sql` 44, `sso-sql-test.sql` 30, `audit-log-sql-test.sql` 29; mail 35 (one new); access 137; Studio 1,545 (`signup/verification.test.ts` 5); Studio type-checks; `pnpm audit:code` passes; Studio production build; browser on the production server, API answers written by the test: `signup-verify-page-test.mjs` 9 (run twice), `security-nav-page-test.mjs` 16, `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. Not run: `collaboration-test.mjs` (the older sign-up browser test); any route against a database or a mail provider.
 - 22 December, 0389: mail 36 (one new); access 137; Studio 1,549 (`signup/verification.test.ts` 9, four new); Studio type-checks; `pnpm audit:code` passes; Studio production build (twice); the nightly job answers 401 without its secret on the built server; browser on the production server, API answers written by the test: `signup-verify-page-test.mjs` 9 (run three times), `sso-required-page-test.mjs` 17, `security-nav-page-test.mjs` 16, `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration; the SQL tests were not re-run (nothing they cover changed). No route was run against a database or a mail provider.
 - 22 December, 0390: engine 3,138 (`quotaVisual.test.ts` 20 new, including the real quota engine counting and stopping on cells the builder wrote, and the linter accepting them); Studio 1,549; Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (twice); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 19 (run three times; drag and drop, nesting, crossing, both editors in step, an OR cell left identical), `quota-dashboard-test.mjs` 16 (existing, unchanged). Not run: the runtime suite and the other packages (nothing they cover changed); any survey taken by a respondent; anything against a database.
+- 23 December, 0391: engine 3,152 (`quotaVisual.test.ts` 26, six new; `listFillVisual.test.ts` 8 new, the real allocation engine deciding on what the builder wrote); Studio 1,552 (`visual/prefs.test.ts` 3 new); Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (three times); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 33 (run twice on the final build; mouse drag, touch drag by CDP touch events, reorder, numbers/dates/text/none/all, notes set aside, editor remembered, 820 px and 390 px), `listfill-visual-test.mjs` 16 (run three times), `quota-dashboard-test.mjs` 16, `listfill-simple-test.mjs` 5, the Studio half of `listfill-least-test.mjs` (3; its runtime half needs the respondent app, not running). Screenshots at 1,700, 820 and 390 px were looked at. Not run: runtime suite and other packages (nothing they cover changed); any real touch device; anything against a database.
