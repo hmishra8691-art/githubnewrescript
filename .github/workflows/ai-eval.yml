@@ -48,7 +48,7 @@ jobs:
       # the nightly run is free (fake + replay) unless the repository variable EVAL_NIGHTLY_REAL is "true"
       REAL_ALLOWED: ${{ github.event_name == 'workflow_dispatch' || vars.EVAL_NIGHTLY_REAL == 'true' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.0
