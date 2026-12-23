@@ -3,6 +3,8 @@ import { CountInput } from "./CountInput";
 import React from "react";
 import { useStudio, uid } from "./store";
 import { ConditionEditor, conditionToText } from "./ConditionBuilder";
+import { QuotaVisualBuilder } from "./QuotaVisualBuilder";
+import { isVisualQuota } from "@rescript/engine";
 
 type Env = "TEST" | "LIVE";
 
@@ -35,6 +37,11 @@ export function QuotasPanel({ focusQuotaId }: { focusQuotaId?: string } = {}) {
   const [note, setNote] = React.useState<{ text: string; ok: boolean } | null>(null);
   const [genOpen, setGenOpen] = React.useState(false);
   const [genQs, setGenQs] = React.useState<string[]>([]);
+  /* Visual builder or Advanced logic, per quota. Both edit the same cells, so the choice is only which editor is on
+     screen. A quota opens in the visual builder when every one of its cells can be drawn there; one with cells that
+     cannot opens in Advanced logic, where all of it is editable. The choice someone makes is kept while the panel is open. */
+  const [modes, setModes] = React.useState<Record<string, "visual" | "advanced">>({});
+  const modeOf = (qt: { id: string; cells: unknown[] }): "visual" | "advanced" => modes[qt.id] ?? (isVisualQuota(qt as never, s.def) ? "visual" : "advanced");
 
   const refresh = React.useCallback(() => {
     fetch(`/api/surveys/${s.surveyDbId}/quotas?environment=${env}`, { cache: "no-store" }).then((r) => r.json())
@@ -163,7 +170,19 @@ export function QuotasPanel({ focusQuotaId }: { focusQuotaId?: string } = {}) {
             <button className="btn small danger" onClick={() => s.update((d) => { d.quotas.splice(qi, 1); })}>× quota</button>
           </div>
 
-          {qt.cells.map((cell, ci) => {
+          <div className="row qv-modes" role="tablist" aria-label="How to edit this quota" data-testid="quota-mode">
+            {(["visual", "advanced"] as const).map((m) => (
+              <button key={m} role="tab" aria-selected={modeOf(qt) === m} className={`btn small ${modeOf(qt) === m ? "primary" : ""}`} data-testid={`quota-mode-${m}`}
+                onClick={() => setModes((x) => ({ ...x, [qt.id]: m }))}>{m === "visual" ? "Visual builder" : "Advanced logic"}</button>
+            ))}
+            <span className="muted" style={{ fontSize: 12.5 }}>Two views of the same cells: a change in one is the change in the other.</span>
+          </div>
+
+          {modeOf(qt) === "visual" && (
+            <QuotaVisualBuilder quota={qt as never} quotaIndex={qi} counts={counts[qt.id] ?? {}} onOpenAdvanced={() => setModes((x) => ({ ...x, [qt.id]: "advanced" }))} />
+          )}
+
+          {modeOf(qt) === "advanced" && qt.cells.map((cell, ci) => {
             const count = counts[qt.id]?.[cell.id] ?? 0;
             const limit = cell.limitType === "percent"
               ? Math.floor((cell.limit / 100) * (qt.targetTotal ?? 0))
@@ -193,7 +212,7 @@ export function QuotasPanel({ focusQuotaId }: { focusQuotaId?: string } = {}) {
               </div>
             );
           })}
-          <button className="btn small" onClick={() =>
+          {modeOf(qt) === "advanced" && <button className="btn small" data-testid="quota-add-cell" onClick={() =>
             s.update((d) => {
               d.quotas[qi].cells.push({
                 id: uid("cell"), label: `Cell ${qt.cells.length + 1}`,
@@ -201,7 +220,7 @@ export function QuotasPanel({ focusQuotaId }: { focusQuotaId?: string } = {}) {
               });
             })}>
             + cell
-          </button>
+          </button>}
         </div>
       ))}
       <button className="btn" onClick={() =>

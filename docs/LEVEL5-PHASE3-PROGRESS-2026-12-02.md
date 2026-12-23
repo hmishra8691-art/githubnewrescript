@@ -2538,6 +2538,82 @@ Not done:
   was written), so once this code is deployed it is in effect; no sign-up, confirmation or reset has been
   watched going through it.
 
+## A visual quota builder beside the existing one (22 December, 0390)
+
+The owner's brief asked for two things: a visual way to build quotas, and a visual way to set up conditional list
+fields. This patch is the first. The second is not in it (see "Not done").
+
+**How quotas worked, and still work.** A quota is a list of cells. Each cell has a condition, a limit and its own
+counter, kept under the cell's id. The runtime evaluates every cell's condition against a respondent and counts,
+stops or marks them. None of that is changed, and no second quota engine was added.
+
+**What is new.** Each quota in the Quota Logic Builder has two views of the same cells: **Visual builder** and
+**Advanced logic**. Advanced logic is the editor that was there before, unchanged. The Visual builder has a panel
+of questions on the left and a tree of cells on the right:
+
+- drag a question onto **Add cells**, tick options, and each becomes a cell (or tick several and make them one cell);
+- drag a question onto a cell to **nest** it there: "Female", then "25–34" under Female, then "Employed" under that,
+  is one cell whose condition is Gender is Female AND Age is 25–34 AND Employment is Employed;
+- drag a question onto **Cross with every cell** to split every cell by it: two genders by three age groups is six
+  cells, and any one combination can then be removed;
+- every cell shows its limit, its count, and the condition it will be counted on, in words; a table under the tree
+  lists the whole generated logic.
+
+Every drag has a button or menu that does the same thing ("Add", "Cross with all", "split by…"), so it works from
+a keyboard.
+
+**Why the two views cannot disagree.** The Visual builder stores nothing of its own. The tree is worked out from
+the quota's cells each time it is drawn, and every action writes ordinary cells with the same operators the
+existing editor writes ("is selected" for one option; "is one of" for several options of a single-select;
+"chose any of" for several of a multi-select). A cell added or renamed in Advanced logic is in the Visual
+builder, and the reverse.
+
+**Cells it cannot draw are kept untouched.** A condition with an OR across questions, a NOT, a number, a date, a
+grid row, a comparison with another question, or a cell that overlaps another, is listed under "Written in
+Advanced logic" with its count and its condition in words, and a button that opens it in the existing editor. No
+action in the Visual builder reads into, rewrites or reorders such a cell; crossing a quota says how many such
+cells were left as they are. A quota that holds one opens in Advanced logic by default.
+
+**Counts.** Counters are kept per cell id. When a cell's meaning changes (it is split, or its options change) the
+result is a new cell with a new id, so it never shows the count of the cell it replaced; the screen says so and
+points to "Recount from data", which fills the new cells from the responses already collected. A cell that is
+only renamed or given another limit keeps its id and its count.
+
+**What it says before fieldwork.** An option that is in two cells side by side (one respondent counted twice),
+cells side by side on a multi-select question (someone who ticks two counts in both), and options of a split that
+are in no cell (those respondents count towards nothing in this quota). The last is not said when the quota also
+holds cells written in Advanced logic, because one of them may count those respondents.
+
+**What is refused, with the reason:** a question already on the branch; a second question beside a branch's
+existing split; the same option twice in one place; a typed-answer, grid or ranking question (listed in the panel
+as not usable here, with why); a cross that would make more than 400 cells.
+
+Files: `packages/engine/src/quotaVisual.ts` (the translation between cells and tree, and the edits),
+`apps/studio/components/studio/QuotaVisualBuilder.tsx`, the mode switch in `QuotasPanel.tsx`, styles in
+`globals.css`, `scripts/quota-visual-test.mjs`. No migration, no route, no change to the runtime.
+
+**Not done**
+
+- **The visual builder for conditional list fields.** The second half of the brief. List Fill is a separate
+  feature with its own panel (source list, per-item priority, target and limits, "eligible only when" conditions,
+  destination questions). Nothing in it was changed by this patch.
+- **Not tested with real respondents.** The engine tests run the real quota functions (which cells a respondent
+  falls in, when a cell is full and stops them) on cells the builder wrote. The browser test drives the real
+  screen on the sandbox with the counts request answered by the test. Nobody has taken a deployed survey whose
+  quota was built this way, and no count was written to a database through it.
+- **Touch screens.** Dragging uses the browser's mouse drag. On a tablet or phone the buttons and menus do the
+  same job; dragging by finger was not built and not tested.
+- **Narrow screens** were not looked at in a browser (the layout has a one-column rule under 900 px, unverified).
+- **Percent limits** are editable per cell as before; the builder does not spread a target total across cells.
+- **Number, date and text questions** cannot be used in the Visual builder (an age typed as a number needs a
+  range, which is written in Advanced logic).
+- **Reordering** cells by dragging, and moving a branch elsewhere in the tree, are not built.
+- **Negative choices** ("not Female") and "all of these" on a multi-select are Advanced logic only.
+- **The mode chosen per quota is not remembered** after leaving the Quotas screen; it reopens by the rule above.
+- **Undo** uses the Studio's ordinary undo, which was not exercised by the test.
+- The "in no cell" note appears for every deliberate gap (a quota on women only will always say men are in no
+  cell); it cannot be dismissed.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2670,3 +2746,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 22 December, 0387: Studio 1,540 (`workspace/signInRules.test.ts` 12); Studio type-checks; `pnpm audit:code` passes (391 handlers); Studio production build; browser on the production server, API answers written by the test: `security-nav-page-test.mjs` 16 (three new: the editor; run three times, one screenshot looked at), `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration. The route was not run against a database.
 - 22 December, 0388: Postgres 16, migration 0133 applied twice; `workspace-invite-sql-test.sql` 79 of 79 (15 new: confirming an address), `access-sql-test.sql` 44, `sso-sql-test.sql` 30, `audit-log-sql-test.sql` 29; mail 35 (one new); access 137; Studio 1,545 (`signup/verification.test.ts` 5); Studio type-checks; `pnpm audit:code` passes; Studio production build; browser on the production server, API answers written by the test: `signup-verify-page-test.mjs` 9 (run twice), `security-nav-page-test.mjs` 16, `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-required-page-test.mjs` 17, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. Not run: `collaboration-test.mjs` (the older sign-up browser test); any route against a database or a mail provider.
 - 22 December, 0389: mail 36 (one new); access 137; Studio 1,549 (`signup/verification.test.ts` 9, four new); Studio type-checks; `pnpm audit:code` passes; Studio production build (twice); the nightly job answers 401 without its secret on the built server; browser on the production server, API answers written by the test: `signup-verify-page-test.mjs` 9 (run three times), `sso-required-page-test.mjs` 17, `security-nav-page-test.mjs` 16, `security-log-page-test.mjs` 15, `workspace-members-page-test.mjs` 22, `sso-setup-page-test.mjs` 15, `security-headers-browser-test.mjs` 13. No migration; the SQL tests were not re-run (nothing they cover changed). No route was run against a database or a mail provider.
+- 22 December, 0390: engine 3,138 (`quotaVisual.test.ts` 20 new, including the real quota engine counting and stopping on cells the builder wrote, and the linter accepting them); Studio 1,549; Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (twice); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 19 (run three times; drag and drop, nesting, crossing, both editors in step, an OR cell left identical), `quota-dashboard-test.mjs` 16 (existing, unchanged). Not run: the runtime suite and the other packages (nothing they cover changed); any survey taken by a respondent; anything against a database.
