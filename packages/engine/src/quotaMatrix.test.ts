@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { SurveyDefinition, type Condition, type QuotaCell } from "@rescript/schema";
 import {
   addDimension, addValue, changeValue, checkQuotas, createResponseState, enforceQuota, filterRows, includeRows, lintSurveyLogic, matchingCells, matrixCellId, matrixSources, matrixTotals, matrixWarnings,
-  MAX_MATRIX_ROWS, quotaFullSetting, quotaMatrix, removeDimension, setLimits, setQuotaFullAction, setValueOn, sortRows, tableRows, tableSize,
+  MAX_MATRIX_ROWS, quotaFullSetting, quotaMatrix, removeDimension, setLimits, setQuotaFullAction, setValueOn, setValuesOn, sortRows, tableRows, tableSize,
   type MatrixEdit, type MatrixLayout, type MatrixTable,
 } from "./index.js";
 
@@ -335,4 +335,32 @@ test("when a cell is full: the quota's setting and the check that carries it out
   assert.deepEqual((def.flow[at] as { onFull: unknown }).onFull, { kind: "flag" }, "a check that also serves another quota is not changed from here");
   assert.equal(quotaFullSetting(def, "QT")!.checks[0].shared, true);
   assert.equal(quotaFullSetting(def, "nope"), null);
+});
+
+test("several answers of a question are ticked at once, and all cleared or all selected in one change; the row filter takes several values too", () => {
+  const def = base();
+  let cells = done(addDimension([], def, null, G, O)).cells;
+  cells = done(addDimension(cells, def, table(cells), A, O)).cells;
+  assert.equal(cells.length, 20);
+  const some = done(setValuesOn(cells, def, table(cells), G, ["q_gender=3", "q_gender=4", "q_gender=5"], false, O));
+  assert.deepEqual([some.cells.length, some.removed, some.gone.length], [8, 12, 12]);
+  let t = table(some.cells, def, { tables: [some.layout!] });
+  assert.deepEqual(t.dims[0].values.map((v) => v.on), [true, true, false, false, false]);
+  assert.deepEqual(t.dims[1].values.map((v) => v.on), [true, true, true, true], "the other question's ticks are untouched");
+  const none = done(setValuesOn(some.cells, def, t, A, t.dims[1].values.map((v) => v.key), false, O));
+  assert.equal(none.cells.length, 0, "clear all: no rows");
+  t = table(none.cells, def, { tables: [none.layout!] });
+  assert.deepEqual([tableSize(t), t.dims[0].values.filter((v) => v.on).length], [0, 2], "the table and the other question's ticks are still there");
+  const two = done(setValuesOn(none.cells, def, t, A, ["q_age=2", "q_age=4"], true, { ...O, remembered: new Map(none.gone) }));
+  assert.deepEqual(labels(two.cells), ["Male · 25–34", "Male · 45+", "Female · 25–34", "Female · 45+"]);
+  assert.deepEqual(two.cells.map((c) => c.id), cells.filter((c) => /^(Male|Female) · (25–34|45\+)$/.test(c.label)).map((c) => c.id), "the same cells as before they were cleared");
+  t = table(two.cells, def, { tables: [two.layout!] });
+  const all = done(setValuesOn(two.cells, def, t, A, t.dims[1].values.map((v) => v.key), true, O));
+  assert.equal(all.cells.length, 8);
+  assert.equal(done(setValuesOn(all.cells, def, table(all.cells, def, { tables: [all.layout!] }), A, ["q_age=1"], true, O)).added, 0, "already ticked: nothing");
+  t = table(cells);
+  const rows = tableRows(t);
+  assert.equal(filterRows(rows, t, { pick: { [G]: ["q_gender=1", "q_gender=2"], [A]: ["q_age=1", "q_age=4"] } }).length, 4);
+  assert.equal(filterRows(rows, t, { pick: { [G]: [], [A]: ["q_age=1"] } }).length, 5, "nothing chosen for a question: every value of it");
+  assert.equal(filterRows(rows, t, { pick: { [G]: "q_gender=2" } }).length, 4, "one value, as before");
 });

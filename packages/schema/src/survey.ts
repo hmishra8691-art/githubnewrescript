@@ -119,6 +119,29 @@ export const Quota = z.object({
 });
 export type Quota = z.infer<typeof Quota>;
 
+/**
+ * A REDIRECT RULE AT THE END OF THE SURVEY (2026-12-25): "respondents like THIS, leaving THIS way, go to THIS link".
+ *
+ * An ordered list on the survey. When a respondent reaches an end (a completed interview, a screen-out, a full
+ * quota, a termination) the rules are read from the top and the first one that applies sends them to its link.
+ * When none applies nothing changes: the respondent leaves as the survey already said (their vendor's own link,
+ * the quota's over-quota link, the end's own link or message). A survey with no rules behaves exactly as before.
+ */
+export const ExitRule = z.object({
+  id: z.string(),
+  name: z.string().max(120).optional(),
+  enabled: z.boolean().default(true),
+  /** which ways of leaving this rule is for; empty = every one */
+  outcomes: z.array(z.enum(["complete", "screened", "quota_full", "terminated"])).default([]),
+  /** with "quota_full": only when one of THESE quotas was the full one; empty = any quota */
+  quotaIds: z.array(z.string()).default([]),
+  /** who it is for (a hidden value from the link, a vendor, an answer); absent = everyone */
+  when: Condition.optional(),
+  /** where to send them; may carry values ({{ed.pid}}, {{response.id}}) like every other redirect */
+  url: z.string().max(2000),
+});
+export type ExitRule = z.infer<typeof ExitRule>;
+
 export const ResearchConstruct = z.object({
   name: z.string(),
   role: z.enum(["independent", "dependent", "mediator", "moderator", "control", "screening", "descriptive"]).default("descriptive"),
@@ -980,6 +1003,8 @@ export const SurveyDefinition = z.object({
    * writes one.
    */
   namedExpressions: z.array(NamedExpression).default([]),
+  /** Redirect rules at the ends of the survey, in priority order (see `ExitRule`). Absent = none: nothing is routed differently. */
+  exitRules: z.array(ExitRule).optional(),
   embeddedData: z
     .array(z.object({
       name: z.string(),

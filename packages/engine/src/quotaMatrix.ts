@@ -165,15 +165,15 @@ export function tableRows(t: MatrixTable): MatrixRow[] {
   return rows.map((r) => { const key = r.steps.map(stepKey).join(" & "); return { key, ...r, cell: t.cells.get(key) }; });
 }
 
-export interface RowFilter { search?: string; show?: "all" | "included" | "excluded"; pick?: Record<string, string> }
+export interface RowFilter { search?: string; show?: "all" | "included" | "excluded"; /** per question: the values to show; several can be chosen at once, none chosen = all */ pick?: Record<string, string | readonly string[]> }
 /** Rows narrowed the way a spreadsheet filter narrows them: by text, by ticked or not, and by one value per column. */
 export function filterRows(rows: readonly MatrixRow[], t: Pick<MatrixTable, "dims">, f: RowFilter): MatrixRow[] {
   const words = (f.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const pick = Object.entries(f.pick ?? {}).filter(([, v]) => v);
+  const pick = Object.entries(f.pick ?? {}).map(([k, v]) => [k, new Set(typeof v === "string" ? (v ? [v] : []) : v)] as const).filter(([, v]) => v.size);
   return rows.filter((r) => {
     if (f.show === "included" && !r.cell) return false;
     if (f.show === "excluded" && r.cell) return false;
-    for (const [dimKey, valueKey] of pick) { const i = t.dims.findIndex((d) => d.key === dimKey); if (i >= 0 && stepKey(r.steps[i]) !== valueKey) return false; }
+    for (const [dimKey, keys] of pick) { const i = t.dims.findIndex((d) => d.key === dimKey); if (i >= 0 && !keys.has(stepKey(r.steps[i]))) return false; }
     if (!words.length) return true;
     const text = `${r.labels.join(" ")} ${r.cell?.label ?? ""}`.toLowerCase();
     return words.every((w) => text.includes(w));
@@ -299,6 +299,29 @@ export function setValueOn(all: readonly QuotaCell[], def: Def, table: MatrixTab
   const taken = idsOf(all);
   for (const r of tableRows({ id: table.id, dims, cells: next })) if (!r.cell && stepKey(r.steps[at]) === valueKey) next.set(r.key, newCell(r.steps, r.key, def, o, taken));
   return finish(all, table, dims, next);
+}
+
+/**
+ * Several answers of one question at once ("select all", "clear all", or any set of ticks): the same as doing them
+ * one after another, as one change. Answers already in the asked-for state are left alone.
+ */
+export function setValuesOn(all: readonly QuotaCell[], def: Def, table: MatrixTable, dimKey: string, valueKeys: readonly string[], on: boolean, o: MatrixEditOptions): MatrixEdit {
+  const dim = table.dims.find((d) => d.key === dimKey);
+  if (!dim) return no("That question is no longer part of this table.");
+  let cells = [...all], t = table, added = 0, removed = 0;
+  const gone: [string, QuotaCell][] = [];
+  let layout: MatrixLayoutTable | null = layoutOf(table.dims);
+  for (const key of valueKeys) {
+    const v = t.dims.find((d) => d.key === dimKey)?.values.find((x) => x.key === key);
+    if (!v || v.on === on) continue;
+    const r = setValueOn(cells, def, t, dimKey, key, on, o);
+    if (!r.ok) return r;
+    cells = r.cells; added += r.added; removed += r.removed; gone.push(...r.gone); layout = r.layout;
+    const next = layout ? quotaMatrix({ cells }, def, { tables: [layout] }).tables.find((x) => x.id === table.id) : undefined;
+    if (!next) break;
+    t = next;
+  }
+  return { ok: true, cells, layout, added, removed, gone };
 }
 
 /** Add a value the researcher writes (a number condition, a date range, a text, or a combined set of options): its rows are added, ticked. */

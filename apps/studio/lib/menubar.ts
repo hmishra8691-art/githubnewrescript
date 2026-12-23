@@ -45,6 +45,7 @@ export const TAB_DESCRIPTIONS: Record<string, string> = {
   calculations: "Derived values from the calc DSL",
   quotas: "Cells, targets and what happens when full",
   listfill: "Allocated lists — concepts, cells, pools",
+  exits: "Who goes to which link when the survey ends",
   designs: "Conjoint, MaxDiff and other designs",
   qualitative: "Interview guides, transcripts, coding and themes",
   branding: "Look, voice and the AI interviewer",

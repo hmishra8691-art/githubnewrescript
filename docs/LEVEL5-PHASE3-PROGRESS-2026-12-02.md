@@ -2822,6 +2822,108 @@ styles; `scripts/quota-visual-test.mjs` (rewritten). No migration, no route, no 
   for this screen; it has no dragging.
 - **Screen readers** not tested.
 
+## Several answers per question in the quota table, and redirect rules at the end of the survey (25 December, 0393)
+
+Two things the owner asked for after trying 0392.
+
+### 1. Quota Builder: every answer is its own checkbox
+
+In 0392 an answer was taken out of the table with a − and put back with a +, and the row filter above the table was
+a drop-down that took one value per question. Both read as "pick one". Now:
+
+- **Each answer of each question is a real checkbox.** Any number can be ticked; ticking one never unticks another;
+  ticking answers of one question leaves the ticks on the other questions as they are.
+- **Select all** and **Clear all** on each question. Clearing leaves the table and the other questions' ticks in
+  place, ready for the answers that are wanted to be ticked.
+- The rows are the combinations of the ticked answers, as before, each with its own Include tick and its own count.
+- **The row filter takes several answers per question** (a list of checkboxes with Select all / Clear). It only
+  narrows what is shown; it changes nothing in the quota.
+
+Nothing about how a quota is stored, counted or enforced changed. The ticks are still remembered on the browser.
+
+### 2. Exit Redirects: who goes to which link when the survey ends
+
+**What was already there, and is kept.** A study's sample vendors each have their own four end links, and a
+vendor's respondent already left by that vendor's link (since November). A quota already had its own full-action.
+What was missing: any way to say "respondents like THIS go to THIS link" for anything other than a vendor's own
+links, one place that shows the order things are decided in, and (on the quota screen) any sign that the "send to
+a link" action does not apply to vendor respondents.
+
+**What is new: a list of rules on the survey** (Programming → Exit Redirects). Each rule reads as a sentence:
+
+    If the respondent [comes from the vendor ☑ Acme ☐ Bravo]  and leaves as [☑ Completed ☐ Screened out ☐ Quota full ☐ Terminated]
+    send them to [ https://… ]
+
+- **Who:** a vendor (ticked from the study's vendors), a hidden value passed on the link (one value or several), or
+  an answer to a single-answer question. Several values can be ticked. For anything else, "custom condition…"
+  opens the ordinary condition editor for that one rule.
+- **Leaves as:** one or more ways of leaving; none ticked means every one. With "Quota full", the quotas it is for
+  can be ticked (none ticked: any quota).
+- **Link:** checked as it is typed (must be a full https:// or http:// address); can carry values
+  (`{{ed.rid}}`, `{{response.id}}`).
+- **Priority:** the list is the order. ↑ ↓ or drag. **A default for everyone else** is a rule with no condition,
+  added with one click; the screen says so if it sits above a rule it would hide.
+- **Checks** before fieldwork: no link, not a web address, a quota that no longer exists, a hidden value the survey
+  does not have, a vendor not on the study, a vendor that signs its links (a rule would skip the signature), a
+  rule that can never be reached.
+- **Try it:** pick a vendor, a way of leaving and the hidden values the rules use, and see the link and the reason.
+
+**The order, which is all of the conflict handling** (one function, `resolveExit`, called by the respondent app at
+every end and by "Try it"):
+
+1. the redirect rules, top to bottom: the first that is on, is for this way of leaving, whose condition holds, and
+   whose link is a usable web address;
+2. the respondent's vendor's own link for this way of leaving;
+3. what the end itself says: the quota's over-quota link, or the link on the end of the survey;
+4. nothing: the end message.
+
+**Vendor redirects and quota redirects are separate.** A rule for "Completed" never touches a full quota. A full
+quota does what the quota says unless a rule is written for "Quota full", and then that rule wins because it is the
+more specific instruction. The quota screen now lists who its full-action applies to: rules for quota-full first,
+each vendor's own quota-full link, then everyone else.
+
+**No unintended redirects.** A survey with no rules routes exactly as before (the definition does not even gain a
+field). A Redirect element in the Survey Flow and a skip rule that jumps to an address are the survey's own routing
+and are never rerouted. A respondent with no vendor and no matching value matches no rule and gets the default.
+
+**Link safety.** A rule's link is followed only if, after its values are filled in, it is an absolute http(s)
+address with a host and no embedded credentials. `javascript:`, `data:`, a bare path, or an address taken from a
+value that turns out empty or hostile is treated as "this rule has no usable link": the next rule is tried, and
+"Try it" shows the reason.
+
+Also: the preview of the respondent app can now be told how full the quotas are (it already could for List Fill
+counts), so a full quota can be walked through without a database. Nothing else in the respondent app changed; the
+routing itself is in the engine, which it already called.
+
+Files: schema `ExitRule`, `SurveyDefinition.exitRules` (optional); engine `exitRules.ts` (new), `flow.ts` (the
+exit hook), `quotaMatrix.ts` (`setValuesOn`, multi-value filter); Studio `ExitRulesPanel.tsx` (new) and its tab,
+`QuotaMatrixBuilder.tsx`; runtime `preview/page.tsx`; `scripts/exit-rules-test.mjs` (new),
+`scripts/quota-visual-test.mjs`. No migration.
+
+**Not done**
+
+- **Not run against a deployed survey or a database.** The journeys were walked in the respondent app's preview
+  (the real runner, the definition the Studio produced, links shown as "would redirect to" and not followed), and
+  through the flow engine in tests. No live link was followed, no response was saved, no vendor received a
+  respondent. A signed vendor exit (`/api/panel/exit`) was not exercised with rules.
+- **"Authenticated respondents".** A rule reads what the survey knows about a respondent at the end: values from
+  the link and answers. Respondents who sign in to take a survey (the portal) were not walked through; nothing in
+  the routing depends on being signed in, but that path was not run.
+- **Server-side enforcement.** The redirect is decided in the respondent app by the engine, as every existing
+  redirect is. A link is validated before it is followed; there is no separate allow-list of domains.
+- **Sample filters as a named thing.** The product has vendors and hidden values; a rule can read either, or any
+  condition through "custom condition…". There is no separate "sample filter" object to pick from.
+- **Rules cannot change the outcome** (turn a screen-out into a complete, or end a respondent who was not ending):
+  they only choose the link at an end. "If the respondent does not qualify, do X" is the survey's screening
+  (skip rules, quotas), and a rule can then be written for "Screened out".
+- **"Try it" does not set answers**: a rule that depends on an answer is shown as not applying there.
+- **Multi-select and number questions** cannot be picked as a rule's "who" in the simple choice (use the custom
+  condition).
+- **Per-cell quota actions and a per-quota message** are still not built (0392's list); a rule can now name the
+  quota, not the cell.
+- **Quota Builder:** everything on 0392's "Not done" list still stands except the one-value filter.
+- The Help text that describes where things are was not checked for the new tab beyond the menu list it reads.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -2957,3 +3059,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 22 December, 0390: engine 3,138 (`quotaVisual.test.ts` 20 new, including the real quota engine counting and stopping on cells the builder wrote, and the linter accepting them); Studio 1,549; Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (twice); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 19 (run three times; drag and drop, nesting, crossing, both editors in step, an OR cell left identical), `quota-dashboard-test.mjs` 16 (existing, unchanged). Not run: the runtime suite and the other packages (nothing they cover changed); any survey taken by a respondent; anything against a database.
 - 23 December, 0391: engine 3,152 (`quotaVisual.test.ts` 26, six new; `listFillVisual.test.ts` 8 new, the real allocation engine deciding on what the builder wrote); Studio 1,552 (`visual/prefs.test.ts` 3 new); Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (three times); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 33 (run twice on the final build; mouse drag, touch drag by CDP touch events, reorder, numbers/dates/text/none/all, notes set aside, editor remembered, 820 px and 390 px), `listfill-visual-test.mjs` 16 (run three times), `quota-dashboard-test.mjs` 16, `listfill-simple-test.mjs` 5, the Studio half of `listfill-least-test.mjs` (3; its runtime half needs the respondent app, not running). Screenshots at 1,700, 820 and 390 px were looked at. Not run: runtime suite and other packages (nothing they cover changed); any real touch device; anything against a database.
 - 24 December, 0392: engine 3,168 (`quotaMatrix.test.ts` 16 new: the real quota engine counting and stopping on option, grid, number, multi-field, hidden and calculated cells; `quotaVisual.test.ts` 26, updated for ≥ / > labels); Studio 1,553 (`visual/prefs.test.ts` 4, one new); Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (four times); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 17 (rewritten; run twice on the final build), `quota-dashboard-test.mjs` 16, `listfill-visual-test.mjs` 16, `listfill-simple-test.mjs` 5. Screenshots of the row view, the cross-tab, the grid, the number conditions, an existing quota and 390 px were looked at. Not run: runtime suite and other packages; anything against a database; any deployed survey.
+- 25 December, 0393: full run: schema 20, engine 3,181 (`exitRules.test.ts` 12 new: every one walks a respondent through start, answer, advance; `quotaMatrix.test.ts` 17, one new), import 249, renderer 24, Studio 1,553, runtime 183; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, Studio on its production server and the respondent app's preview on its own: `exit-rules-test.mjs` 11 (rules made on the screen, then 15 respondents walked through the real runner with the definition the Studio produced: three vendors, no vendor, a value on the link; completed, screened out, quota full), `vendor-setup-test.mjs` 10 (existing, unchanged), `quota-visual-test.mjs` 18 (one new section: several answers ticked per question), `quota-dashboard-test.mjs` 16, `listfill-visual-test.mjs` 16. Not run: any deployed survey, any database, a signed vendor exit with rules, the sign-in portal path.
