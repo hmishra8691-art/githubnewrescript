@@ -4,6 +4,9 @@ import { useStudio, uid } from "./store";
 import { CountInput } from "./CountInput";
 import { ConditionEditor, OptionalCondition, conditionToText } from "./ConditionBuilder";
 import type { ListFill, ListFillMethod } from "@rescript/schema";
+import { ListFillVisualBuilder } from "./ListFillVisualBuilder";
+import { useVisualPrefs } from "./visualBuilderKit";
+import { prunePrefs, withMode } from "@/lib/visual/prefs";
 import {
   decideListFill, simulateListFill, listFillStatus, listFillVariableNames, explainRejection,
   type ListFillCounts, type ListFillTrace, type ResponseState,
@@ -137,6 +140,15 @@ export function ListFillPanel() {
   };
 
   const setLf = (i: number, patch: (lf: any) => void) => s.update((d) => { patch(d.listFills[i]); });
+  /* Visual builder or Advanced, per list (2026-12-23): two views of the same List Fill. The choice is remembered on
+     this browser. With nothing remembered, a list with nothing set up yet opens in the visual builder; one that is
+     already set up opens in Advanced, where its targets, limits and live counts are. */
+  const { prefs, change: changePrefs, loaded: prefsLoaded } = useVisualPrefs("listfill", s.surveyDbId);
+  /* the editor a list opened in stays put while this screen is open: setting up a new list in the visual builder
+     must not flip it to Advanced the moment it has items */
+  const opened = React.useRef<Record<string, "visual" | "advanced">>({});
+  const modeOf = (lf: ListFill): "visual" | "advanced" => prefs.mode[lf.id] ?? (opened.current[lf.id] ??= !lf.options.length && !lf.destinations.length ? "visual" : "advanced");
+  const setMode = (id: string, m: "visual" | "advanced") => changePrefs((p) => withMode(prunePrefs(p, [...s.def.listFills.map((x) => x.id), id]), id, m));
   const lint = React.useMemo(() => lintListFills(s.def), [s.def]);
 
   return (
@@ -179,7 +191,8 @@ export function ListFillPanel() {
         </div>
       )}
 
-      {s.def.listFills.map((lf, i) => {
+      {prefsLoaded && s.def.listFills.map((lf, i) => {
+        const mode = modeOf(lf);
         const status = listFillStatus(lf, counts);
         const done = completed[lf.id] ?? {};
         const isOpen = open === lf.id;
@@ -227,9 +240,9 @@ export function ListFillPanel() {
               )}
               <span className="mono muted" data-testid={`lf-total-${lf.id}`}>{total} given so far</span>
               <span className="grow" />
-              <button className="btn small" data-testid={`lf-open-${lf.id}`} onClick={() => setOpen(isOpen ? null : lf.id)}>
+              {mode === "advanced" && <button className="btn small" data-testid={`lf-open-${lf.id}`} onClick={() => setOpen(isOpen ? null : lf.id)}>
                 {isOpen ? "▾ Fewer options" : "▸ More options"}
-              </button>
+              </button>}
               <button className="btn small danger" title="Delete this List Fill" onClick={() => s.update((d) => { d.listFills.splice(i, 1); })}>Delete</button>
             </div>
 
@@ -247,6 +260,17 @@ export function ListFillPanel() {
                 </div>
               ))}
             </div>
+            <div className="row qv-modes" role="tablist" aria-label="How to edit this list" data-testid={`lf-mode-${lf.id}`}>
+              {(["visual", "advanced"] as const).map((m) => (
+                <button key={m} role="tab" aria-selected={mode === m} className={`btn small ${mode === m ? "primary" : ""}`} data-testid={`lf-mode-${m}-${lf.id}`} onClick={() => setMode(lf.id, m)}>{m === "visual" ? "Visual builder" : "Advanced"}</button>
+              ))}
+              <span className="muted" style={{ fontSize: 12.5 }}>Two views of the same list: a change in one is the change in the other.</span>
+            </div>
+            {mode === "visual" && (
+              <ListFillVisualBuilder lf={lf} index={i} capCounts={capCounts(lf)} balanceCounts={balanceCounts(lf)}
+                given={Object.fromEntries(status.rows.map((r) => [r.code, r.current]))} onOpenAdvanced={() => setMode(lf.id, "advanced")} />
+            )}
+            {mode === "advanced" && (<>
             {/* the dashboard is always visible: it is what you check during fieldwork */}
             <div className="table-wrap">
             <table className="grid lf-grid" data-testid={`lf-grid-${lf.id}`}>
@@ -629,14 +653,17 @@ export function ListFillPanel() {
                 )}
               </div>
             )}
+            </>)}
           </div>
         );
       })}
 
-      <button className="btn" data-testid="lf-add" onClick={() =>
+      <button className="btn" data-testid="lf-add" onClick={() => {
+        const id = uid("listfill");
+        setMode(id, "visual");   // a new list starts in the visual builder, and is remembered there
         s.update((d) => {
           d.listFills.push({
-            id: uid("listfill"),
+            id,
             name: `LF${d.listFills.length + 1}`,
             enabled: true,
             source: { kind: "static", items: [] },
@@ -648,7 +675,7 @@ export function ListFillPanel() {
             tracking: { sampleLevel: true, respectQuotas: false, quotaIds: [], separateTestCounts: true, countOnCompleteOnly: false },
             options: [], destinations: [], storeTrace: false,
           } as never);
-        })}>
+        }); }}>
         + List Fill
       </button>
     </div>

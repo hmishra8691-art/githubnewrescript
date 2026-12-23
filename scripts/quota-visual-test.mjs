@@ -24,16 +24,20 @@ const def = {
     { id: "q_age", code: "Q2", variableName: "AGE", type: "single_select", text: "Age group", options: [{ code: 1, label: "18–24" }, { code: 2, label: "25–34" }, { code: 3, label: "35–44" }, { code: 4, label: "45+" }] },
     { id: "q_emp", code: "Q3", variableName: "EMP", type: "single_select", text: "Employment status", options: [{ code: 1, label: "Employed" }, { code: 2, label: "Unemployed" }] },
     { id: "q_brands", code: "Q4", variableName: "BRANDS", type: "multi_select", text: "Brands used", options: [{ code: 1, label: "Alpha" }, { code: 2, label: "Beta" }, { code: 3, label: "Gamma" }] },
-    { id: "q_income", code: "Q5", variableName: "INCOME", type: "numeric", text: "Income" },
+    { id: "q_income", code: "Q5", variableName: "AGE_EXACT", type: "numeric", text: "Exact age" },
+    { id: "q_grid", code: "Q6", variableName: "GRID", type: "matrix_single", text: "Rate each", options: [{ code: 1, label: "Low" }, { code: 2, label: "High" }], rows: [{ code: "a", label: "A" }] },
+    { id: "q_joined", code: "Q7", variableName: "JOINED", type: "date", text: "Date joined" },
+    { id: "q_city", code: "Q8", variableName: "CITY", type: "open_text", text: "City" },
   ],
   quotas: [
     { id: "q_main", name: "Main", mode: "hard", cells: [], onFull: { kind: "terminate" }, countStatus: ["complete"] },
+    { id: "q_extra", name: "Extra", mode: "hard", cells: [], onFull: { kind: "terminate" }, countStatus: ["complete"] },
     { id: "q_legacy", name: "Legacy", mode: "hard", onFull: { kind: "terminate" }, countStatus: ["complete"], cells: [
       { id: "lg_f", label: "Women", limit: 20, limitType: "count", when: rule("q_gender", "selected", 2) },
       OR_CELL,
     ] },
   ],
-  flow: [{ type: "page", id: "p1", title: "Page 1", questionIds: ["q_gender", "q_age", "q_emp", "q_brands", "q_income"] }, { type: "end", id: "e1", status: "complete" }],
+  flow: [{ type: "page", id: "p1", title: "Page 1", questionIds: ["q_gender", "q_age", "q_emp", "q_brands", "q_income", "q_grid", "q_joined", "q_city"] }, { type: "end", id: "e1", status: "complete" }],
 };
 
 const h = await openHarness();
@@ -43,8 +47,21 @@ await page.route("**/api/surveys/sandbox/quotas?environment=*", (route) => route
 await h.loadDef(def);
 
 const card = (id) => `[data-quota-logic-id="${id}"]`;
-const main = card("q_main"), legacy = card("q_legacy");
+const main = card("q_main"), legacy = card("q_legacy"), extra = card("q_extra");
+/* dragging is by pointer events: a mouse drag from the grip, or (further down) a finger */
+const drag = (from, to, targetPosition) => page.dragAndDrop(`${from} .drag-grip`, to, targetPosition ? { targetPosition } : {});
+const cdp = await page.context().newCDPSession(page);
+const centre = async (sel, at) => { const b = await page.locator(sel).first().boundingBox(); return { x: b.x + (at?.x ?? b.width / 2), y: b.y + (at?.y ?? b.height / 2) }; };
+const touchDrag = async (from, to, at) => {
+  await page.locator(from).first().scrollIntoViewIfNeeded();
+  const a = await centre(from);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: a.x, y: a.y }] });
+  const b = await centre(to, at);
+  for (let i = 1; i <= 6; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: a.x + ((b.x - a.x) * i) / 6, y: a.y + ((b.y - a.y) * i) / 6 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+};
 const openLogic = async () => {
+  await h.goTab("JSON");   // leave the Quotas screen first, so this is always a fresh visit to it
   await h.goTab("Quotas");
   await page.waitForSelector('[data-testid="quota-dashboard"]');
   await page.click('[data-testid="quota-open-logic"]');
@@ -75,11 +92,12 @@ assert.equal(await page.getAttribute(`${legacy} [data-testid="quota-mode-advance
 assert.equal(await page.$(`${legacy} [data-testid="quota-visual"]`), null);
 ok("a quota holding a cell it cannot draw opens in Advanced logic, the editor that was there before");
 
-assert.deepEqual(await page.$$eval(`${main} [data-testid="qv-question"]`, (els) => els.map((e) => e.dataset.question)), ["Q1", "Q2", "Q3", "Q4"]);
+assert.deepEqual(await page.$$eval(`${main} [data-testid="qv-question"]`, (els) => els.map((e) => e.dataset.question)), ["Q1", "Q2", "Q3", "Q4", "Q5", "Q7", "Q8"]);
 assert.match((await texts(question("Q4")))[0], /multi-select/);
+assert.match((await texts(question("Q5")))[0], /number/);
 await page.click(`${main} [data-testid="qv-unusable-toggle"]`);
-assert.match((await texts(`${main} [data-testid="qv-unusable"]`))[0], /Q5: a typed answer/);
-ok("the panel offers the single-select and multi-select questions, and names the one that cannot be used, with the reason");
+assert.match((await texts(`${main} [data-testid="qv-unusable"]`))[0], /Q6: a grid or ranking/);
+ok("the panel offers option, number, date and text questions, and names the grid that cannot be used, with the reason");
 await page.fill(`${main} input[aria-label="Search questions"]`, "employ");
 assert.deepEqual(await page.$$eval(`${main} [data-testid="qv-question"]`, (els) => els.map((e) => e.dataset.question)), ["Q3"]);
 await page.fill(`${main} input[aria-label="Search questions"]`, "");
@@ -87,7 +105,7 @@ ok("the question panel can be searched");
 
 /* ------------------------------------------------------------ drag and drop */
 console.log("\nDRAG AND DROP");
-await page.dragAndDrop(question("Q1"), `${main} [data-testid="qv-drop-root"]`);
+await drag(question("Q1"), `${main} [data-testid="qv-drop-root"]`);
 await pick(main);
 assert.deepEqual(await texts(`${main} [data-testid="qv-node"] > div > .qv-head .qv-opts`), ["Male", "Female"]);
 let q = await quota("q_main");
@@ -95,7 +113,7 @@ assert.deepEqual(q.cells.map((c) => c.when), [rule("q_gender", "selected", "1"),
 ok("dragging Gender onto 'Add cells' and confirming writes two ordinary cells: Gender is Male, Gender is Female");
 
 await openLogic();
-await page.dragAndDrop(question("Q2"), `${node(main, "Female")} > [data-drop]`);
+await drag(question("Q2"), `${node(main, "Female")} > [data-drop]`);
 await pick(main, [2]);
 q = await quota("q_main");
 assert.deepEqual(labels(q), ["Male", "Female · 25–34"]);
@@ -122,7 +140,7 @@ assert.match(logic, /Female.*25–34.*Employed/);
 assert.match(logic, /\band\b/i);
 ok("reopened, the tree is drawn three levels deep from the cells alone, and the live preview reads the generated logic back in words");
 
-await page.dragAndDrop(question("Q1"), `${node(main, "25–34")} > [data-drop]`);
+await drag(question("Q1"), `${node(main, "25–34")} > [data-drop]`);
 assert.match((await texts(`${main} [data-testid="qv-note"]`))[0], /Q1 is already part of this branch/);
 assert.equal(await page.$(`${main} [data-testid="qv-picker"]`), null);
 ok("a question already on a branch cannot be dropped on it again; the reason is shown and nothing changes");
@@ -166,7 +184,7 @@ console.log("\nCROSS QUOTAS");
 await page.click(`${main} [data-testid="quota-mode-visual"]`);
 await page.click(`${node(main, "45+")} > div > .qv-head [data-testid="qv-remove"]`);
 await page.click(`${node(main, "Female")} > div > .qv-head [data-testid="qv-remove"]`);
-await page.dragAndDrop(question("Q2"), `${main} [data-testid="qv-drop-cross"]`);
+await drag(question("Q2"), `${main} [data-testid="qv-drop-cross"]`);
 await page.waitForSelector(`${main} [data-testid="qv-picker"]`);
 await page.click(`${main} [data-testid="qv-none"]`);
 for (const c of [1, 2]) await page.check(`${main} [data-testid="qv-opt-${c}"]`);
@@ -213,6 +231,160 @@ q = await quota("q_main");
 assert.equal(q.cells.length, 5);
 assert.deepEqual(q.cells[0].when.children[2], rule("q_brands", "containsAny", ["1", "2"]));
 ok("a multi-select question: the picker warns about double counting, and 'one cell for all ticked options' writes 'chose any of Alpha, Beta'");
+
+/* ------------------------------------------------------------ numbers, dates, text, "none of", "all of" */
+console.log("\nMORE THAN OPTIONS");
+const qx = (code) => `${extra} [data-testid="qv-question"][data-question="${code}"]`;
+await openLogic();
+await page.click(`${qx("Q5")} [data-testid="qv-add"]`);
+await page.waitForSelector(`${extra} [data-testid="qv-picker"]`);
+await page.fill(`${extra} [data-testid="qv-min"]`, "18");
+await page.fill(`${extra} [data-testid="qv-max"]`, "24");
+await page.click(`${extra} [data-testid="qv-add-row"]`);
+await page.locator(`${extra} [data-testid="qv-min"]`).nth(1).fill("25");
+assert.match((await texts(`${extra} [data-testid="qv-apply"]`))[0], /Add 2 cells/);
+await page.click(`${extra} [data-testid="qv-apply"]`);
+q = await quota("q_extra");
+assert.deepEqual(q.cells.map((c) => [c.label, c.when.operator, c.when.value, c.when.value2]), [["Q5 18–24", "between", 18, 24], ["Q5 25+", "gte", 25, undefined]]);
+ok("a number question: two ranges typed, two cells: 'from 18 to 24' and '25 or more', both ends included");
+
+await openLogic();
+await page.selectOption(`${node(extra, "25+")} [data-testid="qv-nest"]`, "q_gender");
+await page.waitForSelector(`${extra} [data-testid="qv-picker"]`);
+await page.selectOption(`${extra} [data-testid="qv-mode"]`, "none");
+assert.match((await texts(`${extra} [data-testid="qv-hint-none"]`))[0], /never asked Q1/);
+await page.click(`${extra} [data-testid="qv-none"]`);
+await page.check(`${extra} [data-testid="qv-opt-1"]`);
+await page.click(`${extra} [data-testid="qv-apply"]`);
+q = await quota("q_extra");
+assert.equal(q.cells[1].label, "Q5 25+ · not Male");
+assert.deepEqual(q.cells[1].when.children[1], rule("q_gender", "notSelected", "1"));
+ok("'is none of the ticked options': 25 or more AND not Male, with a note about people who were never asked");
+
+await openLogic();
+await page.click(`${qx("Q4")} [data-testid="qv-add"]`);
+await page.waitForSelector(`${extra} [data-testid="qv-picker"]`);
+await page.selectOption(`${extra} [data-testid="qv-mode"]`, "all");
+await page.click(`${extra} [data-testid="qv-none"]`);
+for (const c of [1, 2]) await page.check(`${extra} [data-testid="qv-opt-${c}"]`);
+await page.click(`${extra} [data-testid="qv-apply"]`);
+await page.click(`${qx("Q7")} [data-testid="qv-add"]`);
+await page.fill(`${extra} [data-testid="qv-min"]`, "2026-01-01");
+await page.click(`${extra} [data-testid="qv-apply"]`);
+await page.click(`${qx("Q8")} [data-testid="qv-add"]`);
+await page.fill(`${extra} [data-testid="qv-text"]`, "york");
+await page.click(`${extra} [data-testid="qv-apply"]`);
+await page.waitForSelector(`${extra} [data-testid="qv-picker"]`, { state: "detached" });
+if (shots) await page.locator(extra).screenshot({ path: `${shots}/kinds.png` });
+q = await quota("q_extra");
+assert.deepEqual(q.cells.slice(2).map((c) => [c.label, c.when.operator, c.when.value]), [["Alpha + Beta", "containsAll", ["1", "2"]], ["Q7 from 2026-01-01", "gte", "2026-01-01"], ["Q8 contains “york”", "contains", "york"]]);
+ok("'includes all the ticked options' on a multi-select, a date 'on or after', and text 'contains'");
+
+await openLogic();
+await page.click(`${node(extra, "18–24")} > div > .qv-head [data-testid="qv-edit"]`);
+await page.fill(`${extra} [data-testid="qv-max"]`, "29");
+await page.click(`${extra} [data-testid="qv-apply"]`);
+await page.click(`${qx("Q5")} [data-testid="qv-add"]`);
+await page.fill(`${extra} [data-testid="qv-min"]`, "30");
+await page.fill(`${extra} [data-testid="qv-max"]`, "20");
+await page.click(`${extra} [data-testid="qv-apply"]`);
+assert.match((await texts(`${extra} [data-testid="qv-note"]`))[0], /runs backwards/);
+await page.click(`${extra} [data-testid="qv-cancel"]`);
+assert.match((await texts(`${extra} [data-testid="qv-warnings"]`))[0], /Q5 18–29 and Q5 25\+ share at least one value/);
+q = await quota("q_extra");
+assert.equal(q.cells[0].label, "Q5 18–29");
+ok("a range is changed in place, a backwards range is refused in words, and two ranges that share a value are pointed out");
+
+/* ------------------------------------------------------------ reordering */
+console.log("\nREORDERING");
+await openLogic();
+const idsBefore = (await quota("q_extra")).cells.map((c) => c.id).sort();
+await openLogic();
+await drag(`${node(extra, "Alpha + Beta")} > div > .qv-head`, node(extra, "18–29"), { x: 300, y: 4 });
+q = await quota("q_extra");
+assert.deepEqual(labels(q), ["Alpha + Beta", "Q5 18–29", "Q5 25+ · not Male", "Q7 from 2026-01-01", "Q8 contains “york”"]);
+ok("dragging a cell by its grip onto the top of another puts it before that one");
+await openLogic();
+await drag(`${node(extra, "18–29")} > div > .qv-head`, node(extra, "from 2026-01-01"), { x: 300, y: (await page.locator(node(extra, "from 2026-01-01")).boundingBox()).height - 4 });
+q = await quota("q_extra");
+assert.deepEqual(labels(q), ["Alpha + Beta", "Q5 25+ · not Male", "Q7 from 2026-01-01", "Q5 18–29", "Q8 contains “york”"]);
+ok("onto the bottom half of another: after it. A branch moves with everything under it");
+await openLogic();
+await page.click(`${node(extra, "Alpha + Beta")} > div > .qv-head [data-testid="qv-down"]`);
+await page.click(`${node(extra, "contains “york”")} > div > .qv-head [data-testid="qv-up"]`);
+assert.equal(await page.isDisabled(`${node(extra, "25+")} > div > .qv-head [data-testid="qv-up"]`), true);
+q = await quota("q_extra");
+assert.deepEqual(labels(q), ["Q5 25+ · not Male", "Alpha + Beta", "Q7 from 2026-01-01", "Q8 contains “york”", "Q5 18–29"]);
+assert.deepEqual(q.cells.map((c) => c.id).sort(), idsBefore);
+ok("the ↑ ↓ buttons do the same from a keyboard; reordering changes the order only, every cell keeps its id (and so its count)");
+
+/* ------------------------------------------------------------ by finger */
+console.log("\nBY FINGER");
+await openLogic();
+await touchDrag(`${qx("Q3")} .drag-grip`, `${extra} [data-testid="qv-drop-root"]`);
+await pick(extra);
+q = await quota("q_extra");
+assert.deepEqual(labels(q).slice(-2), ["Employed", "Unemployed"]);
+ok("a touch drag from a question's grip onto 'Add cells' opens the picker and adds the cells");
+await openLogic();
+await touchDrag(`${node(extra, "Unemployed")} > div > .qv-head .drag-grip`, node(extra, "Employed"), { x: 300, y: 4 });
+q = await quota("q_extra");
+assert.deepEqual(labels(q).slice(-2), ["Unemployed", "Employed"]);
+ok("and a touch drag of a cell's grip reorders it");
+await openLogic();
+await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+await page.locator(`${qx("Q1")} [data-testid="qv-add"]`).scrollIntoViewIfNeeded();
+const tapped = await centre(`${qx("Q1")} [data-testid="qv-add"]`);
+await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [tapped] });
+await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+await page.waitForSelector(`${extra} [data-testid="qv-picker"]`);
+await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+await page.click(`${extra} [data-testid="qv-cancel"]`);
+ok("a tap is still a tap: touching a button presses it and starts no drag");
+
+/* ------------------------------------------------------------ notes set aside, and the editor remembered */
+console.log("\nREMEMBERED ON THIS BROWSER");
+const notes = () => page.$$eval(`${main} [data-testid="qv-warnings"] li`, (els) => els.length).catch(() => 0);
+const n0 = await notes();
+assert.ok(n0 >= 2, `the main quota has notes (${n0})`);
+const firstNote = (await texts(`${main} [data-testid="qv-warnings"] li > span`))[0];
+await page.click(`${main} [data-testid="qv-dismiss"] >> nth=0`);
+assert.equal(await notes(), n0 - 1);
+assert.match((await texts(`${main} [data-testid="qv-hidden-notes"]`))[0], /1 note set aside on this browser/);
+await openLogic();
+assert.equal(await notes(), n0 - 1);
+assert.ok(!(await texts(`${main} [data-testid="qv-warnings"] li > span`)).includes(firstNote));
+ok("'This is intended' sets a note aside, and it stays set aside after leaving the Quotas screen");
+await page.click(`${main} [data-testid="qv-restore-notes"]`);
+assert.equal(await notes(), n0);
+ok("'Show it again' brings it back");
+await page.click(`${main} [data-testid="quota-mode-advanced"]`);
+await openLogic();
+assert.equal(await page.getAttribute(`${main} [data-testid="quota-mode-advanced"]`, "aria-selected"), "true");
+assert.equal(await page.getAttribute(`${extra} [data-testid="quota-mode-visual"]`, "aria-selected"), "true");
+await page.click(`${main} [data-testid="quota-mode-visual"]`);
+ok("the editor chosen for a quota is remembered after leaving the Quotas screen, per quota");
+
+/* ------------------------------------------------------------ narrow screens */
+console.log("\nNARROW SCREENS");
+for (const [w, hgt] of [[820, 1100], [390, 800]]) {
+  await page.setViewportSize({ width: w, height: hgt });
+  await page.waitForTimeout(250);
+  const over = await page.$eval(extra, (cardEl) => {
+    const right = cardEl.getBoundingClientRect().right;
+    return [...cardEl.querySelectorAll(".qv-node, .qv-panel, .qv-zones, .qv-preview, .qv-cell, .qv-head")].filter((e) => e.getBoundingClientRect().right > right + 1).length;
+  });
+  assert.equal(over, 0, `nothing sticks out of the quota card at ${w}px`);
+  const cols = await page.$eval(`${extra} [data-testid="quota-visual"]`, (e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+  assert.equal(cols, 1);
+  if (shots) await page.locator(extra).screenshot({ path: `${shots}/narrow-${w}.png` });
+}
+await page.click(`${qx("Q2")} [data-testid="qv-add"]`);
+await page.waitForSelector(`${extra} [data-testid="qv-picker"]`);
+if (shots) await page.locator(`${extra} [data-testid="qv-picker"]`).screenshot({ path: `${shots}/narrow-picker.png` });
+await page.click(`${extra} [data-testid="qv-cancel"]`);
+await page.setViewportSize({ width: 1700, height: 1150 });
+ok("at 820 px and 390 px the builder is one column and nothing sticks out of the card; the buttons still work");
 
 /* ------------------------------------------------------------ what the builder cannot draw */
 console.log("\nCELLS WRITTEN IN ADVANCED LOGIC");

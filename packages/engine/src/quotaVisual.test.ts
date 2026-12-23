@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { SurveyDefinition, type Condition, type QuotaCell } from "@rescript/schema";
 import {
   addOptions, autoLabel, checkQuotas, createResponseState, crossWith, isVisualQuota, leavesOf, lintSurveyLogic, matchingCells, MAX_CELLS, pathOf, pathToCondition,
-  quotaToTree, removeNode, ruleToStep, setNodeCodes, stepToRule, visualKind, visualQuestions, visualWarnings, type VisualStep,
+  quotaToTree, removeNode, ruleToStep, setNodeCodes, setNodeStep, moveNode, withoutDismissed, stepToRule, visualKind, visualQuestions, visualWarnings, type VisualStep,
 } from "./index.js";
 
 /*
@@ -11,7 +11,7 @@ import {
  * that: what it writes is read back as the same tree, is accepted by the linter, and is counted and enforced by the
  * same quota engine as a cell written by hand.
  */
-const G = "q_gender", A = "q_age", E = "q_emp", B = "q_brands", N = "q_num", M = "q_grid";
+const G = "q_gender", A = "q_age", E = "q_emp", B = "q_brands", N = "q_num", M = "q_grid", D = "q_date", T = "q_text", C = "q_time";
 const survey = (cells: unknown[] = []) => SurveyDefinition.parse({
   meta: { id: "s", code: "S", title: "Quota", version: "1.0" },
   questions: [
@@ -21,9 +21,12 @@ const survey = (cells: unknown[] = []) => SurveyDefinition.parse({
     { id: B, code: "Q4", variableName: "BRANDS", type: "multi_select", text: "Brands used", options: [{ code: 1, label: "Alpha" }, { code: 2, label: "Beta" }, { code: 3, label: "Gamma" }] },
     { id: N, code: "Q5", variableName: "INCOME", type: "numeric", text: "Income" },
     { id: M, code: "Q6", variableName: "GRID", type: "matrix_single", text: "Rate", options: [{ code: 1, label: "Low" }, { code: 2, label: "High" }], rows: [{ code: "a", label: "A" }] },
+    { id: D, code: "Q7", variableName: "JOINED", type: "date", text: "Date joined" },
+    { id: T, code: "Q8", variableName: "CITY", type: "open_text", text: "City" },
+    { id: C, code: "Q9", variableName: "WAKES", type: "time", text: "Wakes at" },
   ],
   quotas: [{ id: "QT", name: "Main", mode: "hard", cells, onFull: { kind: "terminate" }, countStatus: ["complete"] }],
-  flow: [{ type: "block", id: "b1", title: "S", children: [{ type: "page", id: "p1", questionIds: [G, A, E, B, N, M] }] }, { type: "end", id: "e", status: "complete" }],
+  flow: [{ type: "block", id: "b1", title: "S", children: [{ type: "page", id: "p1", questionIds: [G, A, E, B, N, M, D, T, C] }] }, { type: "end", id: "e", status: "complete" }],
 });
 const byId = (def: SurveyDefinition) => new Map(def.questions.map((q) => [q.id, q] as const));
 let n = 0;
@@ -33,14 +36,14 @@ const labels = (cells: QuotaCell[]) => cells.map((c) => c.label);
 const done = (r: ReturnType<typeof addOptions>) => { assert.equal(r.ok, true, !r.ok ? r.error : ""); return (r as { cells: QuotaCell[] }).cells; };
 const why = (r: ReturnType<typeof addOptions>) => (r.ok ? "ok" : r.error);
 
-test("the builder offers questions with options and one coded answer or a set of them; the rest are listed with the reason", () => {
+test("the builder offers questions with one answer (an option, a number, a date, text) or a set of options; the rest are listed with the reason", () => {
   const def = survey();
-  assert.deepEqual(def.questions.map((q) => visualKind(q)), ["single", "single", "single", "multi", null, null]);
+  assert.deepEqual(def.questions.map((q) => visualKind(q)), ["single", "single", "single", "multi", "number", null, "date", "text", null]);
   const { usable, unusable } = visualQuestions(def);
-  assert.deepEqual(usable.map((q) => `${q.code}:${q.kind}:${q.options.length}`), ["Q1:single:2", "Q2:single:4", "Q3:single:2", "Q4:multi:3"]);
-  assert.deepEqual(unusable.map((q) => q.code), ["Q5", "Q6"]);
-  assert.match(unusable[0].why, /no options to pick/);
-  assert.match(unusable[1].why, /grid or ranking/);
+  assert.deepEqual(usable.map((q) => `${q.code}:${q.kind}:${q.options.length}`), ["Q1:single:2", "Q2:single:4", "Q3:single:2", "Q4:multi:3", "Q5:number:0", "Q7:date:0", "Q8:text:0"]);
+  assert.deepEqual(unusable.map((q) => q.code), ["Q6", "Q9"]);
+  assert.match(unusable[0].why, /grid or ranking/);
+  assert.match(unusable[1].why, /time of day/);
 });
 
 test("a step is written with the operator the existing editor uses for that kind, and read back as the same step", () => {
@@ -56,14 +59,20 @@ test("a step is written with the operator the existing editor uses for that kind
 test("a rule the builder does not fully understand is never guessed at", () => {
   const ix = byId(survey());
   const r = (o: Record<string, unknown>) => ruleToStep({ type: "rule", source: { kind: "question", ref: G }, operator: "selected", value: 2, ...o } as Condition, ix);
-  assert.equal(r({ operator: "notSelected" }), null, "a negative");
+  assert.equal(r({ operator: "notContains" }), null, "an operator it does not write");
   assert.equal(r({ value: 9 }), null, "an option the question does not have");
   assert.equal(r({ value: { $answer: A } }), null, "a comparison with another question");
   assert.equal(r({ operator: "containsAny", value: [1, 2] }), null, "the multi-select operator on a single-select question");
   assert.equal(r({ source: { kind: "question", ref: G, rowCode: "a" } }), null, "a row of a grid");
   assert.equal(r({ source: { kind: "question", ref: G, count: { of: "selected", scope: "options" } } }), null, "a count");
   assert.equal(r({ source: { kind: "quota", ref: "QT" } }), null, "a quota's own count");
-  assert.equal(r({ source: { kind: "question", ref: N }, operator: "gt", value: 5 }), null, "a number");
+  assert.equal(r({ source: { kind: "question", ref: N }, operator: "gt", value: 5 }), null, "a strict 'greater than': the builder's ranges include both ends");
+  assert.equal(r({ source: { kind: "question", ref: N }, operator: "gte", value: "abc" }), null, "a number that is not one");
+  assert.equal(r({ source: { kind: "question", ref: N }, operator: "notBetween", value: 1, value2: 5 }), null);
+  assert.equal(r({ source: { kind: "question", ref: D }, operator: "gte", value: "next week" }), null, "a date that is not a day");
+  assert.equal(r({ source: { kind: "question", ref: T }, operator: "matches", value: "^a" }), null, "a pattern");
+  assert.equal(r({ source: { kind: "question", ref: C }, operator: "gte", value: "09:00" }), null, "a time of day");
+  assert.equal(r({ operator: "containsAll", value: [1, 2] }), null, "'all of' on a question that takes one answer");
   assert.equal(r({ source: { kind: "question", ref: M } }), null, "a grid");
   assert.equal(r({ source: { kind: "question", ref: "gone" } }), null, "a question that no longer exists");
 });
@@ -197,7 +206,7 @@ test("what cannot be done is refused in words, and nothing is changed", () => {
   const cells = done(addOptions([], def, [], G, [["1"]], opts()));
   assert.match(why(addOptions(cells, def, [], G, [["9"]], opts())), /Q1 has no option "9"/);
   assert.match(why(addOptions(cells, def, [], G, [], opts())), /Tick at least one option/);
-  assert.match(why(addOptions(cells, def, [], N, [["1"]], opts())), /cannot be used here/);
+  assert.match(why(addOptions(cells, def, [], C, [["1"]], opts())), /cannot be used here/);
   assert.match(why(addOptions(cells, def, [], M, [["1"]], opts())), /cannot be used here/);
   assert.match(why(addOptions(cells, def, [], G, [["1"]], opts())), /Male is already there/);
   assert.match(why(addOptions(cells, def, [], A, [["1"], ["1"]], opts())), /given twice/);
@@ -307,4 +316,123 @@ test("the tree says what a list of conditions hides: shared options, multi-selec
   assert.match(gap[0].text, /Q2 under Female: 35–44, 45\+ are in no cell here/);
   const odd = { id: "odd", label: "odd", limit: 5, limitType: "count", when: { type: "group", op: "or", children: [stepToRule(step(G, 1), "single"), stepToRule(step(A, 4), "single")] } } as QuotaCell;
   assert.deepEqual(kinds([cell("f", step(G, 2)), odd]), [], "Male is in no drawn cell, but a cell written in Advanced logic may count it: nothing false is said");
+});
+
+/* ------------------------------------------------------------ 2026-12-23: none of, all of, numbers, dates, text, order */
+
+test("'none of these' and 'all of these' are written with the existing operators and read back", () => {
+  const def = survey(), ix = byId(def);
+  const none = (q: string, ...codes: string[]): VisualStep => ({ questionId: q, codes, mode: "none" });
+  assert.deepEqual(stepToRule(none(G, "2"), "single"), { type: "rule", source: { kind: "question", ref: G }, operator: "notSelected", value: "2" });
+  assert.deepEqual(stepToRule(none(A, "1", "2"), "single"), { type: "rule", source: { kind: "question", ref: A }, operator: "notIn", value: ["1", "2"] });
+  assert.deepEqual(stepToRule(none(B, "1", "2"), "multi"), { type: "rule", source: { kind: "question", ref: B }, operator: "containsNone", value: ["1", "2"] });
+  assert.deepEqual(stepToRule({ questionId: B, codes: ["1", "3"], mode: "all" }, "multi"), { type: "rule", source: { kind: "question", ref: B }, operator: "containsAll", value: ["1", "3"] });
+  for (const [s, kind] of [[none(G, "2"), "single"], [none(A, "1", "2"), "single"], [none(B, "1", "2"), "multi"], [{ questionId: B, codes: ["1", "3"], mode: "all" }, "multi"]] as const) assert.deepEqual(ruleToStep(stepToRule(s as VisualStep, kind), ix), s);
+  n = 0;
+  const cells = done(addOptions([], def, [], G, [{ codes: ["2"], mode: "none" }], opts()));
+  assert.deepEqual(labels(cells), ["not Female"]);
+  assert.deepEqual(labels(done(addOptions(cells, def, [{ questionId: G, codes: ["2"], mode: "none" }], B, [{ codes: ["1", "2"], mode: "all" }, { codes: ["3"], mode: "none" }], opts()))), ["not Female · Alpha + Beta", "not Female · not Gamma"]);
+  assert.match(why(addOptions([], def, [], G, [{ codes: ["1", "2"], mode: "all" }], opts())), /takes one answer/);
+  assert.match(why(addOptions([], def, [], G, [{ codes: ["1", "2"], mode: "none" }], opts())), /leaves nobody/);
+  assert.deepEqual(labels(done(addOptions([], def, [], B, [{ codes: ["2"], mode: "all" }], opts()))), ["Beta"], "all of one option is simply that option");
+});
+
+test("a number or a date is a range with both ends included; text is 'contains' or 'is exactly'", () => {
+  const def = survey(), ix = byId(def);
+  n = 0;
+  const cells = done(addOptions([], def, [], N, [{ range: { min: "18", max: "24" } }, { range: { min: "65" } }, { range: { max: "17" } }], opts()));
+  assert.deepEqual(labels(cells), ["Q5 18–24", "Q5 65+", "Q5 up to 17"]);
+  assert.deepEqual(cells.map((c) => c.when), [
+    { type: "rule", source: { kind: "question", ref: N }, operator: "between", value: 18, value2: 24 },
+    { type: "rule", source: { kind: "question", ref: N }, operator: "gte", value: 65 },
+    { type: "rule", source: { kind: "question", ref: N }, operator: "lte", value: 17 },
+  ]);
+  for (const c of cells) assert.deepEqual(pathToCondition(pathOf(c.when, ix)!, ix), c.when);
+  const dates = done(addOptions([], def, [], D, [{ range: { min: "2026-01-01", max: "2026-06-30" } }, { range: { min: "2026-07-01" } }], opts()));
+  assert.deepEqual(dates.map((c) => c.when), [
+    { type: "rule", source: { kind: "question", ref: D }, operator: "between", value: "2026-01-01", value2: "2026-06-30" },
+    { type: "rule", source: { kind: "question", ref: D }, operator: "gte", value: "2026-07-01" },
+  ]);
+  assert.deepEqual(labels(dates), ["Q7 2026-01-01–2026-06-30", "Q7 from 2026-07-01"]);
+  for (const c of dates) assert.deepEqual(pathToCondition(pathOf(c.when, ix)!, ix), c.when);
+  const text = done(addOptions([], def, [], T, [{ text: { op: "contains", value: " York " } }, { text: { op: "eq", value: "Leeds" } }], opts()));
+  assert.deepEqual(text.map((c) => [(c.when as { operator: string }).operator, (c.when as { value: unknown }).value]), [["contains", "York"], ["eq", "Leeds"]]);
+  assert.deepEqual(labels(text), ["Q8 contains “York”", "Q8 is “Leeds”"]);
+  /* a hand-written "equals 5" is read as the range 5–5 */
+  assert.deepEqual(ruleToStep({ type: "rule", source: { kind: "question", ref: N }, operator: "eq", value: 5 } as Condition, ix)?.range, { min: "5", max: "5" });
+  assert.match(why(addOptions([], def, [], N, [{ range: {} }], opts())), /lowest number, a highest number, or both/);
+  assert.match(why(addOptions([], def, [], N, [{ range: { min: "x" } }], opts())), /"x" is not a number/);
+  assert.match(why(addOptions([], def, [], N, [{ range: { min: "30", max: "20" } }], opts())), /runs backwards/);
+  assert.match(why(addOptions([], def, [], D, [{ range: { min: "1 May" } }], opts())), /not a day/);
+  assert.match(why(addOptions([], def, [], T, [{ text: { op: "contains", value: "  " } }], opts())), /Type the text/);
+  assert.match(why(addOptions([], def, [], N, [["1"]], opts())), /lowest number/);
+  assert.match(why(addOptions([], def, [], G, [{ range: { min: "1" } }], opts())), /has options/);
+});
+
+test("the quota engine counts the new kinds of cell as their words say, ends of a range included", () => {
+  n = 0;
+  const blank = survey();
+  let cells = done(addOptions([], blank, [], N, [{ range: { min: "18", max: "24" } }, { range: { min: "25" } }], opts()));
+  cells = done(addOptions(cells, blank, [{ questionId: N, codes: [], range: { min: "25" } }], G, [{ codes: ["1"], mode: "none" }], opts()));
+  cells = [...cells, ...done(addOptions([], blank, [], B, [{ codes: ["1", "2"], mode: "all" }, { codes: ["1", "2"], mode: "none" }], opts())),
+    ...done(addOptions([], blank, [], D, [{ range: { max: "2026-06-30" } }], opts())), ...done(addOptions([], blank, [], T, [{ text: { op: "contains", value: "york" } }], opts()))];
+  const def = survey(cells), quota = def.quotas[0];
+  const who = (answers: Record<string, unknown>) => { const s = createResponseState(def); Object.assign(s.answers, answers); return matchingCells(def, s, quota).map((id) => quota.cells.find((c) => c.id === id)!.label); };
+  assert.deepEqual(who({ [N]: 18, [B]: [3] }), ["Q5 18–24", "not Alpha / Beta"]);
+  assert.deepEqual(who({ [N]: 24, [B]: [1] }), ["Q5 18–24"], "24 is in 18–24; one of the two brands is neither all nor none");
+  assert.deepEqual(who({ [N]: 17, [B]: [1, 2, 3] }), ["Alpha + Beta"]);
+  assert.deepEqual(who({ [N]: 25, [G]: 2, [B]: [1, 2] }), ["Q5 25+ · not Male", "Alpha + Beta"]);
+  assert.deepEqual(who({ [N]: 40, [G]: 1, [B]: [1] }), [], "a man of 40 is in no cell");
+  assert.deepEqual(who({ [N]: "21", [B]: [2] }), ["Q5 18–24"], "a number stored as text is still a number");
+  assert.deepEqual(who({ [B]: [1], [D]: "2026-06-30" }), ["Q7 to 2026-06-30"], "the last day is included");
+  assert.deepEqual(who({ [B]: [1], [D]: "2026-07-01" }), []);
+  assert.deepEqual(who({ [B]: [1], [T]: "New York" }).length, 1);
+  assert.deepEqual(lintSurveyLogic(def).filter((i) => /quota/i.test(JSON.stringify(i)) && (i as { severity?: string }).severity === "error"), [], "and the linter accepts every one");
+});
+
+test("changing a step to 'none of', or to another range, is a new cell", () => {
+  const def = survey(); n = 0;
+  let cells = done(addOptions([], def, [], G, [["2"]], opts()));
+  const id = cells[0].id;
+  cells = done(setNodeStep(cells, def, [step(G, 2)], { codes: ["2"], mode: "none" }, opts()));
+  assert.deepEqual([labels(cells), cells[0].id !== id], [["not Female"], true]);
+  let ages = done(addOptions([], def, [], N, [{ range: { min: "18", max: "24" } }], opts()));
+  ages = done(setNodeStep(ages, def, [{ questionId: N, codes: [], range: { min: "18", max: "24" } }], { range: { min: "18", max: "29" } }, opts()));
+  assert.deepEqual(labels(ages), ["Q5 18–29"]);
+});
+
+test("a cell or a branch can be moved among the cells beside it: order only, nothing else changes", () => {
+  const def = survey(); n = 0;
+  let cells = done(addOptions([], def, [], G, [["1"], ["2"]], opts()));
+  cells = (crossWith(cells, def, A, [["1"], ["2"], ["3"]], opts()) as { cells: QuotaCell[] }).cells;
+  const odd = { id: "odd", label: "odd", limit: 5, limitType: "count", when: { type: "group", op: "or", children: [stepToRule(step(G, 1), "single"), stepToRule(step(A, 4), "single")] } } as QuotaCell;
+  cells = [cells[0], odd, ...cells.slice(1)];
+  const by = new Map(cells.map((c) => [c.id, JSON.stringify(c)]));
+  let moved = done(moveNode(cells, def, [step(G, 2)], [step(G, 1)]));
+  assert.deepEqual(labels(moved), ["Female · 18–24", "Female · 25–34", "Female · 35–44", "Male · 18–24", "odd", "Male · 25–34", "Male · 35–44"], "the whole branch moves; the cell it cannot draw stays among the cells that did not move");
+  moved = done(moveNode(moved, def, [step(G, 1), step(A, 3)], [step(G, 1), step(A, 1)]));
+  assert.deepEqual(labels(moved).slice(3), ["Male · 35–44", "Male · 18–24", "odd", "Male · 25–34"]);
+  moved = done(moveNode(moved, def, [step(G, 2), step(A, 1)], null));
+  assert.deepEqual(labels(moved).slice(0, 3), ["Female · 25–34", "Female · 35–44", "Female · 18–24"], "null: last among its siblings");
+  assert.ok(moved.every((c) => by.get(c.id) === JSON.stringify(c)), "every cell is identical: id, condition, limit");
+  assert.equal(moved.length, cells.length);
+  assert.deepEqual(leavesOf(quotaToTree({ cells: moved }, def).nodes).map((l) => l.cellId), moved.filter((c) => c.id !== "odd").map((c) => c.id), "and the tree is drawn in the new order");
+  assert.match(why(moveNode(cells, def, [step(G, 2), step(A, 1)], [step(G, 1), step(A, 1)])), /among the cells beside it/);
+  assert.match(why(moveNode(cells, def, [step(G, 2)], [step(G, 1), step(A, 1)])), /among the cells beside it/);
+  assert.deepEqual(done(moveNode(cells, def, [step(G, 1)], [step(G, 1)])), cells, "onto itself: nothing");
+});
+
+test("ranges that share a value are pointed out; a note that has been read can be set aside, and comes back if it changes", () => {
+  const def = survey(); n = 0;
+  const cells = done(addOptions([], def, [], N, [{ range: { min: "18", max: "25" } }, { range: { min: "25", max: "34" } }, { range: { min: "35" } }], opts()));
+  const w = visualWarnings(quotaToTree({ cells }, def), def);
+  assert.deepEqual(w.map((x) => x.kind), ["overlap"]);
+  assert.match(w[0].text, /Q5 18–25 and Q5 25–34 share at least one value/);
+  assert.deepEqual(withoutDismissed(w, [w[0].text]), []);
+  assert.deepEqual(withoutDismissed(w, ["some older note"]), w);
+  const women = done(addOptions([], def, [], G, [["2"]], opts()));
+  const gap = visualWarnings(quotaToTree({ cells: women }, def), def);
+  assert.match(gap[0].text, /Male is in no cell/);
+  assert.deepEqual(withoutDismissed(gap, [gap[0].text]), [], "a quota on women only no longer has to say so for ever");
+  assert.deepEqual(visualWarnings(quotaToTree({ cells: done(addOptions([], def, [], G, [{ codes: ["1"], mode: "none" }], opts())) }, def), def), [], "a 'none of' cell is not reported as leaving options out");
 });

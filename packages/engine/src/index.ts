@@ -117,6 +117,7 @@ export * from "./loopInsert.js";
 export * from "./loopDescribe.js";
 export * from "./quotaDashboard.js";
 export * from "./quotaVisual.js";
+export * from "./listFillVisual.js";
 export * from "./countCondition.js";
 export * from "./elementIds.js";
 export * from "./optionGroups.js";
