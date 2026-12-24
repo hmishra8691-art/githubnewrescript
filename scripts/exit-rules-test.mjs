@@ -42,7 +42,7 @@ const h = await openHarness();
 const page = h.page;
 await h.loadDef(JSON.parse(JSON.stringify(def)));
 const texts = (sel) => page.$$eval(sel, (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
-const open = async () => { await h.goTab("JSON"); await h.goTab("Exit Redirects"); await page.waitForSelector('[data-testid="exit-rules"]'); };
+const open = async () => { await h.goTab("JSON"); await h.goTab("Vendors & Redirects"); await page.waitForSelector('[data-testid="exit-rules"]'); };
 const R = (i) => `[data-testid="xr-rule"] >> nth=${i}`;
 const r = (i) => page.locator('[data-testid="xr-rule"]').nth(i);
 const rules = async () => (await h.readDef()).exitRules ?? [];

@@ -8,6 +8,7 @@ import { ensureElementIds, migrateQuizKeys, migrateRetiredVariants } from "@resc
 import { projectPageGate } from "@/lib/guard";
 import { surveyDb } from "@/lib/db";
 import { SESSION_COOKIE_NAME } from "@/lib/authServer";
+import { openTarget, PLACE_COOKIE } from "@/lib/nav/place";
 
 export const dynamic = "force-dynamic";
 
@@ -63,13 +64,15 @@ export default async function StudioPage({ params: paramsPromise, searchParams: 
   }
 
   /*
-   * THE PROJECT OPENS ON ITS OVERVIEW (dashboard brief §2): Login → Projects →
-   * Overview → the tool chosen there. A link that names a tool (`?tab=…`,
-   * `?mode=…`) goes straight to it, so every existing deep link and the
-   * tools' own links keep working; the bare project URL is the control panel.
+   * OPENING A SURVEY GOES STRAIGHT TO WORK (2026-12-27, lib/nav/place.ts). A link that names a tool (`?tab=…`,
+   * `?mode=…`) opens that tool, as always. A bare project address used to stop at the Project Overview, where
+   * "Open programming" had to be pressed; it now goes to the place this person last worked in this survey, or to
+   * Programming → Questions the first time. The overview is still there, asked for by name (`?overview=1`: the
+   * "Overview" button in the workspace's header).
    */
-  const wantsTool = !!(searchParams && (typeof searchParams.tab === "string" || typeof searchParams.mode === "string" || typeof searchParams.split === "string"));
-  if (!wantsTool) return <ProjectOverview surveyDbId={params.id} />;
+  const target = openTarget(params.id, searchParams, (await cookies()).get(PLACE_COOKIE)?.value ?? null);
+  if (target.kind === "redirect") redirect(target.to);
+  if (target.kind === "overview") return <ProjectOverview surveyDbId={params.id} />;
 
   /* the survey's client database (tenancy) */
   const db = await surveyDb(params.id);

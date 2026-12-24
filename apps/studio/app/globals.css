@@ -3652,6 +3652,31 @@ button.qm-value-name { cursor: pointer; text-decoration: underline dotted; }
 .xr-url { flex: 1 1 360px; min-width: 0; }
 .xr-custom { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; }
 .xr-hint { font-size: 12px; }
+.xr-h3 { margin: 0; font-size: 14.5px; }
+.vn { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--panel2); min-width: 0; }
+.vn-card { border: 1px solid var(--line); border-radius: 10px; background: var(--c-surface); padding: 8px 12px; min-width: 0; }
+.vn-card > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.vn-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.vn-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.vn-field { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--c-text-2); }
+.vn-help { font-size: 12px; }
+.vn-block { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.vn-link { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.vn-link code, .vn-preview code, .vn-test-url { overflow-wrap: anywhere; font-size: 12.5px; }
+.vn-paste summary, .vn-adv > summary { cursor: pointer; font-size: 12.5px; color: var(--c-text-2); }
+.vn-paste[open] { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.vn-url { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; align-items: start; }
+.vn-url-label { display: flex; flex-direction: column; font-size: 13px; padding-top: 6px; }
+.vn-url-label .muted { font-size: 12px; }
+.vn-url-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.vn-url-main .input { width: 100%; }
+.vn-preview { font-size: 12px; }
+.vn-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.vn-test { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
+.vn-test-table td { white-space: normal; vertical-align: top; min-width: 170px; }
+.vn-test-table td.bad { background: var(--c-warning-bg); }
+.vn-test-url { display: block; margin-top: 3px; }
+@media (max-width: 700px) { .vn-url { grid-template-columns: 1fr; } .vn-url-label { padding-top: 0; } }
 [data-rule-at].over { box-shadow: 0 -3px 0 0 var(--accent); }
 [data-rule-at].over-after { box-shadow: 0 3px 0 0 var(--accent); }
 

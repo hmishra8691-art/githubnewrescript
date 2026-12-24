@@ -14,6 +14,8 @@ import { LogicPanel, CalcPanel } from "./LogicPanel";
 import { VariablesPanel } from "./VariablesPanel";
 import { QuotaDashboard } from "./QuotaDashboard";
 import { ExitRulesPanel } from "./ExitRulesPanel";
+import { goToTab } from "./usePlace";
+import { readParam } from "@/lib/nav/place";
 import { ListFillPanel } from "./ListFillPanel";
 import { CollabBar, ReadOnlyNotice } from "./CollabBar";
 import { CollaboratorsPanel } from "./CollaboratorsPanel";
@@ -398,6 +400,18 @@ function StudioShell({ collaboration }: { collaboration: boolean }) {
     return (NAV.some((n) => n.key === t) ? t : "questions") as Tab;
   });
   React.useEffect(() => { s.setGoToTab((t) => setTab(t as Tab)); }, [s]);
+  /*
+   * THE ADDRESS FOLLOWS THE TOOL (2026-12-27). The tab was read from ?tab= when the Studio loaded and never written
+   * back, so a refresh re-read the address the survey was opened with and landed on Questions. Now choosing a tool
+   * writes it (a new history entry, so Back returns to the tool before), Back/Forward set the tool from the
+   * address, and the place is remembered for the next time this survey is opened (lib/nav/place.ts).
+   */
+  React.useEffect(() => { goToTab(tab, "questions"); }, [tab]);
+  React.useEffect(() => {
+    const onPop = () => setTab(readParam(window.location.search, "tab", NAV.map((n) => n.key), "questions") as Tab);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   /*
    * The collaboration poll drives presence, the lock and read-only mode. The
@@ -947,7 +961,7 @@ function StudioShell({ collaboration }: { collaboration: boolean }) {
       <div className="topbar">
         <a href="/" className="logo-mark" style={{ width: 30, height: 30, fontSize: 15 }} title="All projects">R</a>
         {/* the project's overview is one click away, and the overview is one click from the project list (dashboard brief §2) */}
-        <a href={s.surveyDbId === "sandbox" ? "/sandbox/overview" : `/studio/${s.surveyDbId}`} className="btn small ctx-overview" data-testid="project-overview-link" title="Project overview — status, configuration, spend, modules">← Overview</a>
+        <a href={s.surveyDbId === "sandbox" ? "/sandbox/overview" : `/studio/${s.surveyDbId}?overview=1`} className="btn small ctx-overview" data-testid="project-overview-link" title="Project overview — status, configuration, spend, modules">← Overview</a>
         {/*
           * WHICH SURVEY, AND IS IT SAVED (2026-11-07 polish). The name, with the save status beside it as quiet text;
           * under it only the version and whether the live link runs it. The survey code and the row revision are

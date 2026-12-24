@@ -1,4 +1,5 @@
 "use client";
+import { useSubTab } from "@/components/studio/usePlace";
 import { UploadHint } from "../UploadHint";
 import React from "react";
 import type { Condition, LanguageConfig } from "@rescript/schema";
@@ -35,7 +36,7 @@ type View = "languages" | "translate" | "glossary" | "audio" | "qa" | "routing" 
 export function LocalizationPanel() {
   const { s, loc, setLoc } = useLocalization();
   const editor = useEditorName();
-  const [view, setView] = React.useState<View>("languages");
+  const [view, setView] = useSubTab<View>(["languages", "translate", "glossary", "audio", "qa", "routing", "files", "settings"], "languages");
   const [focus, setFocus] = React.useState<string | null>(null);
   const reports = React.useMemo(() => lintLocalization(s.def), [s.def]);
   const targets = loc.languages.filter((l) => l.code !== loc.sourceLanguage);

@@ -1,4 +1,5 @@
 "use client";
+import { useSubTab } from "@/components/studio/usePlace";
 import React from "react";
 import { Loading } from "@/components/ui/Loading";
 import { useStudio } from "./store";
@@ -63,7 +64,7 @@ export function DataPanel() {
   const [error, setError] = React.useState<string | null>(null);
   const [open, setOpen] = React.useState<string | null>(null);
   const [onlyAnswered, setOnlyAnswered] = React.useState(true);
-  const [view, setView] = React.useState<"responses" | "manage" | "quality">("responses");
+  const [view, setView] = useSubTab(["responses", "manage", "quality"] as const, "responses");
   const [dataset, setDataset] = React.useState<Dataset>("all");
   const [exclude, setExclude] = React.useState<string[]>(["SUSPICIOUS", "HIGHLY_SUSPICIOUS", "CRITICAL"]);
   /*

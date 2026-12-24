@@ -1,4 +1,5 @@
 "use client";
+import { useSubTab } from "@/components/studio/usePlace";
 import React from "react";
 import { useStudio } from "./store";
 
@@ -65,7 +66,7 @@ export function RecruitmentPanel() {
    * it does not exist — the tab is absent rather than disabled, because a disabled tab labelled "Vendor
    * marketplace" discloses that there are vendors and that somebody else manages them.
    */
-  const [view, setView] = React.useState<"marketplace" | "recruitment">("recruitment");
+  const [view, setView] = useSubTab(["marketplace", "recruitment"] as const, "recruitment");
   const [canSeeVendors, setCanSeeVendors] = React.useState<boolean | null>(null);
 
   React.useEffect(() => {

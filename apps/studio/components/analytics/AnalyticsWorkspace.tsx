@@ -1,4 +1,5 @@
 "use client";
+import { writeUrlParam } from "@/components/studio/usePlace";
 import { SimulatorsPanel, TabBookPanel } from "./AnalyticsTools";
 import { TableDialog, TablePreview } from "./TableViews";
 import { Warnings } from "./Warnings";
@@ -53,6 +54,8 @@ export function AnalyticsWorkspace(p: WorkspaceProps) {
   const { level } = useDetail();
   /* the view on show. "ask" is not a view: it opens the Ask panel over whichever place you are in */
   const [tab, setTabRaw] = React.useState<Exclude<WsTab, "ask">>(p.initialTab && p.initialTab !== "ask" ? p.initialTab : "home");
+  /* the tab is kept in the address (the page reads ?tab= when it opens; nothing wrote it back, so a refresh returned to Home) */
+  React.useEffect(() => { writeUrlParam("tab", tab === "home" ? null : tab); }, [tab]);
   const [askOpen, setAskOpen] = React.useState(p.initialTab === "ask");
   /* ARCHITECT is a mode over the same engine, analyses and permissions (components/analytics/architect); the catalogue is read again whenever the lists refresh */
   const [refreshKey, setRefreshKey] = React.useState(0);

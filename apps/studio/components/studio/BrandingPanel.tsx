@@ -1,4 +1,5 @@
 "use client";
+import { useSubTab } from "@/components/studio/usePlace";
 import { ScriptLifecycleBar, ScriptStageChip } from "./ScriptLifecycle";
 import React from "react";
 import { useStudio } from "./store";
@@ -740,7 +741,7 @@ function withPreset(b: Branding, preset: Partial<Branding>): Branding {
 /** "Start from": the four ways to get a whole look */
 function StartFrom({ b, set, showAll }: { b: Branding; set(path: (draft: Branding) => void): void; showAll?: boolean }) {
   const s = useStudio();
-  const [tab, setTab] = React.useState<"preset" | "brand" | "ai" | "workspace">("preset");
+  const [tab, setTab] = useSubTab(["preset", "brand", "ai", "workspace"] as const, "preset");
   const tabs = [
     ["preset", "A preset", "Ready-made looks"],
     ["brand", "Your brand", "Website, guidelines PDF, logo or colour"],

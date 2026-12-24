@@ -120,6 +120,7 @@ export * from "./quotaVisual.js";
 export * from "./listFillVisual.js";
 export * from "./quotaMatrix.js";
 export * from "./exitRules.js";
+export * from "./vendorEdit.js";
 export * from "./countCondition.js";
 export * from "./elementIds.js";
 export * from "./optionGroups.js";

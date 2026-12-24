@@ -1,4 +1,6 @@
 "use client";
+import { writeUrlParam } from "@/components/studio/usePlace";
+import { readParam } from "@/lib/nav/place";
 import React from "react";
 import { Loading } from "@/components/ui/Loading";
 import { questionTypeRegistry } from "@rescript/schema";
@@ -67,7 +69,9 @@ const typeLabel = (type: string) => questionTypeRegistry.get(type)?.label ?? typ
 
 export function QuotaDashboard() {
   const s = useStudio();
-  const [mode, setMode] = React.useState<Mode>({ kind: "dashboard" });
+  /* which of the two quota screens is open is part of the address (?sub=logic), so a refresh stays in the builder */
+  const [mode, setMode] = React.useState<Mode>(() => (typeof window !== "undefined" && readParam(window.location.search, "sub", ["dashboard", "logic"] as const, "dashboard") === "logic" ? ({ kind: "logic" } as Mode) : { kind: "dashboard" }));
+  React.useEffect(() => { writeUrlParam("sub", mode.kind === "logic" ? "logic" : null); }, [mode.kind]);
   const [env, setEnv] = React.useState<Env>("TEST");
   const [counts, setCounts] = React.useState<Record<string, Record<string, number>>>({});
   const [updatedAt, setUpdatedAt] = React.useState<Record<string, string>>({});

@@ -293,7 +293,8 @@ export function panelTemplateProblems(template: string, config?: Pick<PanelConfi
     if (PRIVATE_HOST.test(u.hostname) || !u.hostname.includes(".")) out.push("must point at the panel's public address");
     if (config?.signing && config.signing.algorithm !== "none" && u.searchParams.has(config.signing.param)) out.push(`must not already contain the signature parameter “${config.signing.param}” (it is added when signed)`);
   }
-  const known = new Set(["pid", "code", "outcome", ...(config?.params ?? []).flatMap((p) => [p.param, p.as].filter((x): x is string => !!x))]);
+  /* `vendor` (2026-12-27): the vendor's own identifier, for an address that carries it (…?vendor_id={{vendor}}) */
+  const known = new Set(["pid", "code", "outcome", "vendor", ...(config?.params ?? []).flatMap((p) => [p.param, p.as].filter((x): x is string => !!x))]);
   for (const k of panelTemplateTokens(t)) if (!known.has(k)) out.push(`{{${k}}} is not a value this panel captures (use {{pid}}, {{code}}, {{outcome}}${config?.params.length ? ` or ${config.params.map((p) => `{{${p.as || p.param}}}`).join(", ")}` : ""})`);
   return out;
 }
@@ -377,7 +378,7 @@ export function panelRedirect(config: PanelConfig, outcome: PanelOutcome, vars: 
   const template = config.redirects[which]!.trim();
   const tplProblems = panelTemplateProblems(template, config);
   if (tplProblems.length) return { ...base, url: null, problems: tplProblems.map((p) => `${PANEL_OUTCOME_LABELS[which]} link ${p}`) };
-  const values: Record<string, string> = { pid: vars.pid ?? "", code: code ?? "", outcome };
+  const values: Record<string, string> = { pid: vars.pid ?? "", code: code ?? "", outcome, vendor: config.key };
   for (const p of config.params) { const v = vars.captured?.[p.as || p.param] ?? vars.captured?.[p.param]; if (v != null) { values[p.param] = v; if (p.as) values[p.as] = v; } }
   if (panelTemplateTokens(template).includes("code") && !code) return { ...base, url: null, problems: [`no completion code for “${PANEL_OUTCOME_LABELS[which]}”`] };
   let url = template.replace(TOKEN, (_m, k: string) => encodeURIComponent(values[k] ?? ""));
