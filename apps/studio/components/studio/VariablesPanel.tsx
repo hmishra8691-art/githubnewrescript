@@ -1,4 +1,5 @@
 "use client";
+import { useSubTab } from "@/components/studio/usePlace";
 import React from "react";
 import type { VariableDef } from "@rescript/schema";
 import { buildVariableDictionary, buildDerivedVariables, lintVariables, renameImpact, applyRename, questionForVariable,
@@ -31,7 +32,7 @@ export function VariablesPanel() {
   /* the rename box, per open row */
   const [renameTo, setRenameTo] = React.useState("");
   const [alsoCode, setAlsoCode] = React.useState(true);
-  const [view, setView] = React.useState<"dictionary" | "naming">("dictionary");
+  const [view, setView] = useSubTab(["dictionary", "naming"] as const, "dictionary");
 
   const vars: VariableDef[] = React.useMemo(() => buildVariableDictionary(s.def), [s.def]);
   const derived: VariableDef[] = React.useMemo(() => buildDerivedVariables(s.def), [s.def]);

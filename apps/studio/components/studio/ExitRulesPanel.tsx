@@ -8,6 +8,7 @@ import {
 import { useStudio, uid } from "./store";
 import { ConditionEditor, conditionToText } from "./ConditionBuilder";
 import { Grip, usePointerDrag } from "./visualBuilderKit";
+import { VendorsPanel } from "./VendorsPanel";
 
 /**
  * EXIT REDIRECTS (2026-12-25): who goes to which link when the survey ends.
@@ -46,14 +47,21 @@ export function ExitRulesPanel() {
 
   return (
     <div className="xr" data-testid="exit-rules" ref={root}>
-      <div className="row" style={{ marginBottom: 8, flexWrap: "wrap" }}>
-        <h2 style={{ margin: 0, fontSize: 17 }}>Exit Redirects</h2>
+      <h2 style={{ margin: 0, fontSize: 17 }}>Vendors &amp; Exit Redirects</h2>
+      <p className="muted" style={{ fontSize: 13, margin: 0 }}>Who sends respondents to this survey, and where each respondent goes when it ends.</p>
+
+      <VendorsPanel />
+
+      <div className="row" style={{ flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+        <h3 className="xr-h3">Redirect rules</h3>
+        <span className="muted" style={{ fontSize: 12.5 }}>Optional. For anything a vendor&apos;s own links do not cover: one link for several vendors, a link by a value on the survey link, a special link when a quota is full.</span>
         <span className="grow" />
         <button className="btn small primary" data-testid="xr-add" onClick={() => add()}>+ Add a rule</button>
       </div>
       <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-        Send different respondents to different links when the survey ends. Rules are read from the top; the first one that applies
-        to a respondent is used. With no rule that applies, the respondent leaves as the survey already says.
+        Rules are read from the top; the first one that applies to a respondent is used. With no rule that applies, the respondent
+        leaves by their vendor&apos;s link, or as the survey already says. A rule&apos;s link can carry values: <code>{"{{ed.rp}}"}</code> is the
+        vendor&apos;s identifier, <code>{"{{ed.NAME}}"}</code> any value from the survey link.
       </p>
 
       <ol className="xr-order" data-testid="xr-order">

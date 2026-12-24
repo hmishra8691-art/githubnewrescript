@@ -1,4 +1,5 @@
 "use client";
+import { useUrlParam } from "@/components/studio/usePlace";
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
 import { AccessPolicyPanel } from "@/components/AccessPolicyPanel";
@@ -91,7 +92,7 @@ function whenLabel(iso: string | null | undefined): string {
 
 export default function AdminPage() {
   const { state, signOut } = useSession({ redirectOnSignOut: true });
-  const [tab, setTab] = React.useState<"sessions" | "accounts" | "access" | "ai" | "margins" | "settlements" | "support">("sessions");
+  const [tab, setTab] = useUrlParam("tab", ["sessions", "accounts", "access", "ai", "margins", "settlements", "support"] as const, "sessions");
 
   const [sessions, setSessions] = React.useState<AdminSessionsPayload | null>(null);
   const [accounts, setAccounts] = React.useState<AccountsPayload | null>(null);

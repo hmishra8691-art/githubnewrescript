@@ -1,4 +1,5 @@
 "use client";
+import { writeUrlParam } from "@/components/studio/usePlace";
 import React from "react";
 import "./qual.css";
 import { guideMinutes, lintQualStudy, measurementOf } from "@rescript/engine";
@@ -78,6 +79,8 @@ export function QualPanel() {
   const api = React.useMemo<QualApi>(() => (s.surveyDbId === "sandbox" ? sharedSandboxQualApi(() => defRef.current) : httpQualApi(s.surveyDbId)), [s.surveyDbId]);
   /* G3: a deep link (an alert's "open the live view") names the tab: ?qual=ai|alerts|… */
   const [tab, setTab] = React.useState<Tab>(() => { if (typeof window === "undefined") return "guide"; const q = new URLSearchParams(window.location.search).get("qual"); return (TABS.some((t) => t.key === q) ? q : s.def.qualStudy ? "guide" : "plan") as Tab; });
+  /* the tab is kept in the address (it was read from ?qual= but never written back, so a refresh lost it) */
+  React.useEffect(() => { writeUrlParam("qual", tab); }, [tab]);
   const [ws, setWs] = React.useState<WorkspaceView | null>(null);
   /* 2026-12-10: a session just finalized opens its analysis, which is then written without being asked for */
   const [analysisFocus, setAnalysisFocus] = React.useState<{ transcriptId: string | null; auto: boolean } | null>(null);

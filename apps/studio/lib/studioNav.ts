@@ -15,7 +15,7 @@ export const STUDIO_NAV: StudioNavEntry[] = [
   { key: "quotas", label: "Quotas", icon: "quotas", group: "Programming" },
   { key: "listfill", label: "List Fill", icon: "listfill", group: "Programming" },
   /* 2026-12-25: who goes to which link when the survey ends (def.exitRules) */
-  { key: "exits", label: "Exit Redirects", icon: "flow", group: "Programming" },
+  { key: "exits", label: "Vendors & Redirects", icon: "flow", group: "Programming" },
   /* 2026-11-09: the research methodology engine — objective → method → study (questions, design, plan, simulation) */
   { key: "studydesign", label: "Study design", icon: "designs", group: "Research tools" },
   { key: "designs", label: "Design Generators", icon: "designs", group: "Research tools" },

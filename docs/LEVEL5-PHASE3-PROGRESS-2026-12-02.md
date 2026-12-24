@@ -2981,6 +2981,102 @@ route, no runtime change.
 - Not tested with real respondents or a database; this patch changes how counts are typed, not how they are
   counted.
 
+## The place survives a refresh, a survey opens straight into the workspace, and vendors are set up on a form (27 December, 0395)
+
+Three things from the owner's brief. No migration.
+
+### 1. Navigation: the place is kept
+
+**Root cause.** The Studio read `?tab=` once when it loaded and kept the current tool in memory only. Nothing
+wrote the tool back to the address, so a refresh re-read the address the survey had been opened with, which was
+Programming → Questions. Views inside a tool (the Quota Logic Builder, the Data manager, a Translation tab) were
+never in the address at all.
+
+**Now the address is the place** (`lib/nav/place.ts`, `usePlace.ts`):
+
+- Choosing a tool writes `?tab=<tool>` as a new history entry. Refresh, a copied link, Back and Forward all land
+  on it. Back steps through the tools visited.
+- The view inside a tool is `?sub=<view>`, written without a history entry (Back leaves the tool; it does not
+  replay every view looked at). Choosing another tool drops it, so one tool's view never leaks into the next.
+  Wired for: Quotas (dashboard / Logic Builder), Data (responses / manage / quality), Variables, Translation (its
+  eight views), Recruitment, Branding. Qualitative keeps its own `?qual=` and now writes it.
+- Outside a survey: the Admin tabs, Admin → Billing tabs, the Security log's view and the Data Analytics tab are
+  written to the address the same way.
+- The working mode (`?mode=`) was already in the address and is kept when the tool changes.
+- An address that names a tool or view that does not exist opens the default, without an error.
+
+### 2. Opening a survey goes straight to work
+
+A bare project address (`/studio/<id>`: the project list, a link in an e-mail, a breadcrumb) used to stop at the
+Project Overview, where "Open programming" had to be pressed. It now opens the workspace directly: at the place
+that person last worked in that survey (remembered in a cookie, the last twenty surveys), or at Programming →
+Questions the first time. The Project Overview is still there, one click from the workspace's header
+("Overview", `?overview=1`), and its own buttons are unchanged. Links that name a tool behave as before.
+
+### 3. Vendors are set up on a form, with previews and a test
+
+**What existed.** A vendor record (`def.panels`), the rule that a vendor's respondent leaves by that vendor's own
+link, and (since 0393) redirect rules. A vendor could be ADDED only by pasting its four links into Intelligent
+mode; there was no form, no way to edit one, and nothing that showed what a link becomes.
+
+**The tab is now "Vendors & Redirects"**: Vendors on top, Redirect rules under them.
+
+- **Add a vendor** by typing its name. It gets an identifier, unique on the study (editable).
+- **The survey link to give the vendor** is shown with what to add (`?rp=acme&rid=[RID]`), with Copy.
+- **Return links**, one per way of leaving (Completed, Screened out, Quota full, Terminated), each with its own
+  address: vendors do not share a URL shape. Under each box: what it becomes for a test respondent, or what is
+  wrong with it (not https, not a public address, a value the vendor does not send). Or paste all the vendor's
+  links at once and they are told apart and filed (the existing reader).
+- **Values in a link:** `{{pid}}` the respondent's id, `{{vendor}}` the vendor's own identifier (new),
+  `{{outcome}}`, and any extra value mapped under "Values on the link" (for example `{{wave}}`), which is then
+  captured from the survey link and carried back. The id parameter's name is editable there too.
+- **Edit, switch off, remove.** Changing an identifier moves the redirect rules written for it and says that a
+  link already handed out carries the old one. Removing a vendor changes no other vendor.
+- **Test table:** every vendor, a respondent from no vendor, and a link carrying an identifier nobody has, by every
+  way of leaving: where each goes (vendor's link / redirect rule / survey's own link / no redirect) and the
+  address. One line above it says whether every vendor's respondents have somewhere to go, and names the cases
+  that do not. It calls the function the respondent app calls; nothing is sent and nothing is recorded.
+- **One dynamic rule for several vendors** is a redirect rule whose link carries `{{ed.rp}}` (the identifier) and
+  any other value from the survey link: `https://hub.example/out?vendor_id={{ed.rp}}&resp={{ed.pid}}`.
+
+**How a value reaches a link, exactly.** In a vendor's own link, a value from the survey link is first cleaned of
+characters no id carries (spaces, `&`, `/`, accents: the entry rule that was already there), then URL-encoded. In
+a redirect rule's link, a piped value is URL-encoded as it is. In neither can a value on a survey link change the
+host or add a parameter. A vendor link that is not usable sends nobody anywhere; it is never replaced by another
+vendor's.
+
+**Missing and unknown identifiers.** A known vendor without the respondent's id: the vendor's link, with the id
+empty. An identifier no vendor has, or none: nobody's respondent, the fallback (a default rule, the end's own
+link, or the end message). A respondent whose link carries a vendor's id parameter but a wrong identifier is still
+taken as that vendor's (the existing rule).
+
+Files: engine `vendorEdit.ts` (new), `panels.ts` (`{{vendor}}`); Studio `VendorsPanel.tsx` (new),
+`ExitRulesPanel.tsx`, `lib/nav/place.ts` (new), `usePlace.ts` (new), `Studio.tsx`, `app/studio/[id]/page.tsx`,
+the panels and pages listed above; `scripts/vendors-test.mjs`, `scripts/nav-persistence-test.mjs` (new).
+
+**Not done / limits**
+
+- **The straight-to-work opening and the remembered place were not run in a browser.** They are decided on the
+  server for a real project, which needs a database and a signed-in session, neither of which exists here. The
+  rule is unit-tested (`place.test.ts`: named tool, overview by name, last place, first time, a malformed or
+  hostile cookie). The refresh / Back / Forward behaviour WAS run in a browser, on the sandbox.
+- **The remembered place is per browser** (a cookie), not per account: another device starts at Questions.
+- **Views not yet in the address:** the collaborators dialog's tabs, the flow canvas's zoom, the response detail's
+  tabs, sub-views inside Qualitative's tabs, which quota or list is expanded, scroll position, and unsaved text in
+  a box. A refresh keeps the tool and its main view, not every pixel.
+- **Unsaved changes on refresh** are handled as before (the autosaved draft); this patch does not change that.
+- **Signed vendor links** (a vendor whose links carry a signature) are still set up in Intelligent mode or the
+  panel settings; the form shows the links but not the signing options, and was not tested with one.
+- **Completion codes** shown to respondents instead of a redirect are not on the form.
+- **The published survey link** is not shown in full on the vendor card (it says what to add to it); the sandbox
+  has no published link and the real one was not available here.
+- **Journeys were walked in the respondent app's preview**, where a redirect is shown and not followed. No live
+  link was followed, no response saved, no vendor received anyone.
+- **Responsive:** the Vendors form has a single-column rule under 700 px that was not looked at in a browser.
+- **A pre-existing failure, not from this patch:** `dashboard-overview-test.mjs` stops at an assertion about the
+  order of two chips in the menubar (the theme switch now sits between them). Everything before that line passes,
+  including the overview link this patch changed for real projects.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3118,3 +3214,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 24 December, 0392: engine 3,168 (`quotaMatrix.test.ts` 16 new: the real quota engine counting and stopping on option, grid, number, multi-field, hidden and calculated cells; `quotaVisual.test.ts` 26, updated for ≥ / > labels); Studio 1,553 (`visual/prefs.test.ts` 4, one new); Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio production build (four times); browser on the production server's sandbox, counts answered by the test: `quota-visual-test.mjs` 17 (rewritten; run twice on the final build), `quota-dashboard-test.mjs` 16, `listfill-visual-test.mjs` 16, `listfill-simple-test.mjs` 5. Screenshots of the row view, the cross-tab, the grid, the number conditions, an existing quota and 390 px were looked at. Not run: runtime suite and other packages; anything against a database; any deployed survey.
 - 25 December, 0393: full run: schema 20, engine 3,181 (`exitRules.test.ts` 12 new: every one walks a respondent through start, answer, advance; `quotaMatrix.test.ts` 17, one new), import 249, renderer 24, Studio 1,553, runtime 183; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, Studio on its production server and the respondent app's preview on its own: `exit-rules-test.mjs` 11 (rules made on the screen, then 15 respondents walked through the real runner with the definition the Studio produced: three vendors, no vendor, a value on the link; completed, screened out, quota full), `vendor-setup-test.mjs` 10 (existing, unchanged), `quota-visual-test.mjs` 18 (one new section: several answers ticked per question), `quota-dashboard-test.mjs` 16, `listfill-visual-test.mjs` 16. Not run: any deployed survey, any database, a signed vendor exit with rules, the sign-in portal path.
 - 26 December, 0394: engine 3,187 (`quotaMatrix.test.ts` 23, six new: exact distribution, total and split, unticked rows, row and column totals, reading a pasted block, applying it); Studio 1,553; Studio type-checks; `pnpm audit:code` passes; Studio production build (twice); browser on the production server's sandbox: `quota-visual-test.mjs` 22 (four new: cross-tab by default with the summary sentence, 500 split 40/60 × 10/20/30/40, row / column / grand totals typed, paste into the cross-tab and into the row view; run twice on the final build), `quota-dashboard-test.mjs` 16. Screenshots looked at. Not run: runtime suite and the redirect browser test (nothing they cover changed); a real copy from Excel; anything against a database.
+- 27 December, 0395: full run: schema 20, engine 3,197 (`vendorEdit.test.ts` 10 new, each walking respondents through start, answer, advance), import 249, renderer 24, Studio 1,557 (`nav/place.test.ts` 4 new), runtime 183; Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, Studio on its production server and the respondent app's preview on its own: `nav-persistence-test.mjs` 8 (refresh, the view inside a tool, Back / Forward, direct addresses, an unknown address, no console errors), `vendors-test.mjs` 13 (three vendors made on the form, then 15 respondents through the real runner: completed, screened out, quota full, cleaned and encoded values, a missing id, an unknown identifier, no vendor; then one vendor removed), `exit-rules-test.mjs` 11, `vendor-setup-test.mjs` 10 (existing, unchanged), `quota-visual-test.mjs` 22, `quota-dashboard-test.mjs` 16. `dashboard-overview-test.mjs` stops at a pre-existing assertion about menubar order (not from this patch). Not run: the server-side opening of a real project (no database here); any deployed survey; a signed vendor exit.

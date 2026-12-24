@@ -1,4 +1,5 @@
 "use client";
+import { useUrlParam } from "@/components/studio/usePlace";
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
 import { useSession } from "@/lib/useSession";
@@ -41,7 +42,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; 
 export default function BillingAdminPage() {
   const { state, signOut } = useSession({ redirectOnSignOut: true });
   const user = state.kind === "signed_in" ? state.user : null;
-  const [tab, setTab] = React.useState<Tab>("wallets");
+  const [tab, setTab] = useUrlParam<Tab>("tab", ["wallets", "transfers", "requests", "config", "rates", "events"], "wallets");
   const [note, setNote] = React.useState<{ text: string; ok: boolean } | null>(null);
   const [pending, setPending] = React.useState(0);
   const say = (text: string, ok = true) => setNote({ text, ok });

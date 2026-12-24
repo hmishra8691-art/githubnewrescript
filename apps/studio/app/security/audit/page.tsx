@@ -1,4 +1,5 @@
 "use client";
+import { useUrlParam } from "@/components/studio/usePlace";
 import React from "react";
 import { AccountHeader } from "@/components/AccountHeader";
 import { SecurityNav } from "@/components/security/SecurityNav";
@@ -55,7 +56,7 @@ function when(iso: string): string {
 
 export default function SecurityLogPage() {
   const { state, signOut } = useSession({ redirectOnSignOut: true });
-  const [view, setView] = React.useState<"security" | "all">("security");
+  const [view, setView] = useUrlParam("view", ["security", "all"] as const, "security");
   const [category, setCategory] = React.useState("");
   const [from, setFrom] = React.useState("");
   const [to, setTo] = React.useState("");
