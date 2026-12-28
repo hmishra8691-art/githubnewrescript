@@ -40,7 +40,15 @@ test("QT-10: every registered question type has a name create_question accepts",
 test("QT-10: every friendly name points at a variant a programmer could pick (or one retired into it)", () => {
   for (const [name, id] of Object.entries(ACTION_TYPES)) {
     assert.ok(variantRegistry.get(id), `${name} → ${id} is registered`);
-    assert.ok(isSelectableVariant(resolveVariant(id)!), `${name} → ${id} is selectable`);
+    /*
+     * …or one WITHDRAWN from the library (December 2026). Those names stay:
+     * an outline or an import of an existing survey says "numeric_list" back,
+     * and the base type has no other variant to name. Where an offered variant
+     * makes the same question, the name points there instead (text_list →
+     * form.custom).
+     */
+    const v = resolveVariant(id)!;
+    assert.ok(isSelectableVariant(v) || v.withdrawn, `${name} → ${id} is selectable`);
   }
 });
 

@@ -67,12 +67,12 @@ function questionTypes(engine, schema) {
   out.push("## Base types", "", `${plugins.length} base types. The response model says what the stored answer is; the export columns follow from it (see *Data and exports*).`, "");
   const features = (f) => Object.entries(f ?? {}).filter(([, v]) => v).map(([k]) => k).join(", ") || "—";
   out.push(table(["type", "label", "category", "response model", "features"], plugins.map((p) => [code(p.type), p.label, p.category, code(schema.responseModelOf(p.type)), features(p.features)])));
-  out.push("", "## Variants by family", "", `${variants.length} variants in ${new Set(variants.map((v) => v.family)).size} families. *retired → X* means the variant is hidden from the picker but still renders (use X for new questions); *preset of X* means it is X with defaults applied.`, "");
+  out.push("", "## Variants by family", "", `${variants.length} variants in ${new Set(variants.map((v) => v.family)).size} families. *retired → X* means the variant is hidden from the picker but still renders (use X for new questions); *preset of X* means it is X with defaults applied; *withdrawn* means it can no longer be chosen for a new question, while every question that already has it keeps working unchanged.`, "");
   const families = [...new Set(variants.map((v) => v.family))];
   for (const fam of families) {
     const vs = variants.filter((v) => v.family === fam);
     out.push(`### ${vs[0].familyLabel} (\`${fam}\`)`, "");
-    out.push(table(["variant", "name", "base type", "capabilities", "validations", "notes"], vs.map((v) => [code(v.id), v.name, code(v.baseType), (v.capabilities ?? []).join(", ") || "—", (v.validations ?? []).join(", ") || "—", [v.supersededBy ? `retired → ${v.supersededBy}` : "", v.presetOf ? `preset of ${v.presetOf}` : "", v.pickerReplacedBy ? `replaced by ${v.pickerReplacedBy}` : "", v.renderer ? `renderer ${v.renderer}` : "", v.scale ? `scale ${v.scale.min}–${v.scale.max}${v.scale.fixed ? " fixed" : ""}` : "", v.status !== "stable" ? v.status : ""].filter(Boolean).join("; ") || "—"])));
+    out.push(table(["variant", "name", "base type", "capabilities", "validations", "notes"], vs.map((v) => [code(v.id), v.name, code(v.baseType), (v.capabilities ?? []).join(", ") || "—", (v.validations ?? []).join(", ") || "—", [v.supersededBy ? `retired → ${v.supersededBy}` : "", v.presetOf ? `preset of ${v.presetOf}` : "", v.pickerReplacedBy ? `replaced by ${v.pickerReplacedBy}` : "", v.withdrawn ? "withdrawn" : "", v.renderer ? `renderer ${v.renderer}` : "", v.scale ? `scale ${v.scale.min}–${v.scale.max}${v.scale.fixed ? " fixed" : ""}` : "", v.status !== "stable" ? v.status : ""].filter(Boolean).join("; ") || "—"])));
     out.push("");
   }
   out.push("## Capabilities", "", "A capability names something the editor offers for the variant: " + [...new Set(variants.flatMap((v) => v.capabilities ?? []))].sort().map(code).join(", ") + ".", "");

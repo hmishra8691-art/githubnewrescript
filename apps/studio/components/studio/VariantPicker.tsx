@@ -8,7 +8,7 @@ import {
   variantFamilies,
   pickerTypesOf,
   variantForLegacyType,
-  resolveVariant } from "@rescript/schema";
+  resolveVariant, pickerFamilyOf } from "@rescript/schema";
 import { migrateQuestionType, createQuestionFromVariant, withStarterOptions, type TypeMigration } from "@rescript/engine";
 import { useStudio, uid } from "./store";
 import { TypeChangeDialog } from "./TypeChangeDialog";
@@ -111,7 +111,8 @@ export function VariantPickerModal({ onPick, onMode, onClose }: {
   onMode?(m: SurveyMode): void;
   onClose(): void;
 }) {
-  const families = variantFamilies();
+  /* a family withdrawn from the library (List / Form Fields, December 2026) is not listed; one with nothing yet still says "soon" */
+  const families = variantFamilies().filter((f) => !f.withdrawn);
   const [family, setFamily] = React.useState(families[0]?.family ?? "single_select");
   /*
    * TYPES, EACH WITH ITS PRESETS — not a flat list (taxonomy audit, 2026-09-10).
@@ -243,7 +244,7 @@ export function useTypeSwitch(q: Question) {
   const current: QuestionVariantDef | undefined =
     resolveVariant(q.variant) ??
     (variantForLegacyType(q.type) ? variantRegistry.get(variantForLegacyType(q.type)!) : undefined);
-  const families = variantFamilies().filter((f) => f.stable > 0);
+  const offered = variantFamilies().filter((f) => f.stable > 0);
   /*
    * A preset lives under its PARENT type, which may sit in another family
    * (ranking.top_n's parent is ranking.click; slider.multi_attribute's is
@@ -251,9 +252,15 @@ export function useTypeSwitch(q: Question) {
    * types with their presets nested, exactly as the picker does — one home
    * per question, in both places.
    */
-  const parent = current?.presetOf ? variantRegistry.get(current.presetOf) : undefined;
-  const family = parent?.family ?? current?.family ?? "single_select";
+  const family = current ? pickerFamilyOf(current) : "single_select";
   const typesWithPresets = pickerTypesOf(family).types;
+  /*
+   * A question whose family is no longer offered (List / Form Fields) still
+   * names its own family in the dropdown — otherwise the select would show
+   * the first family in the list, which the question is not.
+   */
+  const own = offered.some((f) => f.family === family) ? undefined : variantFamilies().find((f) => f.family === family);
+  const families = own ? [own, ...offered] : offered;
 
   /**
    * A TYPE CHANGE IS A SCHEMA CHANGE, and it happens in one place.

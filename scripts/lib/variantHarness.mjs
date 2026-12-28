@@ -57,6 +57,25 @@ export async function openHarness({
   /** Open the picker, choose a family and a variant; returns the created question. */
   const createFromPicker = async (family, variantId) => {
     /*
+     * A TYPE WITHDRAWN FROM THE LIBRARY (December 2026) cannot be picked, and
+     * the suites that exercise it are about how it renders and stores, which
+     * has not changed. It is made the way the picker used to make it — the
+     * engine's own factory — in the place a picked Radio Button landed.
+     */
+    const { variantRegistry } = await import("../../packages/schema/dist/index.js");
+    const wanted = variantRegistry.get(variantId);
+    if (wanted?.withdrawn) {
+      const { createQuestionFromVariant } = await import("../../packages/engine/dist/index.js");
+      const seat = await createFromPicker("single_select", "single_select.radio");
+      const made = createQuestionFromVariant(wanted, { code: seat.code, variableName: seat.variableName });
+      made.id = seat.id;
+      const def = await readDef();
+      const i = def.questions.findIndex((x) => x.id === seat.id);
+      def.questions[i] = made;
+      await loadDef(def);
+      return (await readDef()).questions.find((x) => x.id === seat.id);
+    }
+    /*
      * WHICH question was just created, identified by id rather than by
      * position. `questions[length - 1]` worked only while that array kept
      * creation order; it is now kept in FLOW order — one question order for

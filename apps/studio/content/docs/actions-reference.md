@@ -499,7 +499,8 @@ export const ACTION_TYPES: Record<string, string> = {
   multi_dropdown: "multi_select.dropdown", multi_select_dropdown: "multi_select.dropdown",
   quantity: "numeric.quantity", duration: "numeric.duration", time_spent: "numeric.duration",
   numeric_list: "list.numeric_list", numeric_range: "numeric.numeric_range", number_range: "numeric.numeric_range",
-  text_list: "list.text_list", form_fields: "list.text_list", address: "text.address", full_name: "text.name", contact_form: "form.contact",
+  /* the List / Form Fields family was withdrawn from the library (December 2026); a form of text fields is now the form family's Custom Form — the same question */
+  text_list: "form.custom", form_fields: "form.custom", address: "text.address", full_name: "text.name", contact_form: "form.contact",
   datetime: "datetime.datetime", date_time: "datetime.datetime", date_range: "datetime.date_range", calendar: "datetime.calendar", appointment: "datetime.calendar", month_year: "datetime.month_year",
   matrix_dropdown: "matrix.dropdown", dropdown_matrix: "matrix.dropdown", composite: "matrix.mixed", mixed_matrix: "matrix.mixed", slider_matrix: "matrix.slider_matrix",
   custom_table: "list.editable_table", editable_table: "list.editable_table",

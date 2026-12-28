@@ -70,6 +70,11 @@ export function VariantSettings({ q, v, patch, patchSettings }: VariantSettingsP
     <p className="chip" data-testid="variant-replaced-note" style={{ display: "block", whiteSpace: "normal" }}>
       This is the older “{v!.name}”. New questions use “{replaced.name}” — choose it under Question type to convert this one.
     </p>
+  ) : v?.withdrawn ? (
+    /* withdrawn from the library (December 2026): the question is untouched, and says why its type is missing from the list */
+    <p className="chip" data-testid="variant-withdrawn-note" style={{ display: "block", whiteSpace: "normal" }}>
+      “{v.name}” is no longer offered for new questions. This question keeps working exactly as it is; changing its type cannot be undone by choosing “{v.name}” again.
+    </p>
   ) : null;
   if (!block) return note;
   return (

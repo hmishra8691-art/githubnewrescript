@@ -126,16 +126,20 @@ test("duplicate rating / carousel variants are retired but still resolve", () =>
     assert.ok(old, `${retired} stays registered for existing surveys`);
     assert.ok(!isSelectableVariant(old!), `${retired} is hidden from the picker`);
     assert.equal(resolveVariant(retired)?.id, survivor, `${retired} resolves to ${survivor}`);
-    assert.ok(isSelectableVariant(variantRegistry.get(survivor)!), `${survivor} is selectable`);
+    /* Single-Item Carousel itself was withdrawn from the library in December 2026: it still renders what resolves to it */
+    const live = variantRegistry.get(survivor)!;
+    assert.ok(isSelectableVariant(live) || live.withdrawn, `${survivor} is selectable`);
   }
 });
 
 test("exactly one selectable variant carries each duplicated name", () => {
   const selectable = QUESTION_VARIANTS.filter(isSelectableVariant);
-  for (const name of ["Star Rating", "Emoji / Smiley Rating", "Single-Item Carousel"]) {
+  for (const name of ["Star Rating", "Emoji / Smiley Rating"]) {
     const hits = selectable.filter((v) => v.name === name);
     assert.equal(hits.length, 1, `${name}: ${hits.map((h) => h.id).join(", ")}`);
   }
+  /* withdrawn from the library in December 2026 — neither of the two that carried the name is offered */
+  assert.equal(selectable.filter((v) => v.name === "Single-Item Carousel").length, 0);
 });
 
 /* ------------------------------------------- row-driven types (suraj 1–2, prince) */

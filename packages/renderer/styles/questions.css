@@ -872,7 +872,11 @@ table.rs-matrix { border-collapse: collapse; width: 100%; font-size: 0.95em; }
 .rs-geo-hits { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--rs-border); border-radius: 8px; overflow: hidden; }
 .rs-geo-hits li + li { border-top: 1px solid var(--rs-border); }
 .rs-geo-hits button { display: block; width: 100%; text-align: left; padding: 8px 10px; background: #fff; border: 0; cursor: pointer; font-size: 14px; }
-.rs-geo-hits button:hover { background: var(--rs-hover, #f3f6f9); }
+.rs-geo-hits button:hover, .rs-geo-hits li.is-active button { background: var(--rs-hover, #f3f6f9); }
+.rs-geo-hits { max-height: 320px; overflow-y: auto; }
+.rs-geo-hit-main { display: block; }
+.rs-geo-hit-detail { display: block; margin-top: 2px; color: var(--rs-subtle); font-size: 12.5px; }
+@media (max-width: 480px) { .rs-geo-hits button { padding: 12px 10px; } }
 .rs-btn-mini { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--rs-border); background: #fff; font-size: 13px; cursor: pointer; }
 .rs-btn-mini:disabled { opacity: .6; cursor: default; }
 

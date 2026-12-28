@@ -4,6 +4,7 @@ import type { GeoAnswer } from "@rescript/schema";
 import {
   geoModeOf, hasCoordinates, isGeoAnswer, formatMetres, round6,
   lngToTileX, latToTileY, tileXToLng, tileYToLat,
+  ADDRESS_MIN_CHARS, hitDetail, type AddressHit,
 } from "@rescript/engine";
 import type { QRProps } from "../QuestionRenderer";
 import { registerVariantRenderer } from "./registry";
@@ -327,7 +328,7 @@ export function GeoRadius(p: QRProps) {
 
 /* ------------------------------------------------------------- address */
 
-interface GeocodeHit { formatted: string; lat: number; lng: number; city?: string; region?: string; country?: string; postal?: string }
+type GeocodeHit = AddressHit;
 
 /** The session id for a live interview — the same test upload.tsx uses; preview and test get none. */
 function liveSessionId(p: QRProps): string | undefined {
@@ -335,74 +336,171 @@ function liveSessionId(p: QRProps): string | undefined {
   return window.location.pathname.startsWith("/s/") ? p.state.sessionId : undefined;
 }
 
+/** how long the respondent must pause before a suggestion is asked for */
+const SUGGEST_PAUSE_MS = 350;
+
+/**
+ * THE ADDRESS FIELD — type, and matching addresses appear underneath.
+ *
+ * Suggestions are asked for when the respondent PAUSES (350 ms), from three
+ * characters, so a postal code or the start of a street is enough. Each
+ * request replaces the one before it: an answer that arrives for text the
+ * respondent has already changed is thrown away, so the list never shows
+ * matches for something no longer in the box. What was asked once in this
+ * question is remembered, so deleting a letter and typing it again asks
+ * nobody.
+ *
+ * The typed text is ALWAYS the answer, suggestion or not — a survey must be
+ * able to collect an address where no lookup is configured, the lookup is
+ * down, or the address is not in the map data. Choosing a suggestion adds
+ * what typing cannot: the coordinates and the parts (street, city, region,
+ * postal code, country).
+ *
+ * The list is a combobox: ↓ ↑ move, Enter chooses, Esc closes, and the
+ * choice is announced. Search (the button, or Enter with nothing
+ * highlighted) asks straight away and says so when nothing matched — the
+ * suggestions stay quiet about that, because "no match" after three letters
+ * is not news.
+ */
 export function GeoAddress(p: QRProps) {
   const g = useGeo(p);
   const [query, setQuery] = React.useState<string>(g.value.address?.formatted ?? "");
   const [hits, setHits] = React.useState<GeocodeHit[] | null>(null);
+  const [active, setActive] = React.useState(-1);
   const [status, setStatus] = React.useState<"idle" | "busy" | "none" | "off" | "error">("idle");
   const pin = hasCoordinates(g.value) ? { lat: g.value.lat, lng: g.value.lng } : null;
+  /* false once the server has said suggestions are off (no provider, or its policy forbids asking while typing) */
+  const suggestOn = React.useRef(true);
+  const seq = React.useRef(0);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlight = React.useRef<AbortController | null>(null);
+  const closing = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const known = React.useRef(new Map<string, GeocodeHit[]>());
+  const listId = `rs-geo-list-${p.q.id}`;
+  React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); if (closing.current) clearTimeout(closing.current); inFlight.current?.abort(); }, []);
+
+  const lookup = async (text: string, typing: boolean) => {
+    const q = text.trim();
+    if (!q) return;
+    const key = q.toLowerCase();
+    const mine = ++seq.current;
+    inFlight.current?.abort();
+    const had = known.current.get(key);
+    if (had) { setHits(had); setActive(-1); setStatus(had.length || typing ? "idle" : "none"); return; }
+    if (!typing) setStatus("busy");
+    const ctrl = new AbortController();
+    inFlight.current = ctrl;
+    try {
+      const sid = liveSessionId(p);
+      const lang = typeof document !== "undefined" ? (document.documentElement.lang || "").slice(0, 2).toLowerCase() : "";
+      const r = await fetch("/api/geocode", {
+        method: "POST", headers: { "content-type": "application/json" }, cache: "no-store", signal: ctrl.signal,
+        body: JSON.stringify({ sessionId: sid ?? "preview", definition: sid ? undefined : p.def, q, questionId: p.q.id, mode: typing ? "suggest" : "search", lang: lang || undefined }),
+      });
+      if (mine !== seq.current) return;                      // the respondent has typed on; this answer is for older text
+      if (r.status === 501 || r.status === 403) { suggestOn.current = false; setHits(null); if (!typing) setStatus("off"); return; }
+      if (!r.ok) { if (!typing) setStatus("error"); return; }
+      const j = await r.json().catch(() => ({})) as { hits?: GeocodeHit[]; suggest?: boolean; refused?: string };
+      if (mine !== seq.current) return;
+      if (j.suggest === false) suggestOn.current = false;
+      const list = Array.isArray(j.hits) ? j.hits : [];
+      /* a refusal (wallet, ceiling) is not "this text has no matches" — it is not remembered */
+      if (!j.refused && !(typing && j.suggest === false)) known.current.set(key, list);
+      setHits(list);
+      setActive(-1);
+      setStatus(list.length || typing ? "idle" : "none");
+    } catch (e) {
+      if ((e as Error)?.name === "AbortError" || mine !== seq.current) return;
+      if (!typing) setStatus("error");
+    }
+  };
 
   // the typed text IS the answer, geocoded or not — a survey without a provider still gets the address
   const typed = (text: string) => {
     setQuery(text);
-    setHits(null);
-    const next: GeoAnswer = { ...g.value, address: { ...(g.value.address ?? { formatted: "" }), formatted: text }, source: "typed" };
+    setActive(-1);
+    setStatus("idle");
+    const next: GeoAnswer = { ...g.value, address: { formatted: text }, source: "typed" };
     // a changed text no longer describes the old coordinates
     delete next.lat; delete next.lng; delete next.accuracy;
     p.onChange(text.trim() ? next : {});
+    if (timer.current) clearTimeout(timer.current);
+    seq.current++;                                           // whatever is in flight is now for older text
+    inFlight.current?.abort();
+    if (text.trim().length < ADDRESS_MIN_CHARS) { setHits(null); return; }
+    if (!suggestOn.current) { setHits(null); return; }
+    timer.current = setTimeout(() => void lookup(text, true), SUGGEST_PAUSE_MS);
   };
 
-  const search = async () => {
-    const q = query.trim();
-    if (!q) return;
-    setStatus("busy");
-    try {
-      const sid = liveSessionId(p);
-      const r = await fetch("/api/geocode", {
-        method: "POST", headers: { "content-type": "application/json" }, cache: "no-store",
-        body: JSON.stringify({ sessionId: sid ?? "preview", definition: sid ? undefined : p.def, q, questionId: p.q.id }),
-      });
-      if (r.status === 501 || r.status === 403) { setStatus("off"); setHits(null); return; }
-      if (!r.ok) { setStatus("error"); return; }
-      const j = await r.json().catch(() => ({})) as { hits?: GeocodeHit[] };
-      const list = Array.isArray(j.hits) ? j.hits : [];
-      setHits(list);
-      setStatus(list.length ? "idle" : "none");
-    } catch {
-      setStatus("error");
-    }
+  const search = () => {
+    if (timer.current) clearTimeout(timer.current);
+    if (closing.current) clearTimeout(closing.current);     // pressing Search blurred the field; its results must not be closed by that
+
+    void lookup(query, false);
   };
 
   const choose = (h: GeocodeHit) => {
+    if (timer.current) clearTimeout(timer.current);
+    seq.current++;
+    inFlight.current?.abort();
     setQuery(h.formatted);
     setHits(null);
+    setActive(-1);
     setStatus("idle");
-    const address = { formatted: h.formatted, city: h.city, region: h.region, country: h.country, postal: h.postal };
+    const address = { formatted: h.formatted, line1: h.line1, city: h.city, region: h.region, country: h.country, postal: h.postal };
     p.onChange({ ...g.value, lat: round6(h.lat), lng: round6(h.lng), address, source: "search" } as GeoAnswer);
     g.setCenter({ lat: h.lat, lng: h.lng });
     g.setZoom((z) => Math.max(z, 14));
   };
 
+  const open = !!hits && hits.length > 0;
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" && open) { e.preventDefault(); setActive((i) => (i + 1) % hits!.length); }
+    else if (e.key === "ArrowUp" && open) { e.preventDefault(); setActive((i) => (i <= 0 ? hits!.length - 1 : i - 1)); }
+    else if (e.key === "Escape" && open) { e.preventDefault(); setHits(null); setActive(-1); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (open && active >= 0) choose(hits![active]); else search();
+    }
+  };
+
   return (
     <div className="rs-geo" data-testid="rs-geo" data-geo-mode="address">
       <div className="rs-geo-search">
-        <input className="rs-input" type="text" value={query} placeholder={p.q.settings.placeholder ?? "Street, city, postal code…"}
-          data-testid="rs-geo-address" disabled={g.s.readOnly} autoComplete="street-address"
+        <input className="rs-input" type="text" value={query} placeholder={p.q.settings.placeholder ?? "Start typing an address or postal code…"}
+          data-testid="rs-geo-address" disabled={g.s.readOnly}
+          /* the browser's own address autofill would sit on top of the suggestions and offer the respondent's HOME for any address asked */
+          autoComplete="off" autoCorrect="off" spellCheck={false}
+          role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={listId}
+          aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
           onChange={(e) => typed(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void search(); } }} />
-        <button type="button" className="rs-btn-mini" data-testid="rs-geo-search" onClick={() => void search()} disabled={g.s.readOnly || status === "busy" || !query.trim()}>
+          onKeyDown={onKey}
+          /* leaving the field closes the list — after a moment, so a click on a suggestion lands first */
+          onBlur={() => { closing.current = setTimeout(() => { setHits(null); setActive(-1); }, 150); }} />
+        <button type="button" className="rs-btn-mini" data-testid="rs-geo-search" onClick={search} disabled={g.s.readOnly || status === "busy" || !query.trim()}>
           {status === "busy" ? "Searching…" : "Search"}
         </button>
       </div>
-      {hits && hits.length > 0 && (
-        <ul className="rs-geo-hits" role="listbox" data-testid="rs-geo-hits">
-          {hits.map((h, i) => (
-            <li key={i} role="option" aria-selected={false}>
-              <button type="button" data-testid="rs-geo-hit" onClick={() => choose(h)}>{h.formatted}</button>
-            </li>
-          ))}
+      {open && (
+        <ul className="rs-geo-hits" role="listbox" id={listId} data-testid="rs-geo-hits" aria-label="Matching addresses">
+          {hits!.map((h, i) => {
+            const detail = hitDetail(h);
+            return (
+              <li key={i} role="option" id={`${listId}-${i}`} aria-selected={i === active} className={i === active ? "is-active" : undefined}>
+                {/* mousedown, not click: the choice is made before the field's blur closes the list */}
+                <button type="button" data-testid="rs-geo-hit" tabIndex={-1}
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => choose(h)} onMouseEnter={() => setActive(i)}>
+                  <span className="rs-geo-hit-main">{h.formatted}</span>
+                  {detail && <span className="rs-geo-hit-detail" data-testid="rs-geo-hit-detail">{detail}</span>}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
+      <div className="rs-sr-only" role="status" aria-live="polite" data-testid="rs-geo-live">
+        {open ? `${hits!.length} matching address${hits!.length === 1 ? "" : "es"}. Use the arrow keys to choose.` : ""}
+      </div>
       {status === "none" && <div className="rs-geo-note" data-testid="rs-geo-status">No match found — your typed address will be kept as written.</div>}
       {status === "off" && <div className="rs-geo-note" data-testid="rs-geo-status">Address lookup is not available here — your typed address will be kept as written.</div>}
       {status === "error" && <div className="rs-geo-note" data-testid="rs-geo-status">Address lookup failed — your typed address will be kept as written.</div>}

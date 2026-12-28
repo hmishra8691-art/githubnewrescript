@@ -203,7 +203,7 @@ assert.match(await pv.textContent('[data-qid="shop"] [data-testid="rs-geo-status
 await pv.fill('[data-qid="shop"] [data-testid="rs-geo-address"]', "Downing Street");
 await pv.press('[data-qid="shop"] [data-testid="rs-geo-address"]', "Enter");
 await pv.waitForSelector('[data-qid="shop"] [data-testid="rs-geo-hits"]');
-const hits = await pv.$$eval('[data-qid="shop"] [data-testid="rs-geo-hit"]', (els) => els.map((e) => e.textContent));
+const hits = await pv.$$eval('[data-qid="shop"] [data-testid="rs-geo-hit"] .rs-geo-hit-main', (els) => els.map((e) => e.textContent));
 assert.equal(hits.length, 2, "London and Cambridge");
 await pv.click('[data-qid="shop"] [data-testid="rs-geo-hit"] >> nth=0');
 await pv.waitForSelector('[data-qid="shop"] [data-testid="rs-map-pin"]');

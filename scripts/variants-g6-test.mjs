@@ -42,9 +42,9 @@ console.log(`✔ all ${PICK.length} variants are stable in the picker and create
 await h.goTab("Questions");
 await h.page.click('[data-testid="add-question-type"] >> nth=-1');
 await h.page.click('[data-testid="picker-family-dynamic"]');
-const rspec = await h.page.waitForSelector('[data-testid="picker-variant-dynamic.respondent_specific"]');
-assert.equal(await rspec.getAttribute("data-status"), "stable", "Respondent-Specific Options ships as a preset");
-for (const gone of ["dynamic.respondent_specific_options", "conversational.voice_survey", "conversational.adaptive_conversation"]) {
+/* December 2026 library review: Respondent-Specific Options was withdrawn from the picker (the option show-when logic it preset is unchanged) */
+await h.page.waitForSelector('[data-testid="picker-variant-dynamic.adaptive"]');
+for (const gone of ["dynamic.respondent_specific", "dynamic.respondent_specific_options", "conversational.voice_survey", "conversational.adaptive_conversation"]) {
   assert.equal(await h.page.$(`[data-testid="picker-variant-${gone}"]`), null, `${gone} is no longer promised in the picker`);
 }
 await h.page.click('.modal-back .btn:has-text("close")');

@@ -377,8 +377,8 @@ export const SERVICES: Record<string, ServiceSpec> = {
     },
   },
   geocoding: {
-    id: "geocoding", name: "Address geocoding", purpose: "address search on location questions (respondent runtime)",
-    variables: ["GEOCODE_API_URL", "GEOCODE_API_KEY", "GEOCODE_EMAIL"], apps: ["runtime"],
+    id: "geocoding", name: "Address geocoding", purpose: "address suggestions and search on location questions (respondent runtime)",
+    variables: ["GEOCODE_API_URL", "GEOCODE_API_KEY", "GEOCODE_EMAIL", "GEOCODE_API_STYLE", "GEOCODE_SUGGEST"], apps: ["runtime"],
     readiness: (env) => needAll(env, ["GEOCODE_API_URL"]),
   },
 };
