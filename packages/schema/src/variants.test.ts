@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  QUESTION_VARIANTS, isSelectableVariant, resolveVariant, variantRegistry,
+  QUESTION_VARIANTS, isSelectableVariant, resolveVariant, variantRegistry, variantFamilies, pickerTypesOf, pickerFamilyOf,
 } from "./index.js";
 
 /**
@@ -56,7 +56,8 @@ test("A PRESET IS ITS PARENT WITH DIFFERENT DEFAULTS — never a type in disguis
   for (const v of presets) {
     const parent = variantRegistry.get(v.presetOf!);
     assert.ok(parent, `${v.id} is a preset of ${v.presetOf}, which does not exist`);
-    assert.ok(isSelectableVariant(parent!) && !parent!.presetOf,
+    /* live = registered and not retired into another. A parent WITHDRAWN from the library still lends its identity: the preset is then offered as a card of its own. */
+    assert.ok((isSelectableVariant(parent!) || parent!.withdrawn) && !parent!.supersededBy && !parent!.presetOf,
       `${v.id} → ${parent!.id}, which must be a live, non-preset variant`);
     assert.equal(identity(v), identity(parent!),
       `${v.id} claims to be a preset of ${parent!.id} but differs in identity:\n    ${identity(v)}\n    ${identity(parent!)}`);
@@ -87,7 +88,8 @@ test("EVERY RETIRED VARIANT STILL RESOLVES, and to something selectable", () => 
     const target = resolveVariant(v.id);
     assert.ok(target, `${v.id} → nothing`);
     assert.notEqual(target!.id, v.id, `${v.id} points at itself`);
-    assert.ok(isSelectableVariant(target!), `${v.id} → ${target!.id}, which is not selectable`);
+    /* the survivor renders the stored question; it may itself have been withdrawn from the library since, which changes nothing for a question that exists */
+    assert.ok(isSelectableVariant(target!) || target!.withdrawn, `${v.id} → ${target!.id}, which is neither offered nor a withdrawn-but-working type`);
   }
 });
 
@@ -149,4 +151,60 @@ test("every selectable variant has a renderer or is a bare base type — never b
     assert.ok(v.baseType, `${v.id} has no baseType`);
     assert.ok(v.responseModel, `${v.id} has no responseModel`);
   }
+});
+
+/* ------------------------------------------------ December 2026 library review */
+
+const WITHDRAWN = [
+  "single_select.buttons", "single_select.list_select", "single_select.statement_choice", "dynamic.respondent_specific",
+  "multi_select.buttons", "multi_select.image", "multi_select.icon_multi_select", "multi_select.list_multi_select", "multi_select.multi_item_carousel",
+  "list.text_list", "list.numeric_list", "list.dynamic_list", "list.editable_table",
+  "matrix.mixed", "matrix.random_rows", "slider.multi_attribute", "carousel.single",
+];
+
+test("THE DECEMBER 2026 REVIEW WITHDREW EXACTLY THE TYPES IT NAMED — no more, no fewer", () => {
+  const flagged = QUESTION_VARIANTS.filter((v) => v.withdrawn).map((v) => v.id).sort();
+  assert.deepEqual(flagged, [...WITHDRAWN].sort());
+  for (const id of WITHDRAWN) assert.equal(isSelectableVariant(variantRegistry.get(id)!), false, `${id} is still offered`);
+});
+
+test("A WITHDRAWN TYPE STILL WORKS FOR THE QUESTIONS THAT HAVE IT — registered, resolving to itself, nothing redirected", () => {
+  for (const id of WITHDRAWN) {
+    const v = variantRegistry.get(id);
+    assert.ok(v, `${id} was deleted — every stored question of that type would lose its renderer`);
+    assert.equal(resolveVariant(id)!.id, id, `${id} now resolves elsewhere, which changes how a stored question renders`);
+    assert.ok(!v!.supersededBy, `${id} is withdrawn AND superseded — a stored id would be rewritten`);
+  }
+});
+
+test("NO WITHDRAWN TYPE IS OFFERED ANYWHERE IN THE PICKER, and no card is offered twice", () => {
+  const offered: string[] = [];
+  for (const f of variantFamilies()) {
+    const { types, crossPresets } = pickerTypesOf(f.family);
+    for (const t of types) { offered.push(t.type.id); for (const p of t.presets) offered.push(p.id); }
+    for (const c of crossPresets) offered.push(c.preset.id);
+    for (const c of crossPresets) assert.ok(!c.parent.withdrawn, `${c.preset.id} is shown as "creates a ${c.parent.name}", a type nobody can see`);
+  }
+  for (const id of WITHDRAWN) assert.ok(!offered.includes(id), `${id} is still in the picker`);
+  /* a cross-family starting point is a chip under its type AND a card in its own family, by design — a TYPE card is never repeated */
+  const cards = variantFamilies().flatMap((f) => pickerTypesOf(f.family).types.map((t) => t.type.id));
+  assert.deepEqual(cards.filter((id, i) => cards.indexOf(id) !== i), [], "a type card appears twice in the picker");
+});
+
+test("THE LIST / FORM FIELDS FAMILY IS GONE FROM THE PICKER; the form family offers the plain form in its place", () => {
+  assert.equal(variantFamilies().find((f) => f.family === "list")!.stable, 0);
+  assert.deepEqual(pickerTypesOf("list"), { types: [], crossPresets: [] });
+  const form = pickerTypesOf("form").types.map((t) => t.type.id);
+  assert.deepEqual(form, ["form.custom", "form.contact", "form.repeating", "form.conditional"]);
+  assert.equal(pickerFamilyOf(variantRegistry.get("form.contact")!), "form");
+});
+
+test("WHAT SAT UNDER A WITHDRAWN CARD AND WAS NOT NAMED IS STILL OFFERED — as a card of its own", () => {
+  const matrix = pickerTypesOf("matrix");
+  const ids = matrix.types.map((t) => t.type.id);
+  for (const id of ["matrix.numeric", "matrix.text", "matrix.dropdown", "matrix.single", "matrix.slider_matrix"]) assert.ok(ids.includes(id), `${id} is missing from Grid / Matrix`);
+  assert.deepEqual(matrix.types.find((t) => t.type.id === "matrix.slider_matrix")!.presets, [], "Slider Matrix still offers Multi-Attribute Slider");
+  assert.deepEqual(matrix.types.find((t) => t.type.id === "matrix.single")!.presets.map((p) => p.id).includes("matrix.random_rows"), false);
+  assert.deepEqual(pickerTypesOf("carousel").types.map((t) => t.type.id), ["carousel.judge", "carousel.comparison"]);
+  assert.equal(pickerTypesOf("single_select").types.find((t) => t.type.id === "single_select.radio")!.presets.some((p) => p.id === "dynamic.respondent_specific"), false);
 });

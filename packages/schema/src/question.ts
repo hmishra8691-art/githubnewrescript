@@ -1226,6 +1226,14 @@ const QuestionObject = z.object({
        * default (OpenStreetMap — see its tile usage policy before fielding at scale).
        */
       geoMode: z.enum(["pin", "address", "radius"]).optional(),
+      /**
+       * Address mode: the countries the address suggestions stay inside, as
+       * ISO 3166-1 two-letter codes (["in"], ["us", "ca"]). Empty or absent =
+       * anywhere. With exactly one, a postal code typed on its own is looked
+       * up as that country's postal code. Read by the runtime's lookup, never
+       * taken from the respondent's page.
+       */
+      addressCountries: z.array(z.string().regex(/^[a-z]{2}$/)).max(20).optional(),
       mapCenter: z.object({ lat: z.number(), lng: z.number() }).optional(),
       mapZoom: z.number().int().min(1).max(19).optional(),
       allowGeolocation: z.boolean().optional(),

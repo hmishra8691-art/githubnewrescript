@@ -53,7 +53,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 ## Variants by family
 
-179 variants in 31 families. *retired → X* means the variant is hidden from the picker but still renders (use X for new questions); *preset of X* means it is X with defaults applied.
+179 variants in 31 families. *retired → X* means the variant is hidden from the picker but still renders (use X for new questions); *preset of X* means it is X with defaults applied; *withdrawn* means it can no longer be chosen for a new question, while every question that already has it keeps working unchanged.
 
 ### Single Select (`single_select`)
 
@@ -63,7 +63,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `single_select.dropdown` | Dropdown | `dropdown` | options, sorting, randomization, carry_forward, list_logic | required, custom_expression | — |
 | `single_select.searchable_dropdown` | Searchable Dropdown | `dropdown` | options, search, sorting, randomization, carry_forward, list_logic | required, custom_expression | renderer searchable_single |
 | `single_select.cascading_dropdown` | Cascading Dropdown | `dropdown` | options, sorting, carry_forward, list_logic | required, custom_expression | renderer cascading_dropdown |
-| `single_select.buttons` | Button Select | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify | required, custom_expression | renderer buttons |
+| `single_select.buttons` | Button Select | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify | required, custom_expression | withdrawn; renderer buttons |
 | `single_select.cards` | Card Select | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | renderer cards |
 | `single_select.tiles` | Tile Select | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | retired → single_select.cards; renderer cards |
 | `single_select.image` | Image Select | `image_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | — |
@@ -75,10 +75,10 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `single_select.discrete_slider` | Discrete Slider | `slider` | numeric_bounds, scale_labels | required, min_value, max_value, integer, custom_expression | retired → slider.discrete |
 | `single_select.carousel` | Single-Item Carousel | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | retired → carousel.single; renderer carousel |
 | `single_select.icon_select` | Icon Select | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | renderer icons |
-| `single_select.list_select` | List Select | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | renderer listrows |
+| `single_select.list_select` | List Select | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | withdrawn; renderer listrows |
 | `single_select.heart_rating` | Heart Rating | `numeric` | numeric_bounds | required, min_value, max_value, integer, custom_expression | renderer hearts; scale 1–10 |
 | `single_select.product_choice` | Product Choice | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | renderer richcards |
-| `single_select.statement_choice` | Statement Choice | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify | required, custom_expression | renderer statements |
+| `single_select.statement_choice` | Statement Choice | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify | required, custom_expression | withdrawn; renderer statements |
 | `single_select.pairwise_choice` | Pairwise Choice (single comparison) | `single_select` | options, images, randomization, carry_forward | required, custom_expression | replaced by single_select.pairwise_set; renderer pairwise |
 | `single_select.pairwise_set` | Pairwise Choice | `matrix_single` | options, rows, images, randomization | required | renderer pairwiseset |
 
@@ -89,13 +89,13 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `multi_select.checkbox` | Checkbox | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections | required, min_selections, max_selections, custom_expression | — |
 | `multi_select.dropdown` | Multi-Select Dropdown | `multi_dropdown` | options, sorting, randomization, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, search | required, min_selections, max_selections, custom_expression | — |
 | `multi_select.searchable` | Searchable Multi-Select | `multi_dropdown` | options, sorting, randomization, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, search | required, min_selections, max_selections, custom_expression | retired → multi_select.dropdown |
-| `multi_select.buttons` | Button Multi-Select | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections | required, min_selections, max_selections, custom_expression | renderer buttons |
+| `multi_select.buttons` | Button Multi-Select | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections | required, min_selections, max_selections, custom_expression | withdrawn; renderer buttons |
 | `multi_select.cards` | Card Multi-Select | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | renderer cards |
-| `multi_select.image` | Image Multi-Select / Image Grid | `image_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | — |
+| `multi_select.image` | Image Multi-Select / Image Grid | `image_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | withdrawn |
 | `multi_select.top_n` | Pick Exactly N | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections | required, min_selections, max_selections, custom_expression | retired → multi_select.checkbox |
-| `multi_select.icon_multi_select` | Icon Multi-Select | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | renderer icons |
-| `multi_select.list_multi_select` | List Multi-Select | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | renderer listrows |
-| `multi_select.multi_item_carousel` | Multi-Item Carousel | `multi_select` | options, sorting, randomization, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | renderer multicarousel |
+| `multi_select.icon_multi_select` | Icon Multi-Select | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | withdrawn; renderer icons |
+| `multi_select.list_multi_select` | List Multi-Select | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | withdrawn; renderer listrows |
+| `multi_select.multi_item_carousel` | Multi-Item Carousel | `multi_select` | options, sorting, randomization, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | withdrawn; renderer multicarousel |
 | `multi_select.product_multi_select` | Product Multi-Select | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | renderer richcards |
 
 ### Text / Open End (`text`)
@@ -135,13 +135,13 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 | variant | name | base type | capabilities | validations | notes |
 |---|---|---|---|---|---|
-| `list.text_list` | Open Text List | `text_list` | fields, layout_columns | required | — |
-| `list.numeric_list` | Numeric List | `numeric_list` | fields, layout_columns | required | — |
+| `list.text_list` | Open Text List | `text_list` | fields, layout_columns | required | withdrawn |
+| `list.numeric_list` | Numeric List | `numeric_list` | fields, layout_columns | required | withdrawn |
 | `list.mixed` | Multi-Field List / Custom Form | `text_list` | fields, layout_columns | required | retired → list.text_list |
 | `list.ranking` | Ranking List | `ranking` | options, sorting, randomization, carry_forward, list_logic | required, min_selections, max_selections | retired → ranking.click |
 | `list.carry_forward` | Carry-Forward List | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections | required, min_selections, max_selections, custom_expression | retired → multi_select.checkbox |
-| `list.dynamic_list` | Dynamic List | `repeating_group` | fields | required | renderer dynamiclist |
-| `list.editable_table` | Editable Table | `custom_table` | rows, columns, randomization | required | renderer spreadsheet |
+| `list.dynamic_list` | Dynamic List | `repeating_group` | fields | required | withdrawn; renderer dynamiclist |
+| `list.editable_table` | Editable Table | `custom_table` | rows, columns, randomization | required | withdrawn; renderer spreadsheet |
 
 ### Grid / Matrix (`matrix`)
 
@@ -154,8 +154,8 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `matrix.numeric` | Numeric Matrix | `composite` | rows, columns, randomization, carry_forward | required | preset of matrix.mixed |
 | `matrix.text` | Text Matrix | `composite` | rows, columns, randomization, carry_forward | required | preset of matrix.mixed |
 | `matrix.dropdown` | Dropdown Matrix | `composite` | rows, columns, randomization, carry_forward | required | preset of matrix.mixed |
-| `matrix.mixed` | Mixed-Type Matrix (Composite) | `composite` | rows, columns, randomization, carry_forward | required | — |
-| `matrix.random_rows` | Matrix with Randomized Rows | `matrix_single` | rows, options, randomization, carry_forward | required | preset of matrix.single |
+| `matrix.mixed` | Mixed-Type Matrix (Composite) | `composite` | rows, columns, randomization, carry_forward | required | withdrawn |
+| `matrix.random_rows` | Matrix with Randomized Rows | `matrix_single` | rows, options, randomization, carry_forward | required | preset of matrix.single; withdrawn |
 | `matrix.semantic` | Semantic Differential | `matrix_single` | rows, options, randomization, carry_forward | required | renderer semantic |
 | `matrix.slider_matrix` | Slider Matrix | `matrix_numeric` | rows, numeric_bounds, scale_labels, randomization, carry_forward | required, min_value, max_value | renderer slidermatrix |
 | `matrix.star_matrix` | Star Rating Matrix | `matrix_numeric` | rows, numeric_bounds, randomization, carry_forward | required, min_value, max_value | renderer starmatrix; scale 1–10 |
@@ -191,7 +191,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `slider.emoji` | Emoji / Smiley Rating | `numeric` | numeric_bounds | required, min_value, max_value, integer, custom_expression | renderer emoji; scale 1–10 |
 | `slider.dual` | Dual / Range Slider | `numeric_list` | numeric_bounds, scale_labels | required | renderer rangeslider |
 | `slider.vertical` | Vertical Slider | `slider` | numeric_bounds, scale_labels | required, min_value, max_value, integer, custom_expression | renderer vslider |
-| `slider.multi_attribute` | Multi-Attribute Slider | `matrix_numeric` | rows, numeric_bounds, scale_labels, randomization, carry_forward | required, min_value, max_value | preset of matrix.slider_matrix; renderer slidermatrix |
+| `slider.multi_attribute` | Multi-Attribute Slider | `matrix_numeric` | rows, numeric_bounds, scale_labels, randomization, carry_forward | required, min_value, max_value | preset of matrix.slider_matrix; withdrawn; renderer slidermatrix |
 | `slider.allocation_slider` | Allocation Slider | `allocation` | options, sum, carry_forward, list_logic | required, sum_equals, sum_max, sum_min | retired → allocation.slider_allocation; renderer sliderallocation |
 
 ### Image (`image`)
@@ -246,7 +246,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 | variant | name | base type | capabilities | validations | notes |
 |---|---|---|---|---|---|
-| `carousel.single` | Single-Item Carousel | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | renderer carousel |
+| `carousel.single` | Single-Item Carousel | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | withdrawn; renderer carousel |
 | `carousel.judge` | Carousel + Choice / Slider / Text | `matrix_single` | rows, options, randomization, carry_forward, numeric_bounds, scale_labels | required | renderer carouseljudge |
 | `carousel.comparison` | Comparison Carousel | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | renderer comparecarousel |
 
@@ -329,7 +329,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 | variant | name | base type | capabilities | validations | notes |
 |---|---|---|---|---|---|
-| `form.custom` | Custom Form | `text_list` | fields, layout_columns | required | retired → list.text_list |
+| `form.custom` | Custom Form | `text_list` | fields, layout_columns | required | preset of list.text_list |
 | `form.contact` | Contact Form | `text_list` | fields, layout_columns | required | preset of list.text_list |
 | `form.repeating` | Repeating / Nested Form | `repeating_group` | fields | required | renderer repeatform |
 | `form.conditional` | Conditional Form | `text_list` | fields, layout_columns | required | preset of list.text_list |
@@ -340,7 +340,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 |---|---|---|---|---|---|
 | `dynamic.previous_answer` | Previous-Answer-Driven Options | `multi_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections | required, min_selections, max_selections, custom_expression | retired → multi_select.checkbox |
 | `dynamic.adaptive` | Adaptive Question / Scale | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify | required, custom_expression | renderer adaptive |
-| `dynamic.respondent_specific` | Respondent-Specific Options | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify | required, custom_expression | preset of single_select.radio |
+| `dynamic.respondent_specific` | Respondent-Specific Options | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify | required, custom_expression | preset of single_select.radio; withdrawn |
 
 ### Calculated / Derived (`calculated`)
 

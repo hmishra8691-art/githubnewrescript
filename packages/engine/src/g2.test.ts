@@ -216,7 +216,9 @@ test("all eight grids / lists / forms variants are selectable with the promised 
   for (const [id, baseType, model, renderer] of expected) {
     const v = resolveVariant(id);
     assert.ok(v, `${id} is registered`);
-    assert.ok(isSelectableVariant(v!), `${id} is offered as stable`);
+    /* Dynamic List and Editable Table were withdrawn from the library in December 2026 with the rest of the List family: still registered and working, no longer chosen */
+    if (id === "list.dynamic_list" || id === "list.editable_table") assert.ok(v!.withdrawn && !isSelectableVariant(v!), `${id} is withdrawn, not offered`);
+    else assert.ok(isSelectableVariant(v!), `${id} is offered as stable`);
     assert.equal(v!.baseType, baseType, `${id} base type`);
     assert.equal(v!.responseModel, model, `${id} response model`);
     assert.equal(v!.renderer, renderer, `${id} renderer key`);

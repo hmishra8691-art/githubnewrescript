@@ -1,7 +1,7 @@
 "use client";
 import React from "react";
 import type { Question } from "@rescript/schema";
-import { variantRegistry } from "@rescript/schema";
+import { variantRegistry, isSelectableVariant, offeredParentOf } from "@rescript/schema";
 import {
   buildDependencyIndex, objectStatus, listBlocks, referencesToMany, pruneReferencesToMany,
   duplicateQuestion, moveQuestionTo, migrateQuestionType, type ObjectKey, type QuestionReference, type TypeMigration,
@@ -416,7 +416,8 @@ export function GridView() {
           <button className="btn small" disabled={readOnly} data-testid="grid-bulk-required-off" onClick={() => bulkSetRequired(false)}>Optional</button>
           <select className="sg-select" disabled={readOnly} data-testid="grid-bulk-type" value="" onChange={(e) => { if (e.target.value) bulkChangeType(e.target.value); }}>
             <option value="">Change type…</option>
-            {[...variantRegistry.all()].filter((v) => !v.presetOf).map((v) => <option key={v.id} value={v.id}>{v.familyLabel} — {v.name}</option>)}
+            {/* what the picker offers as a type: not retired, not withdrawn, not a starting point shown under another type */}
+            {[...variantRegistry.all()].filter((v) => isSelectableVariant(v) && !offeredParentOf(v)).map((v) => <option key={v.id} value={v.id}>{v.familyLabel} — {v.name}</option>)}
           </select>
           <select className="sg-select" disabled={readOnly} data-testid="grid-bulk-move" value="" onChange={(e) => { if (e.target.value) bulkMove(e.target.value); }}>
             <option value="">Move to block…</option>

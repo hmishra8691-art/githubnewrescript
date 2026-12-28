@@ -3077,6 +3077,128 @@ the panels and pages listed above; `scripts/vendors-test.mjs`, `scripts/nav-pers
   order of two chips in the menubar (the theme switch now sits between them). Everything before that line passes,
   including the overview link this patch changed for real projects.
 
+## The question library is trimmed to what is used, and the address question suggests as you type (28 December, 0396)
+
+The brief: "simplify and clean up the question type library while retaining all other existing functionality"
+and "implement Google Maps-style address autocomplete and search". Three things were asked of the product owner
+before starting, and answered: "Icon List" under Multi Select means both Icon Multi-Select and List Multi-Select;
+Numeric, Text and Dropdown Matrix stay when the Mixed-Type card goes; address data comes from OpenStreetMap-based
+services, not Google.
+
+### 1. Seventeen types withdrawn from the library
+
+| family | withdrawn |
+|---|---|
+| Single Select | Button Select, List Select, Statement Choice, Respondent-Specific Options (it sat under Radio Button) |
+| Multi Select | Button Multi-Select, Image Multi-Select / Image Grid, Icon Multi-Select, List Multi-Select, Multi-Item Carousel |
+| List / Form Fields | the whole family: Open Text List, Numeric List, Dynamic List, Editable Table |
+| Grid / Matrix | Mixed-Type Matrix (Composite), Matrix with Randomized Rows |
+| Slider Matrix | Multi-Attribute Slider (it sat under Slider Matrix) |
+| Carousel | Single-Item Carousel |
+
+**How.** One new flag on a registered type, `withdrawn`. A withdrawn type cannot be chosen: the picker, the type
+list on a question, the bulk "Change type" list in the grid view and the generated reference page leave it out
+or mark it. Nothing is deleted and nothing is redirected: the type stays registered, so a question that has it
+keeps its renderer, its answer shape, its editor, its export columns and its import mapping. This is different
+from the earlier "retired" types, whose stored id is rewritten to a survivor when a survey opens; a withdrawn
+type has no survivor, so its id is left alone.
+
+**What a programmer sees on an existing question of a withdrawn type.** The type list names the question's own
+type (it is not replaced by the first type in the list), the family list still names List / Form Fields for a
+list question, and a note says the type is no longer offered for new questions and that changing away from it
+cannot be undone by choosing it again.
+
+**What was kept because it was not named.**
+
+- Numeric Matrix, Text Matrix and Dropdown Matrix were starting points under the Mixed-Type card. They are now
+  cards of their own under Grid / Matrix.
+- Contact Form and Conditional Form were starting points of Open Text List, shown in the form family as
+  "creates a Open Text List". They are now plain cards there.
+- **Custom Form is offered again.** It had been folded into Open Text List as a duplicate. With the list family
+  withdrawn there would have been no way to start a plain form, and the brief says form fields remain available
+  separately, so the form family now offers Custom Form, Contact Form, Repeating / Nested Form and Conditional
+  Form. Custom Form is the same question as Open Text List (same base type, renderer and answer shape).
+- Matrix randomisation itself is untouched: "Matrix with Randomized Rows" was Single-Select Matrix with the
+  randomise-rows setting on, and that setting is still on every grid.
+- Option show-when logic is untouched: "Respondent-Specific Options" was Radio Button with an instruction line.
+
+**Also corrected while there.** The grid view's bulk "Change type" list offered every registered type, including
+the ones retired months ago. It now offers what the picker offers.
+
+### 2. Address Search: suggestions while typing
+
+**Why it "was not working".** The address question only looked anything up when the respondent pressed Search,
+and only when an address service is set up on the respondent app (`GEOCODE_API_URL`). With none set up it keeps
+the typed text and says the lookup is not available. Whether production has one set up cannot be seen from
+here; the behaviour described matches none being set.
+
+**What it does now.**
+
+- Suggestions appear under the field when the respondent pauses (350 ms), from three characters: the start of
+  a street, a place, or a postal code on its own. Each suggestion shows the address and, on a second line, its
+  postal code, city, region and country.
+- Choosing one (click, tap, or ↓ ↑ then Enter) stores the full address, its parts (street line, city, region,
+  country, postal code) and the coordinates, and shows the pin. Esc closes the list. The field is a combobox for
+  screen readers and the number of matches is announced.
+- The typed text is always the answer, chosen or not, so an address the service does not know is still
+  collected. Suggestions stay quiet when nothing matches; pressing Search says so.
+- **Countries.** A new setting on the question, "Limit address suggestions to countries" (two-letter codes).
+  Suggestions stay inside them. With exactly one country, a postal code typed on its own is asked as that
+  country's ZIP / PIN code first, then as free text. The limit is read from the question on the server, never
+  from the respondent's page.
+- **Fewer requests.** One request per pause, not per key; a reply for text the respondent has since changed is
+  discarded; text already looked up in the question is not asked again; the server remembers recent lookups for
+  ten minutes; a session is capped at 120 lookups in ten minutes on a server instance.
+- **A defect fixed on the way.** Retyping an address after choosing one dropped the coordinates but kept the
+  earlier city, region and postal code beside the new text, so an export could pair a new street with the old
+  postal code. Retyping now keeps only the text.
+
+**Two request styles, both OpenStreetMap data** (`packages/engine/src/addressSearch.ts`, tested there): Nominatim
+style (the existing one, which the hosted search-as-you-type endpoints also answer in) and Photon style. Two new
+optional settings on the respondent app: `GEOCODE_API_STYLE` (`nominatim` / `photon`; read from the address when
+blank) and `GEOCODE_SUGGEST` (`on` / `off`). Against the public `nominatim.openstreetmap.org` suggestions are off
+unless forced on, because its usage policy forbids search-as-you-type; there the respondent presses Search.
+
+**Cost.** Every lookup that reaches the service is metered as one address lookup, as before. Suggestions mean
+several lookups per address instead of one.
+
+Files: schema `variants.ts` (`withdrawn`, `offeredParentOf`, `pickerFamilyOf`), `question.ts`
+(`addressCountries`); engine `addressSearch.ts` (new), `surveyActions.ts`, `questionShape.ts`, `capabilities.ts`;
+renderer `variants/geo.tsx`, `styles/questions.css`; runtime `lib/geocode.ts`, `app/api/geocode/route.ts`;
+Studio `VariantPicker.tsx`, `variantConfig.tsx`, `PropertiesPanel.tsx`, `grid/GridView.tsx`; `.env.example`;
+`scripts/library-review-test.mjs` (new).
+
+**Not done / limits**
+
+- **No real address service was called.** There is no network to one here. Everything in a browser ran against
+  the built-in test provider (six fixed places). The requests built for the two styles and the reading of their
+  answers are unit-tested against the shapes those services document; whether a particular host answers
+  exactly so, how good its suggestions are for house numbers, and how well it knows a given country's postal
+  codes are **Not Tested**. Photon in particular: the country limit is applied to its answers after the fact,
+  and only English, German and French are sent as a language.
+- **Not "Google Maps-style" in quality.** By decision the data is OpenStreetMap's. Suggestion quality for
+  house-number addresses and for postal codes varies by country and is below Google's in many.
+- **Nothing was set up on production.** An address service address (and key, if the host needs one) has to be
+  added to the respondent app's settings by the owner before suggestions appear for real respondents.
+- **The Studio preview does not suggest.** A preview may only use the test provider, as before; a test link
+  uses the real one.
+- **The assistant can still make a withdrawn type when asked for it by name** (for example "numeric list",
+  "editable table", "mixed matrix"). Those names are also how an import or an outline of an existing survey
+  names such questions, and the base types have no other variant. "text list" and "form fields" now make a
+  Custom Form. Importing a Qualtrics or Word file still produces Open Text List questions where the source has
+  one.
+- **Survey templates and saved library items** that contain a withdrawn type still insert it; they were not
+  searched for.
+- **The grid view's "Change type" list** was changed but not exercised in a browser; it is type-checked.
+- **Text / Open End says 5 in the family list and shows 4 cards.** Found while testing, there before this
+  change, left as found.
+- **Older browser suites.** `picker-taxonomy-test.mjs` and `variants-g1-test.mjs` stop at checks about the Text
+  family's picker that predate this change (Email, Rich Text). `oct07-review-test.mjs` stops at a label-spacing
+  measurement on the open text list (44 px against a 40 px limit); whether it stopped there before this change
+  was not established. Their later sections did not run.
+- **Not run:** a real phone; a screen reader; any deployed survey; any database; the metering of a suggestion
+  against a real wallet (the route's metering call is the existing one, with the mode recorded).
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3215,3 +3337,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 25 December, 0393: full run: schema 20, engine 3,181 (`exitRules.test.ts` 12 new: every one walks a respondent through start, answer, advance; `quotaMatrix.test.ts` 17, one new), import 249, renderer 24, Studio 1,553, runtime 183; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, Studio on its production server and the respondent app's preview on its own: `exit-rules-test.mjs` 11 (rules made on the screen, then 15 respondents walked through the real runner with the definition the Studio produced: three vendors, no vendor, a value on the link; completed, screened out, quota full), `vendor-setup-test.mjs` 10 (existing, unchanged), `quota-visual-test.mjs` 18 (one new section: several answers ticked per question), `quota-dashboard-test.mjs` 16, `listfill-visual-test.mjs` 16. Not run: any deployed survey, any database, a signed vendor exit with rules, the sign-in portal path.
 - 26 December, 0394: engine 3,187 (`quotaMatrix.test.ts` 23, six new: exact distribution, total and split, unticked rows, row and column totals, reading a pasted block, applying it); Studio 1,553; Studio type-checks; `pnpm audit:code` passes; Studio production build (twice); browser on the production server's sandbox: `quota-visual-test.mjs` 22 (four new: cross-tab by default with the summary sentence, 500 split 40/60 × 10/20/30/40, row / column / grand totals typed, paste into the cross-tab and into the row view; run twice on the final build), `quota-dashboard-test.mjs` 16. Screenshots looked at. Not run: runtime suite and the redirect browser test (nothing they cover changed); a real copy from Excel; anything against a database.
 - 27 December, 0395: full run: schema 20, engine 3,197 (`vendorEdit.test.ts` 10 new, each walking respondents through start, answer, advance), import 249, renderer 24, Studio 1,557 (`nav/place.test.ts` 4 new), runtime 183; Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, Studio on its production server and the respondent app's preview on its own: `nav-persistence-test.mjs` 8 (refresh, the view inside a tool, Back / Forward, direct addresses, an unknown address, no console errors), `vendors-test.mjs` 13 (three vendors made on the form, then 15 respondents through the real runner: completed, screened out, quota full, cleaned and encoded values, a missing id, an unknown identifier, no vendor; then one vendor removed), `exit-rules-test.mjs` 11, `vendor-setup-test.mjs` 10 (existing, unchanged), `quota-visual-test.mjs` 22, `quota-dashboard-test.mjs` 16. `dashboard-overview-test.mjs` stops at a pre-existing assertion about menubar order (not from this patch). Not run: the server-side opening of a real project (no database here); any deployed survey; a signed vendor exit.
+- 28 December, 0396: full run: schema 25 (five new: exactly the seventeen named, each still registered and resolving to itself, none offered anywhere, the list family gone and the form family's four cards, what was kept), engine 3,211 (`addressSearch.test.ts` 14 new), import 249, renderer 24, Studio 1,557, runtime 183; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages regenerated and current; Studio and runtime production builds; browser, Studio on its production server and the respondent app started with the test address provider: `library-review-test.mjs` 29 (the picker family by family; Custom Form and Numeric Matrix picked; a survey holding all seventeen withdrawn types loaded, opened, rendered and three of them answered; countries typed in the Studio; suggestions after a pause with one request per word, a PIN and a ZIP code, the country limit, keyboard, click, Esc, the repeat that asks nobody, phone width), `geo-test.mjs` passes (one selector updated for the two-line suggestion), `variants-g6-test.mjs`, `oct06-review-test.mjs` and `october-review-test.mjs` pass (the harness now builds a withdrawn type with the engine's own factory). Stopped at older checks: `picker-taxonomy-test.mjs`, `variants-g1-test.mjs`, `oct07-review-test.mjs` (see the limits above). Not run: any real address service; any deployed survey; any database.

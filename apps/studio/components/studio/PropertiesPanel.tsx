@@ -2,7 +2,7 @@
 import { CountInput } from "./CountInput";
 import React from "react";
 import type { Question, ValidationRule, SkipRule, ListOperation, ListSource } from "@rescript/schema";
-import { LIST_RULE_TOOLS, headerRepeatApplies, gridAxes, displayedListCanVary, carryForwardDestinations, normalizeCarryForwardInto, validateExpression, lintPipingTokens, lintQuestionLogic, listOperationSummary, hasOptionGroups, PROBE_TYPES, lintProbeQuestion, shapeHasAxis, staleFields, migrateQuestionType, escapeHtml, sanitizeHtml, PIPE_TOKEN_RE, parsePipeBody, describePipeToken, questionOffersSpeechInput, conditionSummary, stripHtmlText, codeGate, suggestListSource } from "@rescript/engine";
+import { LIST_RULE_TOOLS, headerRepeatApplies, gridAxes, displayedListCanVary, carryForwardDestinations, normalizeCarryForwardInto, validateExpression, lintPipingTokens, lintQuestionLogic, listOperationSummary, hasOptionGroups, PROBE_TYPES, lintProbeQuestion, shapeHasAxis, staleFields, migrateQuestionType, escapeHtml, sanitizeHtml, PIPE_TOKEN_RE, parsePipeBody, describePipeToken, questionOffersSpeechInput, conditionSummary, stripHtmlText, codeGate, suggestListSource, normaliseCountries } from "@rescript/engine";
 import { isEmptyConditionTree, resolveVariant, effectiveCapabilities, allowedValidationKinds, LIST_OP_LABELS, LIST_OPS_WITH_SOURCES, effectiveResponseModel } from "@rescript/schema";
 import { useStudio, selectedQuestion, uid } from "./store";
 import { DefaultValueBox } from "./DefaultValueBox";
@@ -1655,6 +1655,14 @@ function PropertiesPanelBody() {
                 onChange={(e) => patch({ settings: { ...q.settings, radiusDefaultM: e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)) } })} /></label>
           </div>
         )}
+        {(q.settings.geoMode ?? "pin") === "address" && (
+          /* typed freely, stored as clean two-letter codes: the field shows what was kept, so a mistyped code visibly disappears */
+          <label className="f" style={{ marginTop: 8, maxWidth: 420 }}>
+            <span>Limit address suggestions to countries (two-letter codes, e.g. IN, US — blank = anywhere)</span>
+            <AddressCountriesInput value={q.settings.addressCountries} onChange={(codes) => patch({ settings: { ...q.settings, addressCountries: codes.length ? codes : undefined } })} />
+            <span className="muted" style={{ fontSize: 12 }}>With one country, a postal code typed on its own is looked up as that country's ZIP / PIN code.</span>
+          </label>
+        )}
         <label className="f" style={{ marginTop: 8 }}><span>Map tiles URL template (blank = OpenStreetMap; use a commercial provider at scale)</span>
           <input className="input mono" value={q.settings.mapTiles ?? ""} placeholder="https://…/{z}/{x}/{y}.png" data-testid="geo-tiles"
             onChange={(e) => patch({ settings: { ...q.settings, mapTiles: e.target.value || undefined } })} /></label>
@@ -1663,7 +1671,7 @@ function PropertiesPanelBody() {
           {(q.settings.geoMode ?? "pin") === "radius" ? <>, <code>{q.variableName}_RADIUS_M</code></> : null}
           {(q.settings.geoMode ?? "pin") === "address" ? <>, <code>{q.variableName}_CITY</code>, <code>{q.variableName}_COUNTRY</code>, <code>{q.variableName}_POSTAL</code></> : null}.
           Distance between two places: <code>distance_km(Q1, Q2)</code> in a calculated question.
-          {(q.settings.geoMode ?? "pin") === "address" ? " Address search needs GEOCODE_API_URL on the runtime; without it the typed address is kept." : ""}
+          {(q.settings.geoMode ?? "pin") === "address" ? " Suggestions appear as the respondent types once an address service is set up on the respondent app (GEOCODE_API_URL); without one the typed address is kept. Each suggestion request is metered as one address lookup." : ""}
         </div>
       </div>
       </CollapsibleSection>
@@ -2115,5 +2123,18 @@ export function ComponentJsField({ code, onSave, label, readOnly, header, itemKe
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** a free-typed list of country codes: what is typed stays in the box until it is left, then only the valid codes remain */
+function AddressCountriesInput({ value, onChange }: { value: string[] | undefined; onChange(codes: string[]): void }) {
+  const shown = (value ?? []).map((c) => c.toUpperCase()).join(", ");
+  const [text, setText] = React.useState(shown);
+  React.useEffect(() => { setText(shown); }, [shown]);
+  const commit = () => { const codes = normaliseCountries(text); onChange(codes); setText(codes.map((c) => c.toUpperCase()).join(", ")); };
+  return (
+    <input className="input mono" value={text} placeholder="IN, US" data-testid="geo-address-countries"
+      onChange={(e) => setText(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
   );
 }

@@ -301,6 +301,25 @@ export interface QuestionVariantDef {
    * to the answer shape before it happens.
    */
   pickerReplacedBy?: string;
+  /**
+   * WITHDRAWN FROM THE LIBRARY (December 2026 review). "Remove only the
+   * question types explicitly mentioned … ensure that removing these options
+   * does not affect existing survey questions, previously created studies,
+   * stored data, or backward compatibility."
+   *
+   * So nothing is deleted and nothing is redirected. The variant stays
+   * registered: a question that stores this id keeps its renderer, response
+   * model, editor, export and import mapping exactly as before. What changes
+   * is only that it cannot be CHOSEN — the picker, the type switcher and the
+   * assistant's catalogue leave it out. Unlike `supersededBy` there is no
+   * survivor to rewrite the id to, and unlike `pickerReplacedBy` there is no
+   * replacement to offer.
+   *
+   * A preset of a withdrawn type is still offered, as a type of its own
+   * (`pickerTypesOf`): Numeric / Text / Dropdown Matrix outlive the
+   * Mixed-Type card they used to sit under.
+   */
+  withdrawn?: boolean;
   /** applied on creation / conversion (merged into the question) */
   defaults?: {
     settings?: Record<string, unknown>;
@@ -362,7 +381,7 @@ export const variantRegistry = new Registry<QuestionVariantDef>("id");
 
 /** Variants a programmer may choose today: stable, and not retired. */
 export function isSelectableVariant(v: QuestionVariantDef): boolean {
-  return v.status === "stable" && !v.supersededBy && !v.pickerReplacedBy;
+  return v.status === "stable" && !v.supersededBy && !v.pickerReplacedBy && !v.withdrawn;
 }
 
 /**
@@ -572,6 +591,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     },
   }),
   stable(F.single, "buttons", "Button Select", "Large tap-friendly buttons — one per option.", {
+    withdrawn: true,
     baseType: "single_select", renderer: "buttons", responseModel: "single_choice",
     capabilities: CAP_SINGLE, validations: VAL_SINGLE,
   }),
@@ -680,6 +700,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     },
   }),
   stable(F.single, "list_select", "List Select", "Selectable list rows with a description, badge and right-hand figure per option.", {
+    withdrawn: true,
     baseType: "single_select", renderer: "listrows", responseModel: "single_choice",
     capabilities: [...CAP_SINGLE, "images"], validations: VAL_SINGLE,
   }),
@@ -695,6 +716,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     defaults: { settings: { columnsLayout: 3 } },
   }),
   stable(F.single, "statement_choice", "Statement Choice", "Full-width statements — choose the one you agree with most.", {
+    withdrawn: true,
     baseType: "single_select", renderer: "statements", responseModel: "single_choice",
     capabilities: CAP_SINGLE, validations: VAL_SINGLE,
     defaults: { instruction: "Which statement comes closest to your view?" },
@@ -776,6 +798,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     supersededBy: "multi_select.dropdown",
   }),
   stable(F.multi, "buttons", "Button Multi-Select", "Toggleable buttons; exclusives clear the rest.", {
+    withdrawn: true,
     baseType: "multi_select", renderer: "buttons", responseModel: "multiple_choice",
     capabilities: CAP_MULTI, validations: VAL_MULTI,
   }),
@@ -784,6 +807,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     capabilities: [...CAP_MULTI, "images"], validations: VAL_MULTI,
   }),
   stable(F.multi, "image", "Image Multi-Select / Image Grid", "Pick several images from a grid.", {
+    withdrawn: true,
     baseType: "image_select", responseModel: "multiple_choice",
     capabilities: [...CAP_MULTI, "images"], validations: VAL_MULTI,
     defaults: { settings: { zoom: "click", maxSelections: 99 } },
@@ -801,15 +825,18 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     supersededBy: "multi_select.checkbox",
   }),
   stable(F.multi, "icon_multi_select", "Icon Multi-Select", "Select any number of icons.", {
+    withdrawn: true,
     baseType: "multi_select", renderer: "icons", responseModel: "multiple_choice",
     capabilities: [...CAP_MULTI, "images"], validations: VAL_MULTI,
     defaults: { settings: { columnsLayout: 4 } },
   }),
   stable(F.multi, "list_multi_select", "List Multi-Select", "Selectable list rows with a description, badge and right-hand figure.", {
+    withdrawn: true,
     baseType: "multi_select", renderer: "listrows", responseModel: "multiple_choice",
     capabilities: [...CAP_MULTI, "images"], validations: VAL_MULTI,
   }),
   stable(F.multi, "multi_item_carousel", "Multi-Item Carousel", "Browse one card at a time and select as many as apply.", {
+    withdrawn: true,
     baseType: "multi_select", renderer: "multicarousel", responseModel: "multiple_choice",
     /* no layout_columns: a carousel shows one card at a time */
     capabilities: [...without(CAP_MULTI, "layout_columns"), "images"], validations: VAL_MULTI,
@@ -1063,11 +1090,13 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
    * "+ field" adds one more at a time.
    */
   stable(F.list, "text_list", "Open Text List", "Labeled text fields, one variable per row.", {
+    withdrawn: true,
     baseType: "text_list", responseModel: "fields",
     capabilities: ["fields", "layout_columns"], validations: ["required"],
     defaults: { rows: [1, 2, 3].map((n) => ({ code: `f${n}`, label: `Item ${n}`, fieldType: "text" })) },
   }),
   stable(F.list, "numeric_list", "Numeric List", "Labeled numeric fields.", {
+    withdrawn: true,
     baseType: "numeric_list", responseModel: "fields",
     capabilities: ["fields", "layout_columns"], validations: ["required"],
     defaults: { rows: [1, 2, 3].map((n) => ({ code: `f${n}`, label: `Item ${n}`, fieldType: "number" })) },
@@ -1092,6 +1121,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     supersededBy: "multi_select.checkbox",
   }),
   stable(F.list, "dynamic_list", "Dynamic List", "Respondent adds rows as needed.", {
+    withdrawn: true,
     baseType: "repeating_group", renderer: "dynamiclist", responseModel: "fields",
     capabilities: ["fields"], validations: ["required"],
     defaults: {
@@ -1101,6 +1131,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     },
   }),
   stable(F.list, "editable_table", "Editable Table", "Spreadsheet-style entry grid — set each column's title, type and validation.", {
+    withdrawn: true,
     baseType: "custom_table", renderer: "spreadsheet", responseModel: "cells",
     /* `randomization`: "Randomize rows (if applicable)" — the right panel's row randomization */
     capabilities: ["rows", "columns", "randomization"], validations: ["required"],
@@ -1256,6 +1287,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
    * types within the same matrix."
    */
   stable(F.matrix, "mixed", "Mixed-Type Matrix (Composite)", "Each column its own response type, variable and validation.", {
+    withdrawn: true,
     baseType: "composite", responseModel: "cells",
     capabilities: ["rows", "columns", "randomization", "carry_forward"], validations: ["required"],
   }),
@@ -1267,6 +1299,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
    * note asked for; unset means all of them.
    */
   stable(F.matrix, "random_rows", "Matrix with Randomized Rows", "Single-select matrix that shuffles its rows for every respondent.", {
+    withdrawn: true,
     baseType: "matrix_single", responseModel: "per_row",
     capabilities: ["rows", "options", "randomization", "carry_forward"], validations: ["required"],
     optionsLabel: "Columns",
@@ -1625,6 +1658,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
    * Number / Percentage / Custom".
    */
   stable(F.slider, "multi_attribute", "Multi-Attribute Slider", "Each attribute its own labelled slider and readout — for comparing several at once.", {
+    withdrawn: true,
     // Rows are the attributes; a number per row is what a numeric matrix
     // stores, so required-per-row, exports and VAR_<row> all come for free.
     baseType: "matrix_numeric", renderer: "slidermatrix", responseModel: "per_row",
@@ -2054,6 +2088,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
     },
   }),
   stable(F.carousel, "single", "Single-Item Carousel", "Browse options one card at a time and select one.", {
+    withdrawn: true,
     baseType: "single_select", renderer: "carousel", responseModel: "single_choice",
     capabilities: [...CAP_SINGLE, "images"], validations: VAL_SINGLE,
   }),
@@ -2496,7 +2531,16 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
   stable(F.form, "custom", "Custom Form", "Any mix of labeled, typed, validated fields.", {
     baseType: "text_list", responseModel: "fields",
     capabilities: ["fields", "layout_columns"], validations: ["required"],
-    supersededBy: "list.text_list",
+    /*
+     * OFFERED AGAIN (December 2026). This was folded into Open Text List as a
+     * duplicate; the List / Form Fields family has now been withdrawn from
+     * the library ("we already have Form Fields available separately"), which
+     * would have left no way to start a plain form. It is the same question
+     * as Open Text List — same base type, renderer and answer shape — so it
+     * is a preset of it, and starts with the same three fields.
+     */
+    defaults: { rows: [1, 2, 3].map((n) => ({ code: `f${n}`, label: `Field ${n}`, fieldType: "text" })) },
+    presetOf: "list.text_list",
   }),
   stable(F.form, "contact", "Contact Form", "Name, email, phone preset.", {
     baseType: "text_list", responseModel: "fields",
@@ -2587,6 +2631,7 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
    * option already written, so the mechanism is found where it was looked for.
    */
   stable(F.dynamic, "respondent_specific", "Respondent-Specific Options", "A choice question whose options appear per respondent — each option carries a show-when condition over embedded data, variables or earlier answers.", {
+    withdrawn: true,
     baseType: "single_select", responseModel: "single_choice",
     capabilities: CAP_SINGLE, validations: VAL_SINGLE,
     defaults: {
@@ -2830,10 +2875,12 @@ for (const v of QUESTION_VARIANTS) {
 
 /* ------------------------------------------------------------- utilities */
 
-export function variantFamilies(): { family: string; familyLabel: string; stable: number }[] {
-  const map = new Map<string, { family: string; familyLabel: string; stable: number }>();
+export function variantFamilies(): { family: string; familyLabel: string; stable: number; withdrawn?: boolean }[] {
+  const map = new Map<string, { family: string; familyLabel: string; stable: number; withdrawn?: boolean }>();
   for (const v of QUESTION_VARIANTS) {
     const e = map.get(v.family) ?? { family: v.family, familyLabel: v.familyLabel, stable: 0 };
+    /* a family whose types were withdrawn and which offers nothing is GONE from the picker, not "coming soon" (set below) */
+    if (v.withdrawn) e.withdrawn = true;
     /*
      * `stable` counts what a programmer can actually PICK as a distinct type
      * in this family: selectable, and not a preset (a preset is shown under
@@ -2842,12 +2889,28 @@ export function variantFamilies(): { family: string; familyLabel: string; stable
      * every preset — so the Single Select family advertised 20 when it offers
      * 12, and the number nobody trusted was the one meant to help them.
      */
-    if (isSelectableVariant(v) && !v.presetOf) e.stable++;
+    if (isSelectableVariant(v) && !offeredParentOf(v)) e.stable++;
     // a preset whose parent lives elsewhere is something this family OFFERS (a card in its pane), so it counts here
-    else if (isSelectableVariant(v) && v.presetOf && variantRegistry.get(v.presetOf)?.family !== v.family) e.stable++;
+    else if (isSelectableVariant(v) && offeredParentOf(v)?.family !== v.family) e.stable++;
     map.set(v.family, e);
   }
+  for (const e of map.values()) if (e.stable > 0) delete e.withdrawn;
   return [...map.values()];
+}
+
+/**
+ * The type a preset is shown under — or nothing, when the variant is a type
+ * itself, or its parent has been withdrawn / retired and is no longer a card
+ * to sit under.
+ */
+export function offeredParentOf(v: QuestionVariantDef): QuestionVariantDef | undefined {
+  const parent = v.presetOf ? variantRegistry.get(v.presetOf) : undefined;
+  return parent && isSelectableVariant(parent) ? parent : undefined;
+}
+
+/** The family whose pane holds this variant in the picker and the type switcher. */
+export function pickerFamilyOf(v: QuestionVariantDef): string {
+  return offeredParentOf(v)?.family ?? v.family;
 }
 
 export function variantsOf(family: string): QuestionVariantDef[] {
@@ -2888,12 +2951,13 @@ export function pickerTypesOf(family: string): {
     };
   }
   const inFamily = variantsOf(family);
+  /* a preset whose parent type is no longer offered is a card of its own — it has nothing left to sit under */
   const types = inFamily
-    .filter((v) => isSelectableVariant(v) && !v.presetOf)
+    .filter((v) => isSelectableVariant(v) && !offeredParentOf(v))
     .map((type) => ({ type, presets: presetsOf(type.id) }));
   const crossPresets = inFamily
-    .filter((v) => isSelectableVariant(v) && v.presetOf && variantRegistry.get(v.presetOf)?.family !== family)
-    .map((preset) => ({ preset, parent: variantRegistry.get(preset.presetOf!)! }));
+    .filter((v) => isSelectableVariant(v) && offeredParentOf(v) && offeredParentOf(v)!.family !== family)
+    .map((preset) => ({ preset, parent: offeredParentOf(preset)! }));
   return { types, crossPresets };
 }
 
