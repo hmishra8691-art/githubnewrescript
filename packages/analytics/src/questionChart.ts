@@ -135,7 +135,7 @@ export function adviseChart(
    * the video's length, a sort as the tree of which cards go together. The shape-based pass sees only categories and series and
    * would open on a grouped bar.
    */
-  const OWN: Partial<Record<string, ChartType>> = { click_map: "click_map", reaction_timeline: "line", card_sort: "dendrogram", text_highlight: "text_map" };
+  const OWN: Partial<Record<string, ChartType>> = { click_map: "click_map", reaction_timeline: "line", card_sort: "dendrogram", text_highlight: "text_map", image_marks: "click_map" };
   if (OWN[def.kind]) bump(OWN[def.kind]!, 200);
 
   if (scale === "multi") {

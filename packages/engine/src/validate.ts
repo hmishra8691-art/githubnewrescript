@@ -22,6 +22,7 @@ import { shapeHasAxis } from "./questionShape.js";
 import { videoCompleted, interviewAnswered, interviewProblems, requiresAudioAnswer } from "./interview.js";
 import { isEmptyAnswer } from "./answers.js";
 import { highlightMarksOf, highlightNoneLabelOf, highlightNotesOf } from "./textHighlight.js";
+import { sortModeOf, sortProblems } from "./cardSort.js";
 import { dontKnowEnabled, dontKnowKey } from "./dontKnow.js";
 import { escapeHtml, sanitizeHtml } from "./html.js";
 import { validationBounds } from "./scale.js";
@@ -1049,6 +1050,9 @@ export function validateQuestion(
       if (highlightNotesOf(q) === "required" && marks.some((m) => !m.note)) push("Please add a comment to each part you highlighted.");
     }
   }
+
+  /* an open or hybrid card sort: every pile the respondent made has a name, and every card sits in a pile that exists (cardSort.ts) */
+  if (q.type === "matrix_single" && sortModeOf(q) !== "closed") for (const m of sortProblems(q, value)) push(m);
 
   // allocation sum
   if (q.type === "allocation" && q.settings.sumTarget != null && !isEmpty(value)) {

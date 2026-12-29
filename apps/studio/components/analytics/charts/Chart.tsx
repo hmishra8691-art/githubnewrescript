@@ -884,7 +884,7 @@ function ClickMap({ ctx, inner, data }: { ctx: Ctx; inner: { x: number; y: numbe
     img.onerror = () => setFailed(true);
     img.src = url;
   }, [url]);
-  if (!cm || !cm.clicks) return <Empty ctx={ctx} inner={inner} />;
+  if (!cm || (!cm.clicks && !cm.strokes?.length)) return <Empty ctx={ctx} inner={inner} />;
   const r = ratio ?? 4 / 3;
   const availH = inner.h - 22;
   const w = Math.min(inner.w, availH * r), h = w / r;
@@ -901,6 +901,7 @@ function ClickMap({ ctx, inner, data }: { ctx: Ctx; inner: { x: number; y: numbe
         <rect key={`${ri}-${ci}`} data-testid="click-cell" x={x0 + ci * cw} y={y0 + ri * chh} width={cw + 0.5} height={chh + 0.5}
           fill={`rgba(${Math.round(255)},${Math.round(200 - 170 * (c / peak))},0,${0.18 + 0.5 * (c / peak)})`} />
       )))}
+      {(cm.strokes ?? []).map((st, i) => <polyline key={`s${i}`} data-testid="click-stroke" points={st.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")} fill="none" stroke="rgba(225,29,72,0.55)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />)}
       {cm.points.map((p, i) => <circle key={i} data-testid="click-point" cx={X(p.x)} cy={Y(p.y)} r={dot} fill="rgba(17,24,39,0.75)" stroke={p.first ? "#ffffff" : "none"} strokeWidth={p.first ? 1.5 : 0} />)}
       {cm.areas.map((a) => (
         <g key={a.code} data-testid={`click-area-${a.code}`}>
@@ -910,7 +911,7 @@ function ClickMap({ ctx, inner, data }: { ctx: Ctx; inner: { x: number; y: numbe
         </g>
       ))}
       <text x={inner.x} y={y0 + h + 16} fill={ctx.subtle}>
-        {cm.clicks} click{cm.clicks === 1 ? "" : "s"} from {cm.respondents} respondent{cm.respondents === 1 ? "" : "s"}{cm.sampled ? ` · ${cm.points.length} shown` : ""} · ringed = first click{failed ? " · the image could not be loaded" : ""}
+        {cm.clicks} {cm.noun ?? "click"}{cm.clicks === 1 ? "" : "s"}{cm.strokes?.length ? ` and ${cm.strokes.length} stroke${cm.strokes.length === 1 ? "" : "s"}` : ""} from {cm.respondents} respondent{cm.respondents === 1 ? "" : "s"}{cm.sampled ? ` · ${cm.points.length} shown` : ""}{cm.noun ? "" : " · ringed = first click"}{failed ? " · the image could not be loaded" : ""}
       </text>
     </g>
   );

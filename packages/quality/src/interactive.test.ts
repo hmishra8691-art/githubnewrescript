@@ -125,6 +125,7 @@ test("clicks: the exact centre on two images counts, on one it is shown", () => 
   assert.deepEqual(two.questionIds, ["h1", "h2"]);
   assert.equal(find({ ...CAREFUL, h2: [{ x: 50, y: 50 }] }, "click.dead_centre")!.role, "informational");
   assert.equal(find({ ...CAREFUL, h2: [{ x: 51, y: 50 }] }, "click.dead_centre"), undefined, "one percent off the centre is a hand");
+  assert.equal(find({ ...CAREFUL, h1: [{ x: 50, y: 50, k: 1 }, { x: 20, y: 20 }, { x: 70, y: 30 }], h2: [{ x: 50, y: 50, k: 1 }] }, "click.dead_centre"), undefined, "the keyboard's marker starts at the centre; a point placed with it is not a script");
 });
 
 test("video reactions: six inside a second is a burst; six over a minute is watching", () => {

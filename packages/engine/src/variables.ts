@@ -10,8 +10,9 @@ import { questionZooms, zoomParadataKey } from "./mediaZoom.js";
 import { beforeAfterKeys } from "./beforeAfter.js";
 import { ladderParadataKeys } from "./priceLadder.js";
 import { shelfParadataKeys } from "./shelf.js";
-import { clickAreasOf, OUTSIDE_AREA } from "./clickAreas.js";
+import { clickAreasOf, clickTagsOf, clickTargetOf, OUTSIDE_AREA } from "./clickAreas.js";
 import { highlightTagsOf, passageTokens, MAX_HIGHLIGHT_SENTENCES } from "./textHighlight.js";
+import { sortModeOf } from "./cardSort.js";
 import {
   directChildLoops, directQuestionIdsInLoop, loopNodes, loopVariableNames, maxLoopIterations,
   possibleLoopItems, type LoopFlowNode,
@@ -263,14 +264,19 @@ export function questionVariables(
       const labels: Record<string, string> = {};
       for (const o of colOpts) labels[String(o.code)] = valueLabel(o.label);
       const scaleValues = exportValuesOf(colOpts);
+      /*
+       * An OPEN or HYBRID card sort (cardSort.ts) stores the pile each card went to, and a pile the respondent made
+       * is its name ("own:Green things") — text, with no fixed list of values. Declared as such, so a statistics
+       * package does not read the names as missing numbers.
+       */
+      const openSort = q.type === "matrix_single" && sortModeOf(q) !== "closed";
       for (const row of rows) {
         push({
           name: rowColumn(q.variableName, row.code, naming),
           label: `${q.code} — ${row.label}`,
-          dataType: "numeric",
-          valueCodes: colOpts.map((o) => o.code),
-          valueLabels: labels,
-          ...(scaleValues ? { exportValues: scaleValues } : {}),
+          ...(openSort
+            ? { dataType: "text" as const, notes: "The pile this card was put in: one of the listed piles by its code, or own:<the name the respondent gave their pile>." }
+            : { dataType: "numeric" as const, valueCodes: colOpts.map((o) => o.code), valueLabels: labels, ...(scaleValues ? { exportValues: scaleValues } : {}) }),
           rowCode: String(row.code),
         });
       }
@@ -356,6 +362,18 @@ export function questionVariables(
       for (let i = 1; i <= points; i++) {
         push({ name: `${q.variableName}_${i}_X`, label: `${q.code} — point ${i} X (%)`, dataType: "numeric" });
         push({ name: `${q.variableName}_${i}_Y`, label: `${q.code} — point ${i} Y (%)`, dataType: "numeric" });
+      }
+      {
+        /* what each click carries beyond its place (clickAreas.ts): its time, its tag, the time to the first, a count per tag, the first-click hit */
+        const tags = clickTagsOf(q);
+        for (let i = 1; i <= points; i++) {
+          push({ name: `${q.variableName}_${i}_T`, label: `${q.code} — point ${i} seconds to click`, dataType: "numeric", notes: "Seconds from the image being shown to this click (browser clock)." });
+          if (tags.length) push({ name: `${q.variableName}_${i}_TAG`, label: `${q.code} — point ${i} tag`, dataType: "text", valueCodes: tags.map((t) => t.code), valueLabels: Object.fromEntries(tags.map((t) => [t.code, t.label])) });
+        }
+        push({ name: `${q.variableName}_FIRST_T`, label: `${q.code} — seconds to the first click`, dataType: "numeric" });
+        for (const t of tags) push({ name: `${q.variableName}_TAG_${t.code}_N`, label: `${q.code} — clicks tagged “${t.label}”`, dataType: "numeric" });
+        const target = clickTargetOf(q);
+        if (target) push({ name: `${q.variableName}_HIT`, label: `${q.code} — first click on “${target.label}”`, dataType: "numeric", valueCodes: [0, 1], valueLabels: { 0: "Missed", 1: "Hit" }, notes: "First-click test: 1 when the first click fell inside the target area." });
       }
       {
         /* areas of interest: ordinary coded variables a crosstab can read (clickAreas.ts) */

@@ -31,7 +31,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `matrix_dropdown` | Matrix — dropdown | matrix | `per_row` | options, rows, columns |
 | `image_select` | Image selection | media | `multiple_choice` | options |
 | `image_ranking` | Image ranking | media | `rank_order` | options |
-| `hotspot` | Image hotspot (click points) | media | `coordinates` | — |
+| `hotspot` | Image hotspot (click points) | media | `coordinates` | options |
 | `allocation` | Allocation / constant sum | numeric | `allocation` | options, numericBounds, sum |
 | `composite` | Composite (multi-column) | matrix | `cells` | rows, columns |
 | `custom_table` | Custom table | matrix | `cells` | rows, columns |
@@ -203,7 +203,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `image.choice` | Image Choice | `image_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | retired → single_select.image |
 | `image.grid` | Image Grid (Multi) | `image_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, exclusive_options, min_max_selections, images | required, min_selections, max_selections, custom_expression | retired → multi_select.image |
 | `image.ranking` | Image Ranking | `image_ranking` | options, images, randomization | required | retired → ranking.image |
-| `image.hotspot` | Image Hotspot / Click Points | `hotspot` | min_max_selections | required, min_selections, max_selections | retired → hotspot.click; renderer hotspotclick |
+| `image.hotspot` | Image Hotspot / Click Points | `hotspot` | options, min_max_selections | required, min_selections, max_selections | retired → hotspot.click; renderer hotspotclick |
 | `image.comparison` | Image Comparison (Side-by-Side) | `single_select` | options, sorting, randomization, layout_columns, carry_forward, list_logic, other_specify, images | required, custom_expression | retired → comparison.side_by_side; renderer compare |
 | `image.categorization` | Image Categorization / Buckets | `matrix_single` | rows, options, randomization, carry_forward, images | required | renderer categorize |
 | `image.annotation` | Image Annotation / Markup | `annotation` | min_max_selections, images | required, min_selections, max_selections | preset of hotspot.draw; renderer annotate |

@@ -215,7 +215,7 @@ function nextAreaCode(areas: readonly AreaRow[]): string {
   return `a${Date.now()}`;
 }
 
-function AreaSettings({ q, patchSettings }: VariantSettingsProps) {
+export function AreaSettings({ q, patchSettings, noTarget }: VariantSettingsProps & { noTarget?: boolean }) {
   const areas: AreaRow[] = Array.isArray((q.settings as { areas?: AreaRow[] }).areas) ? (q.settings as { areas: AreaRow[] }).areas : [];
   const [active, setActive] = React.useState<string>(areas[0]?.code ?? "");
   const [drag, setDrag] = React.useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -239,9 +239,11 @@ function AreaSettings({ q, patchSettings }: VariantSettingsProps) {
     <div className="card" style={{ padding: 10, marginTop: 8 }} data-testid="areas-editor">
       <div className="flabel">Areas of interest</div>
       <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>
-        Name the parts of the image you want counted. Each area gives a table row in the click map and a variable for
+        {noTarget
+          ? <>Name the parts of the image you want counted. Each area gives a row in the Image marks analysis: who marked it, how many pins and strokes, and the comments made there. Areas can be changed after fieldwork; the marks themselves never change.</>
+          : <>Name the parts of the image you want counted. Each area gives a table row in the click map and a variable for
         crosstabs (<code>{q.variableName}_A_code</code>), plus <code>{q.variableName}_FIRST</code> for the first click. Areas can be
-        changed after fieldwork; the clicks themselves never change.
+        changed after fieldwork; the clicks themselves never change.</>}
       </div>
       <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
         {areas.map((a) => (
@@ -300,6 +302,17 @@ function AreaSettings({ q, patchSettings }: VariantSettingsProps) {
       )}
       {current && q.settings.imageUrl && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>Drag on the image to draw “{current.label || current.code}”.</div>}
       {problems.length > 0 && <ul className="muted" data-testid="area-problems" style={{ fontSize: 12.5, margin: "6px 0 0 16px" }}>{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+      {used.length > 0 && !noTarget && (
+        <label className="f" style={{ maxWidth: 340, marginTop: 8 }}>
+          <span>First-click test — the right place to click (optional)</span>
+          <select className="select" data-testid="area-target" value={(q.settings as { clickTarget?: string }).clickTarget ?? ""}
+            onChange={(e) => patchSettings({ clickTarget: e.target.value || undefined } as never)}>
+            <option value="">no right answer</option>
+            {used.map((a) => <option key={a.code} value={a.code}>{a.label}</option>)}
+          </select>
+          <span className="muted" style={{ fontSize: 12 }}>Gives <code>{q.variableName}_HIT</code> (the first click landed there) and a success rate with the time to click in the click map.</span>
+        </label>
+      )}
       {areas.length > 0 && <div className="muted" style={{ fontSize: 12, marginTop: 4 }} data-testid="area-count">{used.length} area{used.length === 1 ? "" : "s"} in use.</div>}
     </div>
   );

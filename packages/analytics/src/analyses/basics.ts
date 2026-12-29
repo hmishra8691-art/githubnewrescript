@@ -2,6 +2,7 @@ import type { AnalysisDefinition, AnalysisResult, ChartData, ChartType, ResultTa
 import { categoricalColumn, categoriesOf, itemLabelOf, labelOf, numericColumn, scaleCodes, segmentDatasets, weights, type Dataset } from "../dataset.js";
 import { boxShares, describe, frequencies } from "../stats/descriptive.js";
 import { proportionCI } from "../stats/tests.js";
+import { gammaP } from "../stats/distributions.js";
 import { answeredN, fmtNum, fmtPct, makeResult, opt, pct, round } from "./common.js";
 
 /* ============================================================ descriptive */
@@ -199,11 +200,19 @@ export function ranking(def: AnalysisDefinition, ds: Dataset, totalCases: number
     dist.push(share);
     rows.push({ item: itemLabelOf(ds, v), n: d.n, mean: round(d.mean), first: pct(share[0]), top3: pct(share.slice(0, 3).reduce((a, b) => a + b, 0)), last: pct(share[nItems - 1]), score: round(score) });
   }
+  /* PREFERENCE SHARE: each item's part of all the rank points given (n points for first place, 1 for last) — sums to 100 */
+  const totalScore = rows.reduce((t, r) => t + ((r.score as number) ?? 0), 0);
+  for (const r of rows) r.share = totalScore ? pct(((r.score as number) / totalScore) * 100) : null;
+  const agreement = kendallW(vars.map((v) => numericColumn(ds, v)));
   rows.sort((a, b) => ((a.mean as number) ?? 99) - ((b.mean as number) ?? 99));
   const insights = rows.length ? [`“${rows[0].item}” ranks highest on average (mean rank ${fmtNum(rows[0].mean as number, 2)}, ranked first by ${fmtPct(rows[0].first as number, 1)}); “${rows[rows.length - 1].item}” ranks lowest.`] : [];
+  if (agreement) insights.push(`Respondents ${agreement.w >= 0.7 ? "largely agree" : agreement.w >= 0.3 ? "partly agree" : "hardly agree"} on the order: Kendall's W = ${fmtNum(agreement.w, 2)} among the ${agreement.n} who ranked every item${agreement.p < 0.05 ? "" : " — not distinguishable from everyone ordering at random"}.`);
+  const agreementTable: ResultTable[] = agreement ? [{ id: "ranking_agreement", title: "Agreement between respondents", columns: [{ key: "stat", label: "" }, { key: "value", label: "Value", type: "number", decimals: 3 }],
+    rows: [{ stat: "Kendall's W (0 = no agreement, 1 = everyone gives the same order)", value: round(agreement.w, 3) }, { stat: "Respondents who ranked every item", value: agreement.n }, { stat: "Chi-square", value: round(agreement.chi2, 2) }, { stat: "Degrees of freedom", value: agreement.df }, { stat: "p", value: round(agreement.p, 4) }],
+    notes: ["Computed on complete rankings only and unweighted. The p-value tests whether the agreement is more than chance would give (Friedman's chi-square)."] }] : [];
   return makeResult(def, ds, {
-    tables: [{ id: "ranking", title: "Ranking summary", columns: [{ key: "item", label: "Item" }, { key: "n", label: "n", type: "count" }, { key: "mean", label: "Mean rank", type: "number", decimals: 2 }, { key: "first", label: "Ranked 1st %", type: "pct", decimals: 1 }, { key: "top3", label: "Top 3 %", type: "pct", decimals: 1 }, { key: "last", label: "Ranked last %", type: "pct", decimals: 1 }, { key: "score", label: "Rank score", type: "number", decimals: 2 }], rows, base: answeredN(ds, vars), notes: ["Rank score: Borda count (first place = number of items points), averaged."] },
-      { id: "ranking_dist", title: "Rank distribution (%)", columns: [{ key: "item", label: "Item" }, ...Array.from({ length: nItems }, (_, i) => ({ key: `r${i + 1}`, label: `Rank ${i + 1}`, type: "pct" as const, decimals: 1 }))], rows: vars.map((v, i) => ({ item: itemLabelOf(ds, v), ...Object.fromEntries(dist[i].map((s, j) => [`r${j + 1}`, pct(s)])) })) }],
+    tables: [{ id: "ranking", title: "Ranking summary", columns: [{ key: "item", label: "Item" }, { key: "n", label: "n", type: "count" }, { key: "mean", label: "Mean rank", type: "number", decimals: 2 }, { key: "share", label: "Preference share %", type: "pct", decimals: 1 }, { key: "first", label: "Ranked 1st %", type: "pct", decimals: 1 }, { key: "top3", label: "Top 3 %", type: "pct", decimals: 1 }, { key: "last", label: "Ranked last %", type: "pct", decimals: 1 }, { key: "score", label: "Rank score", type: "number", decimals: 2 }], rows, base: answeredN(ds, vars), notes: ["Rank score: Borda count (first place = number of items points), averaged."] },
+      { id: "ranking_dist", title: "Rank distribution (%)", columns: [{ key: "item", label: "Item" }, ...Array.from({ length: nItems }, (_, i) => ({ key: `r${i + 1}`, label: `Rank ${i + 1}`, type: "pct" as const, decimals: 1 }))], rows: vars.map((v, i) => ({ item: itemLabelOf(ds, v), ...Object.fromEntries(dist[i].map((s, j) => [`r${j + 1}`, pct(s)])) })) }, ...agreementTable],
     chart: { categories: rows.map((r) => r.item as string), series: [{ name: "Mean rank", values: rows.map((r) => r.mean as number | null) }, { name: "Ranked 1st %", values: rows.map((r) => r.first as number | null) }], matrix: { rows: vars.map((v) => itemLabelOf(ds, v)), columns: Array.from({ length: nItems }, (_, i) => `Rank ${i + 1}`), values: dist.map((d) => d.map((x) => pct(x))) } },
     insights, recommendedCharts: ["ranking_bar", "bar_stacked_100", "rank_heatmap", "bar_horizontal", "bump"], variablesUsed: vars, totalCases,
   });
@@ -243,4 +252,31 @@ export function expandBattery(ds: Dataset, names: string[]): string[] {
     else out.push(n);
   }
   return [...new Set(out)];
+}
+
+/**
+ * KENDALL'S W — how far respondents agree on an order. `columns[j][i]` is the rank respondent i gave item j; only
+ * respondents who ranked every item with the ranks 1…k, each once, are used. W = 12 S / (m² (k³ − k)) where S is the
+ * squared spread of the items' rank sums; m (k − 1) W is Friedman's chi-square on k − 1 degrees of freedom.
+ * Null with fewer than three items or two complete rankings.
+ */
+export function kendallW(columns: readonly (readonly (number | null)[])[]): { w: number; n: number; chi2: number; df: number; p: number } | null {
+  const k = columns.length;
+  if (k < 3) return null;
+  const nCases = columns[0]?.length ?? 0;
+  const sums = new Array<number>(k).fill(0);
+  let m = 0;
+  for (let i = 0; i < nCases; i++) {
+    const r = columns.map((c) => c[i]);
+    if (r.some((x) => x == null || !Number.isInteger(x) || (x as number) < 1 || (x as number) > k)) continue;
+    if (new Set(r).size !== k) continue;
+    m++;
+    r.forEach((x, j) => { sums[j] += x as number; });
+  }
+  if (m < 2) return null;
+  const mean = (m * (k + 1)) / 2;
+  const S = sums.reduce((t, x) => t + (x - mean) ** 2, 0);
+  const w = (12 * S) / (m * m * (k ** 3 - k));
+  const chi2 = m * (k - 1) * w, df = k - 1;
+  return { w, n: m, chi2, df, p: Math.max(0, 1 - gammaP(df / 2, chi2 / 2)) };
 }

@@ -3355,6 +3355,98 @@ columns), `validate.ts`, `flatten.ts`, `variables.ts`, `questionTypes.ts`, `ques
   language, with a hash per language, and is not done.
 - **The quality rule was tested on constructed answers**, as the others in 0397.
 
+## The audit's P1 list: first-click and five-second tests, tagged clicks, image marks, open card sorts, ranking agreement, the interactions file (29 December, 0399)
+
+Six items, all on top of what 0397 and 0398 put in place. No new question type: each is a setting, an analysis
+or an export of a type that exists.
+
+### 1. Image Hotspot: time, tags, and a first-click test
+
+- **Time.** Each click now stores the seconds from the image first being shown to the click (the respondent's
+  own clock). `VAR_<i>_T` per click and `VAR_FIRST_T`. Answers collected before this have no time and are left
+  out of the medians, with the count of timed answers shown.
+- **Tags** (the audit's "image attribute mapping"). The question's options, when it has any, are what a click can
+  mean: the respondent chooses Like / Dislike / … and then clicks; pins take the tag's colour. `VAR_<i>_TAG` and
+  `VAR_TAG_<code>_N`. The click map gains "What the clicks mean, by area". Up to eight; none is a plain click.
+- **First-click test.** One of the areas of interest can be named the right place to click. `VAR_HIT` is 1 when
+  the first click fell in it. The click map gains success rate and the median time to first click, overall,
+  when right and when wrong.
+- **Keyboard clicks** are marked (`k`), because the keyboard's marker starts at the centre of the image and the
+  quality rule `click.dead_centre` (0397) would otherwise read a keyboard user as a script. It now ignores them.
+
+### 2. Timed stimulus (a five-second test)
+
+A setting on any question, in its Timer section: show the question's pictures and videos for N seconds. They are
+then hidden and the respondent is told they were shown; the question stays. It covers media inserted in the
+question text and the older media field. The clock is kept for the page session, so going to another page and
+back neither restarts it nor shows the media again.
+
+### 3. Draw-on-Image: the image marks analysis
+
+Draw-on-Image gets the same areas-of-interest editor as a click question, and a new analysis: per area, the
+respondents who marked it, pins, strokes and comments; the comments listed by area; and the picture with every
+pin and stroke drawn on it. A pin belongs to the smallest area containing it; a stroke to each area it passes
+through.
+
+### 4. Card sort: open and hybrid
+
+"Who makes the piles" on a card sort: closed (as before), open (the respondent makes and names the piles) or
+hybrid (the researcher's piles, plus the respondent's own, up to 15).
+
+- **Respondent.** Open and hybrid sorts use a different screen from the swipe deck: tap a card, then tap a pile
+  or "New pile"; each own pile has a name box; a card is tapped again to move it; a pile can be removed, which
+  sends its cards back. Nothing depends on dragging.
+- **Stored** as before, one pile per card. A pile the respondent made is `own:` and the name they gave it, so the
+  data file reads as what was done. An unnamed pile cannot be submitted.
+- **Analysis.** The similarity matrix and dendrogram need nothing new (they ask only whether two cards share a
+  pile). Piles respondents made are grouped by name with capitals, accents, punctuation and a plural s ignored;
+  a new table lists them with how many respondents made each, the cards most often put there and the spellings
+  merged. The suggested grouping is cut at the number of piles a typical respondent made.
+- **A defect found and fixed on the way.** The page's tidy-up of selections that are no longer offered deleted
+  every own pile the moment it was made, because an own pile is on no option list. It now leaves open and hybrid
+  sorts alone; validation says in words when a card sits in a pile that does not exist.
+
+### 5. Ranking: preference share and agreement
+
+The ranking analysis gains a preference share per item (its part of all rank points, summing to 100) and
+Kendall's W with Friedman's chi-square: how far respondents agree on the order, among those who ranked every
+item.
+
+### 6. The interactions file
+
+A new download on the Data screen, shown when the survey has an interactive question: one row per image click,
+video reaction, text highlight, image pin or stroke, and card placement, in one layout (respondent, question,
+kind, sequence, position, seconds, code and label, area, word positions, the text, the comment).
+
+Files: engine `clickAreas.ts`, `cardSort.ts` (new), `visibility.ts`, `validate.ts`, `flatten.ts`,
+`variables.ts`, `questionShape.ts`, `questionTypes.ts`; schema `question.ts`, `variants.ts`; renderer
+`QuestionRenderer.tsx` (click tags and time, the stimulus clock), `variants/card.tsx` (open sort),
+`styles/questions.css`; Studio `variantConfig/hotspot.tsx`, `image.tsx`, `card.tsx`, `PropertiesPanel.tsx`,
+`DataPanel.tsx`, `charts/Chart.tsx`, the responses route; analytics `analyses/interaction.ts`, `basics.ts`;
+exporters `interactionLong.ts` (new); quality `rules/interactive.ts`; `scripts/p1-interactive-test.mjs` (new).
+
+**Not done / limits**
+
+- **The interactions download was not run through its route.** The file's content is unit-tested and the route
+  and the button are type-checked; the route needs a database, which does not exist here.
+- **Open sort: no dragging, and no screen for merging categories by hand.** Names are merged automatically by
+  the rule above only: "Fruit" and "Fruits" become one pile, "Fruit" and "Sweet things" do not. A researcher who
+  wants to merge those has to recode in the data file. Synonym merging is not attempted.
+- **Open and hybrid sort variables are text**, not coded, since respondents' pile names have no fixed list;
+  crosstabs of a single card's pile are therefore limited to the analysis's own tables.
+- **Time to click is the respondent's device clock** from the image appearing in the page, not from it finishing
+  loading; on a slow connection the two differ.
+- **The timed stimulus hides media; it does not stop a screenshot**, and it restarts if the respondent reloads
+  the whole page. It was tested with a picture in the question text; a video was not tried.
+- **Tagged clicks and first-click results were tested on constructed answers and in the preview**, not on
+  fielded data.
+- **Image marks: a stroke is reduced to at most 60 points for drawing**, and at most 1,500 strokes are drawn.
+- **Kendall's W uses complete rankings only and is unweighted.** Partial rankings are left out of it.
+- **Preference share is a share of rank points** (a Borda share), not a choice-model estimate.
+- **Not done from the audit's P1 line on first click: a "five-second test" template** that adds the stimulus
+  question and the recall questions together; the setting exists, the template does not.
+- **Not run:** any database or deployed survey; a real phone; report exports of the new tables and pictures.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3496,3 +3588,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 28 December, 0396: full run: schema 25 (five new: exactly the seventeen named, each still registered and resolving to itself, none offered anywhere, the list family gone and the form family's four cards, what was kept), engine 3,211 (`addressSearch.test.ts` 14 new), import 249, renderer 24, Studio 1,557, runtime 183; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages regenerated and current; Studio and runtime production builds; browser, Studio on its production server and the respondent app started with the test address provider: `library-review-test.mjs` 29 (the picker family by family; Custom Form and Numeric Matrix picked; a survey holding all seventeen withdrawn types loaded, opened, rendered and three of them answered; countries typed in the Studio; suggestions after a pause with one request per word, a PIN and a ZIP code, the country limit, keyboard, click, Esc, the repeat that asks nobody, phone width), `geo-test.mjs` passes (one selector updated for the two-line suggestion), `variants-g6-test.mjs`, `oct06-review-test.mjs` and `october-review-test.mjs` pass (the harness now builds a withdrawn type with the engine's own factory). Stopped at older checks: `picker-taxonomy-test.mjs`, `variants-g1-test.mjs`, `oct07-review-test.mjs` (see the limits above). Not run: any real address service; any deployed survey; any database.
 - 29 December, 0397: full run: schema 25, engine 3,217 (`clickAreas.test.ts` 6 new), import 249, quality 174 (`interactive.test.ts` 12 new: each rule on constructed answers, a careful respondent raising none, switches and strictness), analytics 1,110 (`interaction.test.ts` 11 new, ten respondents written out so each figure is counted by hand), renderer 24, Studio 1,557, runtime 183, templates 205; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages current; Studio production build; browser, Studio on its production server: `interactive-results-test.mjs` 13 (the three analyses through the real builder: the click map on a 2:1 image with its 12 clicks, 9 ringed first clicks and three areas in the right place, the area variable crossed with gender, the timeline as lines, the dendrogram with named cards, the similarity heat map), `click-areas-test.mjs` 5 (an area drawn by dragging, recoded, deleted; the variables it gives; the respondent sees none of it; that last check ran against the previous respondent-app build). Screenshots of the click map and the dendrogram looked at. Not run: any database; report exports of the new charts; the quality settings screen.
 - 29 December, 0398: full run: schema 25, engine 3,234 (`textHighlight.test.ts` 11 and `textHighlightWiring.test.ts` 6 new), import 249, quality 175 (one new), analytics 1,118 (`highlight.test.ts` 8 new, ten respondents written out), renderer 24, Studio 1,557, runtime 183, templates 205; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages regenerated and current; Studio and runtime production builds; browser, both apps on their production servers: `text-highlighter-test.mjs` 16 (the library, the Studio settings, press-and-drag, tags, re-tag and unmark, comments, keyboard, "nothing stands out", the required message, a 390-pixel touch screen, sentence mode, a plain highlighter, the answer flattened to its columns), `interactive-results-test.mjs` 16 (three new: the passage drawn with liked words green, disliked red and contested grey, the tables, bars by sentence), `click-areas-test.mjs` 5 (re-run against the new respondent-app build), `library-review-test.mjs` 29 (unchanged). Screenshots of the respondent screen on desktop and phone and of the shaded passage looked at; the first version of the shaded passage stretched narrow words and was re-laid. Not run: any database; a real phone; a screen reader; report exports of the new chart; a multi-language survey.
+- 29 December, 0399: full run: schema 25, engine 3,244 (`cardSort.test.ts` 6 new, `clickAreas.test.ts` 4 new), import 249, quality 175, analytics 1,126 (`interactionP1.test.ts` 8 new, answers written out so each figure is counted by hand: first-click success and medians, tags by area, image marks by area, Kendall's W, open and hybrid sorts), renderer 24, Studio 1,557, runtime 183, exporters 168 (`interactionLong.test.ts` 2 new), templates 205; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, both apps on their production servers: `p1-interactive-test.mjs` 14 (tags, click time and the keyboard mark on a hotspot; the first-click target in the Studio and in the data; a picture shown for two seconds then hidden; an open sort made, named, moved and a pile removed, with the unnamed-pile message; a hybrid sort on a 390-pixel touch screen; the closed deck unchanged; Draw-on-Image's areas editor), `interactive-results-test.mjs` 17 (one new: pins and a stroke drawn on the image with the comments by area; the first-click table), and as regression `text-highlighter-test.mjs` 16, `click-areas-test.mjs` 5, `library-review-test.mjs` 29, `geo-test.mjs` 9. The open sort's first run in the browser found the page deleting own piles (fixed, with a unit test). Not run: the interactions download through its route; any database; a real phone; a video as a timed stimulus.

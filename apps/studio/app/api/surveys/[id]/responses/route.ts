@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { observed } from "@rescript/storage/observe";
 import { assertNotReadOnly, getMeter, projectContext, recordUsage } from "@/lib/metering";
 import { SurveyDefinition } from "@rescript/schema";
-import { choiceDataToCSV, maxdiffChoiceCSV, timingLongCSV, responsesToCSV, exportResponsesXlsx, responsesToSav, responsesToSavBundle, responsesToDta, responsesToDtaBundle, responsesToSasBundle, inDataset, ENVIRONMENT_COLUMNS, environmentCells, buildExportExtra, concatExtra, derivedAsExtra, VALUE_MODES, renderValue, dictionaryIndex, type DatasetFilter, type QualityExportRow, type ValueMode } from "@rescript/exporters";
+import { choiceDataToCSV, maxdiffChoiceCSV, interactionLongCSV, timingLongCSV, responsesToCSV, exportResponsesXlsx, responsesToSav, responsesToSavBundle, responsesToDta, responsesToDtaBundle, responsesToSasBundle, inDataset, ENVIRONMENT_COLUMNS, environmentCells, buildExportExtra, concatExtra, derivedAsExtra, VALUE_MODES, renderValue, dictionaryIndex, type DatasetFilter, type QualityExportRow, type ValueMode } from "@rescript/exporters";
 import { buildVariableDictionary, flattenVariables } from "@rescript/engine";
 import { audit, isFailure, requireProject } from "@/lib/guard";
 import { resolveExportVersions } from "@/lib/exportVersions";
@@ -444,6 +444,20 @@ export const GET = observed(async function GET(req: NextRequest, { params: param
    * long layout HB and logit tools read. Version and order are recomputed
    * from each response's seed, as the renderer computed them.
    */
+  /*
+   * THE INTERACTION FILE (December 2026): one row per click, video reaction, text highlight, image pin or stroke,
+   * and card placement — the long layout of what the wide file holds as numbered columns or JSON.
+   */
+  if (format === "interactions") {
+    const csv = interactionLongCSV(parsed.data, states as any, { bom: req.nextUrl.searchParams.get("bom") === "1" });
+    return new NextResponse(csv, {
+      headers: {
+        ...versionHeaders,
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="${parsed.data.meta.code}_${include}_interactions.csv"`,
+      },
+    });
+  }
   if (format === "maxdiff") {
     const csv = maxdiffChoiceCSV(parsed.data, states as any, { bom: req.nextUrl.searchParams.get("bom") === "1" });
     return new NextResponse(csv, {

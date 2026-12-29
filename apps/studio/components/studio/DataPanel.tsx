@@ -3,6 +3,7 @@ import { useSubTab } from "@/components/studio/usePlace";
 import React from "react";
 import { Loading } from "@/components/ui/Loading";
 import { useStudio } from "./store";
+import { hasInteractionQuestions } from "@rescript/engine";
 import { QualityPanel } from "./QualityPanel";
 import { ResponseManager } from "./ResponseManager";
 
@@ -313,6 +314,11 @@ export function DataPanel() {
             {s.def.questions.some((q) => q.type === "maxdiff_task") && (
               <a className="btn small" href={exportUrl("maxdiff")} target="_blank" data-testid="export-maxdiff"
                 title="One row per respondent × task × item shown: version, task, on-screen position, best/worst flags — the layout HB / logit tools read">⬇ MaxDiff choice file (.csv)</a>
+            )}
+            {/* December 2026: the long file of what respondents did in interactive questions — only when the survey has one */}
+            {hasInteractionQuestions(s.def) && (
+              <a className="btn small" href={exportUrl("interactions")} target="_blank" data-testid="export-interactions"
+                title="One row per image click, video reaction, text highlight, image pin or stroke, and card placement: position, seconds, tag, area, the highlighted words and the comment">⬇ Interactions, long format (.csv)</a>
             )}
             <span className="muted" style={{ fontSize: 12, alignSelf: "center" }}>
               Codes stay codes in these; the labels travel as metadata, so frequencies come out labelled.

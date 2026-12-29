@@ -2,7 +2,7 @@
 import React from "react";
 import type { Question, Option, SurveyDefinition, QuestionColumn, QuestionRow } from "@rescript/schema";
 import { resolveVariant, questionTypeRegistry } from "@rescript/schema";
-import { resolveMediaUrl, zoomModeFor, questionZooms, zoomParadataKey, verificationTask } from "@rescript/engine";
+import { resolveMediaUrl, zoomModeFor, questionZooms, zoomParadataKey, verificationTask, clickTagsOf } from "@rescript/engine";
 import {
   effectiveQuestion,
   groupSegments,
@@ -2930,17 +2930,25 @@ export function CarouselSelect(p: QRProps) {
  * resolution-independent. Click a marker to remove it.
  */
 export function HotspotClick(p: QRProps) {
-  const pts: { x: number; y: number }[] = Array.isArray(p.value) ? (p.value as any) : [];
+  const pts: { x: number; y: number; t?: number; tag?: string; k?: 1 }[] = Array.isArray(p.value) ? (p.value as any) : [];
   const max = p.q.settings.maxSelections ?? 1;
   const img = p.q.settings.imageUrl;
+  /* TAGS (the question's options): what a click means, chosen before it is placed. None = a plain click. */
+  const tags = clickTagsOf(p.q);
+  const [tag, setTag] = React.useState<string>(tags[0]?.code ?? "");
+  const activeTag = tags.length ? (tags.some((t) => t.code === tag) ? tag : tags[0].code) : "";
+  /* TIME TO CLICK is counted from when the image was first on this respondent's screen, by the browser's clock */
+  const shownAt = React.useRef<number | null>(null);
+  React.useEffect(() => { if (shownAt.current == null) shownAt.current = Date.now(); }, []);
   /* KEYBOARD (audit 2026-11-07): a cursor the arrow keys move and Enter / Space places — the image is operable without a mouse */
   const [cursor, setCursor] = React.useState<{ x: number; y: number } | null>(null);
   if (!img) {
     return <div className="rs-error-msg">No stimulus image configured — set the image URL in the editor.</div>;
   }
-  const place = (x: number, y: number) => {
+  const place = (x: number, y: number, byKeyboard = false) => {
     if (p.q.settings.readOnly) return;
-    const next = [...pts, { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }];
+    const t = shownAt.current == null ? undefined : Math.round((Date.now() - shownAt.current) / 100) / 10;
+    const next = [...pts, { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, ...(t != null ? { t } : {}), ...(activeTag ? { tag: activeTag } : {}), ...(byKeyboard ? { k: 1 as const } : {}) }];
     p.onChange(max === 1 ? next.slice(-1) : next.slice(0, max));
   };
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -2952,15 +2960,28 @@ export function HotspotClick(p: QRProps) {
     const step = e.shiftKey ? 1 : 5;
     const move: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (move[e.key]) { e.preventDefault(); const [dx, dy] = move[e.key]!; setCursor({ x: Math.max(0, Math.min(100, c.x + dx)), y: Math.max(0, Math.min(100, c.y + dy)) }); }
-    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); place(c.x, c.y); setCursor(c); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); place(c.x, c.y, true); setCursor(c); }
     else if ((e.key === "Backspace" || e.key === "Delete") && pts.length) { e.preventDefault(); p.onChange(pts.slice(0, -1)); }
   };
   const removeAt = (i: number, e: React.SyntheticEvent) => {
     e.stopPropagation();
     p.onChange(pts.filter((_, j) => j !== i));
   };
+  const TAG_COLORS = ["#16a34a", "#dc2626", "#d97706", "#2563eb", "#7c3aed", "#0891b2", "#be185d", "#4d7c0f"];
+  const colorOf = (code: string | undefined) => { const i = tags.findIndex((t) => t.code === code); return i < 0 ? undefined : TAG_COLORS[i % TAG_COLORS.length]; };
   return (
     <div>
+      {tags.length > 0 && (
+        <div className="rs-hl-tags" role="radiogroup" aria-label="What your click means">
+          {tags.map((t) => (
+            <button key={t.code} type="button" role="radio" aria-checked={t.code === activeTag} disabled={!!p.q.settings.readOnly}
+              className={`rs-hl-tag ${t.code === activeTag ? "on" : ""}`} data-testid={`rs-click-tag-${t.code}`}
+              style={{ ["--rs-hl-c" as string]: colorOf(t.code) }} onClick={() => setTag(t.code)}>
+              <span className="rs-hl-swatch" aria-hidden="true" />{t.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="rs-hotspot" onClick={onClick} onKeyDown={onKey} tabIndex={p.q.settings.readOnly ? -1 : 0} role="application"
         aria-label={`Image — click, or move the marker with the arrow keys and press Enter to place a point (${pts.length} of ${max} placed)`}
         onFocus={() => setCursor((c) => c ?? { x: 50, y: 50 })} onBlur={() => setCursor(null)}>
@@ -2969,8 +2990,8 @@ export function HotspotClick(p: QRProps) {
         {cursor && <span className="rs-hotspot-cursor" aria-hidden="true" style={{ position: "absolute", left: `${cursor.x}%`, top: `${cursor.y}%`, width: 18, height: 18, margin: "-9px 0 0 -9px", border: "2px dashed currentColor", borderRadius: "50%", pointerEvents: "none" }} />}
         {pts.map((pt, i) => (
           <button type="button" key={i} className="rs-hotspot-pin" tabIndex={-1}
-            style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
-            title="click to remove" aria-label={`Remove point ${i + 1}`}
+            style={{ left: `${pt.x}%`, top: `${pt.y}%`, ...(colorOf(pt.tag) ? { background: colorOf(pt.tag) } : {}) }} data-tag={pt.tag ?? undefined}
+            title="click to remove" aria-label={`Remove point ${i + 1}${pt.tag ? `, ${tags.find((t) => t.code === pt.tag)?.label ?? ""}` : ""}`}
             onClick={(e) => removeAt(i, e)}>
             {max > 1 ? i + 1 : ""}
           </button>
@@ -3059,6 +3080,26 @@ function CustomComponent(p: QRProps) {
  * when they said it is decorative: an item's own alt, else the question's
  * alt text, else the question text.
  */
+/**
+ * When each timed stimulus was first shown in this page session — kept outside React, so leaving the page and
+ * coming back neither restarts the clock nor shows the picture again once its time is up.
+ */
+const stimulusShownAt = new Map<string, number>();
+function useStimulusTimer(qid: string, seconds: number | undefined, has: boolean): boolean {
+  const on = has && typeof seconds === "number" && seconds > 0;
+  const left = () => { const at = stimulusShownAt.get(qid); return at == null ? seconds! * 1000 : seconds! * 1000 - (Date.now() - at); };
+  const [gone, setGone] = React.useState<boolean>(() => on && left() <= 0);
+  React.useEffect(() => {
+    if (!on) return;
+    if (!stimulusShownAt.has(qid)) stimulusShownAt.set(qid, Date.now());
+    const ms = left();
+    if (ms <= 0) { setGone(true); return; }
+    const id = setTimeout(() => setGone(true), ms);
+    return () => clearTimeout(id);
+  }, [on, qid, seconds]); // eslint-disable-line react-hooks/exhaustive-deps
+  return on && gone;
+}
+
 function QuestionMedia({ q, anchor: a, decorative, altText }: {
   q: Question; anchor: AuthoringAnchor; decorative: boolean; altText?: string;
 }) {
@@ -3121,6 +3162,26 @@ export function QuestionRenderer(props: QRProps) {
       onZoomed={() => props.onParadata?.(key, (Number((props.state.embedded as Record<string, unknown> | undefined)?.[key]) || 0) + 1)}>
       <QuestionRendererCard {...props} />
     </ZoomProvider>
+  );
+}
+
+/**
+ * A TIMED STIMULUS (`settings.stimulusSeconds` — a five-second test). The question's pictures and videos — those
+ * inserted in its text and those in the older media field — are shown for that long from when the question first
+ * appears, then taken away; the question stays, so what is asked is what was taken in, not what can be looked up.
+ * The clock is kept outside React (`stimulusShownAt`), so leaving the page and coming back neither restarts it
+ * nor shows the stimulus again. Hiding is a class on the question's card, so it holds for media however it got
+ * into the text.
+ */
+function StimulusClock({ q }: { q: Question }) {
+  const has = questionMediaList(q).length > 0 || /<(img|video|iframe|audio|picture)\b/i.test(`${q.text ?? ""}${q.instruction ?? ""}`);
+  const gone = useStimulusTimer(q.id, q.settings.stimulusSeconds, has);
+  const ref = React.useRef<HTMLSpanElement>(null);
+  React.useEffect(() => { ref.current?.closest<HTMLElement>(".rs-card")?.classList.toggle("rs-stimulus-gone", gone); }, [gone]);
+  return (
+    <span ref={ref} data-testid={gone ? "rs-qmedia-gone" : "rs-qmedia-timed"} className={gone ? "rs-stimulus-note" : "rs-sr-only"} role="status">
+      {gone ? `The picture was shown for ${q.settings.stimulusSeconds} seconds and is no longer on screen.` : ""}
+    </span>
   );
 }
 
@@ -3350,6 +3411,7 @@ function QuestionRendererCard(props: QRProps) {
       {p.q.customCss && <style dangerouslySetInnerHTML={{ __html: p.q.customCss }} />}
       <span ref={cardRef} hidden aria-hidden />
       <TextZoom deps={[text, instruction]} />
+      {typeof p.q.settings.stimulusSeconds === "number" && <StimulusClock q={p.q} />}
       {/* preview / test only: the hidden-question banner and header — nothing on a live link (`programmerView.tsx`) */}
       {pv && <HiddenQuestionHead q={p.q} pv={pv} />}
       {/* preview / test only: a default / piped value that resolved to nothing (A63, `defaultsNote.tsx`) */}

@@ -132,7 +132,7 @@ function featuresFor(type: string): QuestionTypePlugin["features"] {
     || type === "numeric_list" || type === "text_list" || type === "repeating_group";
   const hasColumns = type.startsWith("matrix") || type === "composite" || type === "custom_table";
   return {
-    options: hasOptions || type.startsWith("matrix") || type === "media_timeline" || type === "text_highlight",
+    options: hasOptions || type.startsWith("matrix") || type === "media_timeline" || type === "text_highlight" || type === "hotspot",
     rows: hasRows,
     columns: hasColumns,
     numericBounds: ["numeric", "slider", "nps", "matrix_numeric", "allocation"].includes(type),

@@ -1730,7 +1730,11 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
   }),
   stable(F.image, "hotspot", "Image Hotspot / Click Points", "Respondents click up to N points on a stimulus image; X/Y coordinates are captured.", {
     baseType: "hotspot", renderer: "hotspotclick", responseModel: "coordinates",
-    capabilities: ["min_max_selections"], validations: ["required", "min_selections", "max_selections"],
+    /* options = TAGS a click can carry ("what do you like here?"), optional — none is a plain click (December 2026, P1) */
+    capabilities: ["options", "min_max_selections"], validations: ["required", "min_selections", "max_selections"],
+    optionsLabel: "Tags for a click (optional)",
+    optionsHint: "Leave empty for plain clicks. With tags, the respondent chooses what a click means — Like, Dislike, Confusing — before placing it.",
+    optionCount: { max: 8, reason: "a click question shows at most eight tags" },
     defaults: { settings: { maxSelections: 1 }, instruction: "Click on the image." },
     supersededBy: "hotspot.click",
   }),
