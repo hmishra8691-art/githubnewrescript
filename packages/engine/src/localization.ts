@@ -1,4 +1,5 @@
 import type { SurveyDefinition, Question, Localization, LanguageConfig, TranslationEntry, AudioAsset, GlossaryEntry, FlowNode } from "@rescript/schema";
+import { parseTree, treeGiveUpLabelOf } from "./treeTest.js";
 import { Localization as LocalizationSchema, LANGUAGE_LIBRARY, languageInfo } from "@rescript/schema";
 import { evaluateCondition, type EvalContext } from "./evaluate.js";
 import type { ResponseState } from "./state.js";
@@ -78,6 +79,9 @@ export const K = {
   commentPrompt: (qid: string) => `q:${qid}:comment`,
   /** an open-text / numeric question's own "I don't know" label (`settings.dontKnowLabel`) */
   dontKnowLabel: (qid: string) => `q:${qid}:dk`,
+  /** one item of a tree test's menu (`settings.tree`, by its position id) and its give-up choice (December 2026) */
+  treeNode: (qid: string, nodeId: string) => `q:${qid}:tree:${nodeId}`,
+  treeGiveUp: (qid: string) => `q:${qid}:treegiveup`,
   validation: (qid: string, index: number) => `q:${qid}:validation:${index}`,
   probePrompt: (qid: string) => `q:${qid}:probe`,
   pageTitle: (nodeId: string) => `flow:${nodeId}:title`,
@@ -256,6 +260,12 @@ export function translatableElements(def: SurveyDefinition): TranslatableElement
       for (const o of c.options ?? []) add(K.colOpt(q.id, c.id, o.code), "column_option", o.label, `${q.code} · column ${c.label} · option ${o.code}`, { ...base, code: `${c.id}:${o.code}` });
     }
     const s = q.settings as Record<string, unknown>;
+    /* a tree test's menu is what the respondent reads: every item is a string to translate, and so is its give-up choice */
+    if (q.type === "tree_test") {
+      for (const n of parseTree(s.tree).nodes) add(K.treeNode(q.id, n.id), "option", n.label, `${q.code} · menu item ${n.id}`, { ...base, code: n.id });
+      const giveUp = treeGiveUpLabelOf(q);
+      if (giveUp) add(K.treeGiveUp(q.id), "option", giveUp, `${q.code} · give-up choice`, { ...base, code: "giveup" }, false);
+    }
     for (const which of ["npsLeftLabel", "npsRightLabel", "sliderLeftLabel", "sliderRightLabel"] as const) {
       if (typeof s[which] === "string") add(K.scale(q.id, which), "scale_label", s[which] as string, `${q.code} · ${which.replace(/Label$/, "").replace(/([A-Z])/g, " $1").toLowerCase()} label`, base, false);
     }
@@ -425,6 +435,15 @@ export function localizeDefinition(def: SurveyDefinition, lang: string | null | 
     for (const which of ["affixText", "unitLabel"] as const) if (typeof s[which] === "string") settings[which] = t(K.affix(q.id, which), s[which] as string);
     if (typeof s.commentPrompt === "string") settings.commentPrompt = t(K.commentPrompt(q.id), s.commentPrompt as string);
     if (typeof s.dontKnowLabel === "string") settings.dontKnowLabel = t(K.dontKnowLabel(q.id), s.dontKnowLabel as string);
+    if (q.type === "tree_test") {
+      /* the same tree with translated labels; the hash stays the source tree's, so an answer in any language is an answer to this tree (treeTest.ts) */
+      const source = parseTree(s.tree);
+      const lines = source.nodes.map((n) => `${"  ".repeat(n.depth)}${(t(K.treeNode(q.id, n.id), n.label) ?? n.label).replace(/[\r\n]+/g, " ").trim() || n.label}`);
+      settings.tree = lines.join("\n");
+      settings.treeSourceHash = source.hash;
+      const giveUp = treeGiveUpLabelOf(q);
+      if (giveUp) settings.treeGiveUp = t(K.treeGiveUp(q.id), giveUp) ?? giveUp;
+    }
     return {
       ...q,
       text: t(K.qText(q.id), q.text) ?? q.text,

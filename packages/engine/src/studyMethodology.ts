@@ -1,4 +1,5 @@
 import type { SurveyAction, OptionSpec, ScaleSpec } from "./surveyActions.js";
+import { treeTextFromPaths, resolveTreeTargets, parseTree } from "./treeTest.js";
 import { EXTRA_METHODOLOGIES } from "./studyMethodologyExtra.js";
 
 /**
@@ -195,6 +196,38 @@ export const STUDY_METHODOLOGIES: Methodology[] = [
     sample: { min: 100, note: "≈ 100+ completes; 200+ to compare segments" }, loi: "≈ 1 minute per 3 features",
     analysis: ["Kano category per feature (Berger's evaluation table)", "category shares and strength", "Better / Worse coefficients (satisfaction gain / loss)"],
     alternatives: ["maxdiff", "attribute_evaluation"], build: (i) => tpl("kano", { features: list(i.items, ["Feature 1", "Feature 2", "Feature 3"]).slice(0, 20), importance: true, ...(i.product?.trim() ? { product: i.product.trim() } : {}) }) },
+  /* December 2026 audit, P2: the methods built then, offered here as well as through Intelligent Mode */
+  { id: "tree_test", name: "Tree test (can people find it?)", category: "product",
+    fit: "whether people can find a thing in a menu or site structure, how directly, and where they go wrong", strengths: ["tests the structure and its labels with no design in the way", "success, directness, first click and time per task", "quick to field before anything is built"], tradeoffs: ["one task per question — add a question per task", "tests labels and grouping, not page layout or search"],
+    signals: [[/\btree[- ]?test\w*/, 5], [/\b(?:information architecture|navigation (?:test|study|structure)|menu structure|site ?map|findability)\b/, 4], [/\b(?:can (?:people|users|customers) find|where would (?:people|users) look)\b/, 3]],
+    inputs: [{ key: "items", label: "The menu, one place per line — use > for levels", kind: "list", required: true, example: "Shop > Clothing\nShop > Shoes\nHelp > Delivery\nHelp > Returns\nAbout us" }, { key: "product", label: "What respondents should find", kind: "text", required: true, example: "how to send an item back" }, { key: "brands", label: "Right destination(s), one per line", kind: "list", example: "Help > Returns" }],
+    sample: { min: 50, note: "≈ 50 completes per task for a rate within ±14 points; 100+ to compare two trees" }, loi: "≈ 1 minute per task",
+    analysis: ["success, directness and give-up rates with 95% intervals", "median time", "first click and the places people ended"],
+    alternatives: ["ux_research"],
+    build: (i) => {
+      const tree = treeTextFromPaths(list(i.items, ["Shop > Clothing", "Shop > Shoes", "Help > Delivery", "Help > Returns", "About us"]));
+      const targets = resolveTreeTargets(parseTree(tree), i.brands ?? []).ids;
+      return [block("Tree test"), { op: "create_question", block: "Tree test", newPage: true, type: "tree_test", code: "TREE1", text: `Where would you look to find ${P(i, "this")}?`, required: true, settings: { tree, treeTargets: targets } } as unknown as SurveyAction];
+    } },
+  { id: "q_sort", name: "Q-sort (forced ranking of statements)", category: "opinion",
+    fit: "how each person weighs a set of statements against each other — viewpoints, not single ratings", strengths: ["forces trade-offs a rating grid lets people avoid", "each statement gets a score from most disagree to most agree"], tradeoffs: ["needs 5–60 statements that cover the topic", "the by-person factor analysis is run in Analytics → Q-method"],
+    signals: [[/\bq[- ]?(?:sort|method\w*)\b/, 5], [/\b(?:forced distribution|rank(?:ing)? (?:of )?statements|viewpoints?|subjectivity)\b/, 2]],
+    inputs: [{ key: "items", label: "Statements (5–60)", kind: "list", required: true }, { key: "product", label: "Topic of the statements", kind: "text" }],
+    sample: { min: 30, note: "Q studies run on 20–60 purposively chosen people; more for mean scores by group" }, loi: "≈ 20 seconds per statement",
+    analysis: ["mean pile score per statement", "viewpoints: factors of people who sorted alike, with each factor's statement scores"], alternatives: ["maxdiff"],
+    build: (i) => tpl("q_sort", { statements: list(i.items, []).slice(0, 60), ...(i.product?.trim() ? { product: i.product.trim() } : {}) }) },
+  { id: "sentence_completion", name: "Sentence completion (projective)", category: "brand",
+    fit: "attitudes people do not state when asked outright — they finish a sentence you start", strengths: ["quick to answer", "surfaces associations in the respondent's own words"], tradeoffs: ["open text: needs coding into themes", "the stem steers the answer — word it neutrally"],
+    signals: [[/\bsentence[- ]completion\b/, 5], [/\bprojective\b/, 3], [/\b(?:complete|finish) the sentence\b/, 4]],
+    inputs: [{ key: "items", label: "Sentence beginnings (2–15)", kind: "list", required: true, example: "People who shop here are\nThe thing I would change is" }],
+    sample: { min: 100, note: "100+ for stable themes" }, loi: "≈ 30 seconds per sentence", analysis: ["themes in each completion (Text analytics)"], alternatives: ["word_association"],
+    build: (i) => tpl("sentence_completion", { stems: list(i.items, []).slice(0, 15) }) },
+  { id: "word_association", name: "Word association (projective)", category: "brand",
+    fit: "what a brand, product or idea brings to mind first", strengths: ["three words take seconds", "comparable across brands"], tradeoffs: ["single words lose nuance", "needs coding of synonyms"],
+    signals: [[/\bword[- ]association\b/, 5], [/\b(?:first (?:words?|things?) that comes? to mind|top[- ]of[- ]mind associations?)\b/, 4], [/\bprojective\b/, 2]],
+    inputs: [{ key: "items", label: "Brands, products or ideas to respond to (2–12)", kind: "list", required: true }],
+    sample: { min: 100, note: "100+ per stimulus" }, loi: "≈ 20 seconds per stimulus", analysis: ["the words each stimulus brings to mind, by frequency and theme"], alternatives: ["sentence_completion", "brand_equity"],
+    build: (i) => tpl("word_association", { stimuli: list(i.items, []).slice(0, 12) }) },
   { id: "attribute_evaluation", name: "Product attribute evaluation (importance × performance)", category: "product",
     fit: "how a product performs on what matters, to find fixes and strengths", strengths: ["importance–performance quadrant", "simple"], tradeoffs: ["stated importance discriminates poorly (use derived importance or MaxDiff)"],
     signals: [[/\b(?:attribute (?:evaluation|rating)|how (?:does|do) (?:our|the) product perform|strengths and weaknesses|importance.{0,20}performance)\b/, 3]],

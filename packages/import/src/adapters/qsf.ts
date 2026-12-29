@@ -642,7 +642,7 @@ function readQuestion(qid: string, p: Json, issues: Issue[], inventory: Inventor
       break;
     case "DD": case "HL":
       set("unknown"); confidence = "unsupported";
-      issues.push({ location: qid, type: "unsupported", severity: "high", message: `${q.variable} is a Qualtrics ${q.sourceType} question. ${QSF_TYPE_GUIDANCE[type].note}`, suggestion: type === "DD" ? "Rebuild it as single.cascade (two levels) or one dropdown per level." : "Rebuild it in Studio, or remove it if it is not needed.", autoAttempted: false, refs: [qid] });
+      issues.push({ location: qid, type: "unsupported", severity: "high", message: `${q.variable} is a Qualtrics ${q.sourceType} question. ${QSF_TYPE_GUIDANCE[type].note}`, suggestion: type === "DD" ? "Rebuild it as single.cascade (two levels) or one dropdown per level." : "Rebuild it as a Text Highlighter (Text / Open End): paste the passage and add the categories as its tags.", autoAttempted: false, refs: [qid] });
       break;
     default:
       set("unknown"); confidence = "unsupported";

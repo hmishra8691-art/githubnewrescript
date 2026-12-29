@@ -3,6 +3,8 @@ import React from "react";
 import { AreaSettings } from "./hotspot";
 import { registerVariantSettings, type VariantSettingsProps } from "./registry";
 import { CountInput } from "../CountInput";
+import { useStudio } from "../store";
+import { questionsInFlowOrder, lintOwnImage } from "@rescript/engine";
 
 /**
  * Studio authoring for the image family — see docs/VARIANT-BATCH.md §4.
@@ -19,7 +21,14 @@ const TOOLS: { key: "pin" | "pen" | "highlight"; label: string; hint: string }[]
 ];
 
 function AnnotateSettings({ q, patchSettings }: VariantSettingsProps) {
+  const s = useStudio();
   const tools = q.settings.tools ?? ["pin", "pen"];
+  /* the respondent's own picture (engine clickAreas.ownImageOf): any upload question placed before this one */
+  const from = (q.settings as { imageFrom?: string }).imageFrom;
+  const order = questionsInFlowOrder(s.def).map((x) => x.id);
+  const at = order.indexOf(q.id);
+  const uploads = s.def.questions.filter((x) => x.type === "upload" && (order.indexOf(x.id) < at || at < 0 || x.id === from));
+  const ownProblems = lintOwnImage(s.def, q, order);
   const toggle = (key: "pin" | "pen" | "highlight") => {
     const next = tools.includes(key) ? tools.filter((t) => t !== key) : [...tools, key];
     // with no tool at all the respondent cannot answer; keep at least one
@@ -27,11 +36,28 @@ function AnnotateSettings({ q, patchSettings }: VariantSettingsProps) {
   };
   return (
     <>
-      <label className="f"><span>Stimulus image URL</span>
-        <input className="input" value={q.settings.imageUrl ?? ""}
-          placeholder="https://…/image.jpg"
-          data-testid="annot-image-url"
-          onChange={(e) => patchSettings({ imageUrl: e.target.value || undefined })} /></label>
+      <label className="f"><span>Picture to mark up</span>
+        <select className="select" data-testid="annot-image-source" value={from ? `own:${from}` : "fixed"}
+          onChange={(e) => patchSettings({ imageFrom: e.target.value.startsWith("own:") ? e.target.value.slice(4) : undefined } as never)}>
+          <option value="fixed">One picture, the same for everyone</option>
+          {uploads.map((u) => <option key={u.id} value={`own:${u.id}`}>The respondent’s own picture, uploaded at {u.code}</option>)}
+          {from && !uploads.some((u) => u.id === from) && <option value={`own:${from}`}>(an upload question that is no longer here)</option>}
+        </select></label>
+      {!from && (
+        <label className="f"><span>Stimulus image URL</span>
+          <input className="input" value={q.settings.imageUrl ?? ""}
+            placeholder="https://…/image.jpg"
+            data-testid="annot-image-url"
+            onChange={(e) => patchSettings({ imageUrl: e.target.value || undefined })} /></label>
+      )}
+      {from && (
+        <div className="muted" style={{ fontSize: 12.5 }} data-testid="annot-own-note">
+          Each respondent marks up the first picture they uploaded there. A respondent who uploaded none is told so and has nothing to mark — make the upload required, or show this question only when it was answered.
+          Marks are stored as positions on that respondent’s own picture, so the results count pins, strokes and comments; there is no shared image to map them on.
+        </div>
+      )}
+      {!uploads.length && !from && <div className="muted" style={{ fontSize: 12.5 }}>To let respondents mark up a picture of their own, add a File Upload or Photo question before this one.</div>}
+      {ownProblems.map((m) => <div key={m} className="chip warn" data-testid="annot-own-problem" style={{ whiteSpace: "normal" }}>{m.replace(/^[^:]+: /, "")}</div>)}
 
       <div className="f">
         <span className="flabel">Tools offered</span>

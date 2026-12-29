@@ -2937,9 +2937,16 @@ export function HotspotClick(p: QRProps) {
   const tags = clickTagsOf(p.q);
   const [tag, setTag] = React.useState<string>(tags[0]?.code ?? "");
   const activeTag = tags.length ? (tags.some((t) => t.code === tag) ? tag : tags[0].code) : "";
-  /* TIME TO CLICK is counted from when the image was first on this respondent's screen, by the browser's clock */
+  /*
+   * TIME TO CLICK is counted from when the image had LOADED on this respondent's screen, by the browser's clock
+   * (December 2026: it used to start when the question appeared, so on a slow connection the download time was
+   * counted as thinking time). Until the image reports that it has loaded, the clock runs from the question
+   * appearing — the earlier behaviour, kept for an image the browser already had.
+   */
   const shownAt = React.useRef<number | null>(null);
+  const imageLoaded = React.useRef(false);
   React.useEffect(() => { if (shownAt.current == null) shownAt.current = Date.now(); }, []);
+  const onImageLoad = () => { if (!imageLoaded.current) { imageLoaded.current = true; shownAt.current = Date.now(); } };
   /* KEYBOARD (audit 2026-11-07): a cursor the arrow keys move and Enter / Space places — the image is operable without a mouse */
   const [cursor, setCursor] = React.useState<{ x: number; y: number } | null>(null);
   if (!img) {
@@ -2986,7 +2993,7 @@ export function HotspotClick(p: QRProps) {
         aria-label={`Image — click, or move the marker with the arrow keys and press Enter to place a point (${pts.length} of ${max} placed)`}
         onFocus={() => setCursor((c) => c ?? { x: 50, y: 50 })} onBlur={() => setCursor(null)}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <SafeImage src={img} alt="" draggable={false} imageOnly />
+        <SafeImage src={img} alt="" draggable={false} imageOnly onLoad={onImageLoad} />
         {cursor && <span className="rs-hotspot-cursor" aria-hidden="true" style={{ position: "absolute", left: `${cursor.x}%`, top: `${cursor.y}%`, width: 18, height: 18, margin: "-9px 0 0 -9px", border: "2px dashed currentColor", borderRadius: "50%", pointerEvents: "none" }} />}
         {pts.map((pt, i) => (
           <button type="button" key={i} className="rs-hotspot-pin" tabIndex={-1}
@@ -3085,13 +3092,31 @@ function CustomComponent(p: QRProps) {
  * coming back neither restarts the clock nor shows the picture again once its time is up.
  */
 const stimulusShownAt = new Map<string, number>();
-function useStimulusTimer(qid: string, seconds: number | undefined, has: boolean): boolean {
+/**
+ * …and across a RELOAD of the page (December 2026): the moment is also kept in the tab's session storage under the
+ * response's own session id, so reloading does not show a five-second picture for another five seconds. A new
+ * session (another respondent, a new preview run) has another id and starts fresh. Storage that is unavailable
+ * (private modes, a blocked frame) falls back to the in-page memory above.
+ */
+const stimulusKey = (session: string, qid: string) => `rs.stimulus.${session}.${qid}`;
+function stimulusFirstShown(session: string | undefined, qid: string): number | undefined {
+  const mem = stimulusShownAt.get(`${session ?? ""}:${qid}`);
+  if (mem != null) return mem;
+  if (!session) return undefined;
+  try { const v = Number(window.sessionStorage.getItem(stimulusKey(session, qid))); if (Number.isFinite(v) && v > 0) { stimulusShownAt.set(`${session}:${qid}`, v); return v; } } catch { /* storage unavailable */ }
+  return undefined;
+}
+function useStimulusTimer(qid: string, seconds: number | undefined, has: boolean, session?: string): boolean {
   const on = has && typeof seconds === "number" && seconds > 0;
-  const left = () => { const at = stimulusShownAt.get(qid); return at == null ? seconds! * 1000 : seconds! * 1000 - (Date.now() - at); };
+  const left = () => { const at = stimulusFirstShown(session, qid); return at == null ? seconds! * 1000 : seconds! * 1000 - (Date.now() - at); };
   const [gone, setGone] = React.useState<boolean>(() => on && left() <= 0);
   React.useEffect(() => {
     if (!on) return;
-    if (!stimulusShownAt.has(qid)) stimulusShownAt.set(qid, Date.now());
+    if (stimulusFirstShown(session, qid) == null) {
+      const now = Date.now();
+      stimulusShownAt.set(`${session ?? ""}:${qid}`, now);
+      if (session) { try { window.sessionStorage.setItem(stimulusKey(session, qid), String(now)); } catch { /* storage unavailable */ } }
+    }
     const ms = left();
     if (ms <= 0) { setGone(true); return; }
     const id = setTimeout(() => setGone(true), ms);
@@ -3173,9 +3198,9 @@ export function QuestionRenderer(props: QRProps) {
  * nor shows the stimulus again. Hiding is a class on the question's card, so it holds for media however it got
  * into the text.
  */
-function StimulusClock({ q }: { q: Question }) {
+function StimulusClock({ q, session }: { q: Question; session?: string }) {
   const has = questionMediaList(q).length > 0 || /<(img|video|iframe|audio|picture)\b/i.test(`${q.text ?? ""}${q.instruction ?? ""}`);
-  const gone = useStimulusTimer(q.id, q.settings.stimulusSeconds, has);
+  const gone = useStimulusTimer(q.id, q.settings.stimulusSeconds, has, session);
   const ref = React.useRef<HTMLSpanElement>(null);
   React.useEffect(() => { ref.current?.closest<HTMLElement>(".rs-card")?.classList.toggle("rs-stimulus-gone", gone); }, [gone]);
   return (
@@ -3411,7 +3436,7 @@ function QuestionRendererCard(props: QRProps) {
       {p.q.customCss && <style dangerouslySetInnerHTML={{ __html: p.q.customCss }} />}
       <span ref={cardRef} hidden aria-hidden />
       <TextZoom deps={[text, instruction]} />
-      {typeof p.q.settings.stimulusSeconds === "number" && <StimulusClock q={p.q} />}
+      {typeof p.q.settings.stimulusSeconds === "number" && <StimulusClock q={p.q} session={p.state?.sessionId} />}
       {/* preview / test only: the hidden-question banner and header — nothing on a live link (`programmerView.tsx`) */}
       {pv && <HiddenQuestionHead q={p.q} pv={pv} />}
       {/* preview / test only: a default / piped value that resolved to nothing (A63, `defaultsNote.tsx`) */}

@@ -110,7 +110,15 @@ test("MaxDiff: position is recovered from a one-version design, and not guessed 
   assert.deepEqual(chosenPositions(d, md, first)!.positions, [1, 1, 1, 1, 1, 1]);
   assert.match(find({ ...CAREFUL, md: first }, "choice.same_position")!.observed, /position 1 chosen in 6 of 6 best-worst tasks of M1/);
   const multi = SurveyDefinition.parse({ ...JSON.parse(JSON.stringify(d)), designs: [d.designs[0], { ...d.designs[1], file: { ...(d.designs[1] as { file: object }).file, rows: [...mdRows, ...mdRows.map((r) => ({ ...r, version: 2 }))] } }] });
-  assert.equal(chosenPositions(multi, md, first), null);
+  assert.equal(chosenPositions(multi, md, first), null, "no version recorded on the response: not guessed");
+  /* with the version the respondent was given stored on the response (M1_VERSION), position is read from THAT version */
+  const reversed = SurveyDefinition.parse({ ...JSON.parse(JSON.stringify(d)), designs: [d.designs[0], { ...d.designs[1], file: { ...(d.designs[1] as { file: object }).file, rows: [...mdRows, ...Array.from({ length: 6 }, (_, t) => [3, 2, 1, 0].map((k) => ({ version: 2, task: t + 1, item_index: ((t + k) % 6) + 1 }))).flat()] } }] });
+  const md2 = reversed.questions.find((q) => q.id === "md")!;
+  assert.deepEqual(chosenPositions(reversed, md2, first, { M1_VERSION: 1 })!.positions, [1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(chosenPositions(reversed, md2, first, { M1_VERSION: "2" })!.positions, [4, 4, 4, 4, 4, 4], "version 2 shows each task's items in the opposite order");
+  assert.equal(chosenPositions(reversed, md2, first, { M1_VERSION: 9 }), null, "a version the design does not have is not read");
+  const flagged = assess({ def: reversed, response: { ...resp({ ...CAREFUL, md: first }), calculated: { M1_VERSION: 2 } }, peers: [] }).flags.find((f) => f.ruleId === "choice.same_position");
+  assert.match(flagged!.observed, /position 4 chosen in 6 of 6 best-worst tasks of M1/);
 });
 
 test("clicks: every click on one spot, and the same spot on two different images", () => {

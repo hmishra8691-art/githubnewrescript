@@ -1,4 +1,5 @@
 import { downstreamOf } from "./lifecycle.js";
+import { treeTextFrom, retargetTree, resolveTreeTargets, treeTargetsOf, parseTree, treeLabelPath } from "./treeTest.js";
 import type { AnalysisPlan, Condition, FlowNode, OptionMask, Question, SurveyDefinition, ValidationRule } from "@rescript/schema";
 import { SurveyDefinition as SurveyDefinitionSchema, Question as QuestionSchema, variantRegistry, Condition as ConditionSchema, effectiveResponseModel, questionSettingField } from "@rescript/schema";
 import { forEachRule, isConditionNode } from "./conditionWalk.js";
@@ -207,12 +208,20 @@ export const SURVEY_ACTION_OPS = [
  */
 /** S4c: the only settings whose value is one shallow record (anything else nested is dropped at coercion) */
 const RECORD_SETTINGS = new Set(["armBalance"]);
+const LONG_SETTING_MAX = { passage: 20000, tree: 40000 };
 export function settingsIn(raw: unknown): Record<string, unknown> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const plain = (v: unknown) => typeof v === "number" ? Number.isFinite(v) : typeof v === "boolean" || (typeof v === "string" && v.length <= 200);
   /* S4a AQ-08: a list of shallow records (a cascading dropdown's parents [{code, label}]) — plain values only, bounded; the schema field decides the shape when applied. S4c: one shallow record for a key in RECORD_SETTINGS (armBalance {exact, basis…}) */
   const record = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length <= 8 && Object.values(v as Record<string, unknown>).every(plain);
-  const st = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k, v]) => /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(k) && (plain(v) || (RECORD_SETTINGS.has(k) && record(v)) || (Array.isArray(v) && v.length <= 20 && v.every(plain)) || (Array.isArray(v) && v.length > 0 && v.length <= 200 && v.every(record)))).slice(0, 12));
+  /*
+   * LONG TEXT SETTINGS (December 2026). A setting was a short value (200 characters), so a Text Highlighter's passage
+   * or a tree test's tree longer than that was dropped without a word and the question kept its starting text. These
+   * two are texts by nature and carry the schema's own limits; a tree may also arrive as a nested list (treeTest.ts).
+   */
+  const long = (k: string, v: unknown) => (k === "passage" && typeof v === "string" && v.length <= LONG_SETTING_MAX.passage)
+    || (k === "tree" && ((typeof v === "string" && v.length <= LONG_SETTING_MAX.tree) || (Array.isArray(v) && JSON.stringify(v).length <= LONG_SETTING_MAX.tree * 2)));
+  const st = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k, v]) => /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(k) && (plain(v) || long(k, v) || (RECORD_SETTINGS.has(k) && record(v)) || (Array.isArray(v) && v.length <= 20 && v.every(plain)) || (Array.isArray(v) && v.length > 0 && v.length <= 200 && v.every(record)))).slice(0, 12));
   return Object.keys(st).length ? st : undefined;
 }
 
@@ -1823,8 +1832,31 @@ function mirrorBounds(q: Question): void {
  * checked against the question schema's own field (an enum, a number), numbers bounded. Anything else is refused
  * with the keys that are allowed: the model cannot reach a setting the variant does not describe.
  */
-function applyVariantSettings(q: Question, patch: Record<string, unknown>): string[] {
+function applyVariantSettings(q: Question, given: Record<string, unknown>): string[] {
   const v = q.variant ? variantRegistry.get(q.variant) : undefined;
+  let patch = given;
+  /*
+   * A TREE TEST's tree may arrive as structure (nested lists or {label, children}) and its right destinations as
+   * the places' names ("Help > Returns") — what a person or a model writes. Both are stored the one way the
+   * Studio's tree builder stores them: indented text and position ids (treeTest.ts). A destination that names no
+   * place, or more than one, is refused with its name rather than dropped.
+   */
+  if (q.type === "tree_test" && ("tree" in patch || "treeTargets" in patch)) {
+    patch = { ...patch };
+    if ("tree" in patch) {
+      const text = treeTextFrom(patch.tree);
+      if (text == null) fail(`${q.code}: tree must be indented text (one label per line, two spaces per level) or a nested list of labels`);
+      patch.tree = text;
+      /* a new tree with no new destinations: the ones that were ticked are found again by their labels */
+      if (!("treeTargets" in patch)) patch.treeTargets = retargetTree((q.settings as { tree?: unknown }).tree, treeTargetsOf(q), text).targets;
+    }
+    if ("treeTargets" in patch) {
+      const tree = parseTree("tree" in patch ? patch.tree : (q.settings as { tree?: unknown }).tree);
+      const r = resolveTreeTargets(tree, Array.isArray(patch.treeTargets) ? patch.treeTargets : [patch.treeTargets]);
+      if (r.unknown.length) fail(`${q.code}: ${r.unknown.map((x) => `“${x}”`).join(", ")} ${r.unknown.length === 1 ? "is" : "are"} not a place in the tree (or names more than one) — name a destination by its path, like “Help > Returns”`);
+      patch.treeTargets = r.ids;
+    }
+  }
   /* S2b: the registry decides (capabilityRegistry.settingProblem) — declared, capability, family and universal keys, each value against the schema field and the bounds */
   /* autoNext is judged by settingProblem alone (one answer, or refused with the reason) — it is not in the per-variant catalogue */
   const bad = Object.keys(patch).filter((k) => !OFF_CATALOGUE_SETTINGS.has(k) && !settableSettings(q.variant, q.type).includes(k));
@@ -1835,7 +1867,9 @@ function applyVariantSettings(q: Question, patch: Record<string, unknown>): stri
     const why = settingProblem(q.variant, k, val, q.type);
     if (why) fail(`${q.code}: ${why}`);
     settings[k] = val;
-    done.push(`${k} ${typeof val === "object" ? JSON.stringify(val) : val}`);
+    done.push(k === "tree" ? `tree (${parseTree(val).nodes.length} items)` : k === "passage" ? `passage (${String(val).trim().split(/\s+/).filter(Boolean).length} words)`
+      : k === "treeTargets" && q.type === "tree_test" ? `right destinations ${(val as string[]).map((id) => `“${treeLabelPath(parseTree(settings.tree), id)}”`).join(", ") || "none"}`
+      : `${k} ${typeof val === "object" ? JSON.stringify(val) : val}`);
   }
   return done;
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { manova, type ManovaResult } from "./manova.js";
+import { boxM, manova, type BoxMResult, type ManovaResult } from "./manova.js";
 
 /*
  * Reference values: the same deterministic data pushed through an independent implementation (numpy's general
@@ -52,4 +52,15 @@ test("it refuses what it cannot test", () => {
   /* the third outcome is the sum of the first two */
   const dep = data(60, 3).map((g) => g.map(([a, b]) => [a, b, a + b]));
   assert.match((manova(dep) as { error: string }).error, /linear combinations/);
+});
+
+test("Box's M against the same independent implementation", () => {
+  for (const [N, g, m, chi, df, p] of [[61, 4, 3.50045, 3.16749, 18, 0.999958], [40, 2, 0.498736, 0.456081, 6, 0.998333], [60, 3, 2.82733, 2.61239, 12, 0.997717]] as const) {
+    const r = boxM(data(N, g)) as BoxMResult;
+    near(r.m, m); near(r.chi2, chi); assert.equal(r.df, df); near(r.p, p, 1e-4);
+  }
+  /* covariances that plainly differ: the second group is the first stretched tenfold on one outcome */
+  const a = data(60, 2)[0], b = data(60, 2)[1].map(([x, y, z]) => [x * 10, y, z]);
+  assert.ok((boxM([a, b]) as BoxMResult).p < 0.001);
+  assert.match((boxM([[[1, 2, 3], [2, 1, 4], [3, 3, 3]], data(40, 2)[1]]) as { error: string }).error, /more cases than outcomes in every group; 1 group has 3 or fewer/);
 });

@@ -905,7 +905,9 @@ function ClickMap({ ctx, inner, data }: { ctx: Ctx; inner: { x: number; y: numbe
       {cm.points.map((p, i) => <circle key={i} data-testid="click-point" cx={X(p.x)} cy={Y(p.y)} r={dot} fill="rgba(17,24,39,0.75)" stroke={p.first ? "#ffffff" : "none"} strokeWidth={p.first ? 1.5 : 0} />)}
       {cm.areas.map((a) => (
         <g key={a.code} data-testid={`click-area-${a.code}`}>
-          <rect x={X(a.x)} y={Y(a.y)} width={(a.w / 100) * w} height={(a.h / 100) * h} fill="none" stroke={ctx.colors[0]} strokeWidth={2} strokeDasharray="6 3" />
+          {a.shape === "ellipse"
+            ? <ellipse data-shape="ellipse" cx={X(a.x + a.w / 2)} cy={Y(a.y + a.h / 2)} rx={((a.w / 100) * w) / 2} ry={((a.h / 100) * h) / 2} fill="none" stroke={ctx.colors[0]} strokeWidth={2} strokeDasharray="6 3" />
+            : <rect x={X(a.x)} y={Y(a.y)} width={(a.w / 100) * w} height={(a.h / 100) * h} fill="none" stroke={ctx.colors[0]} strokeWidth={2} strokeDasharray="6 3" />}
           <rect x={X(a.x)} y={Y(a.y) - 1} width={Math.min((a.w / 100) * w, (trunc(a.label, 22).length + 7) * (ctx.fs - 3) * 0.6)} height={ctx.fs + 1} fill={ctx.colors[0]} />
           <text x={X(a.x) + 4} y={Y(a.y) + ctx.fs - 4} fill={readableOn(ctx.colors[0])}>{trunc(a.label, 22)} {a.pct == null ? "" : `${a.pct}%`}</text>
         </g>

@@ -13,6 +13,7 @@ import { shelfParadataKeys } from "./shelf.js";
 import { clickAreasOf, clickTagsOf, clickTargetOf, OUTSIDE_AREA } from "./clickAreas.js";
 import { highlightTagsOf, passageTokens, MAX_HIGHLIGHT_SENTENCES } from "./textHighlight.js";
 import { sortModeOf } from "./cardSort.js";
+const PILE_NOTE = "A listed pile is its label; a pile the respondent made is its name with capitals, accents, punctuation and a plural s folded away; an unnamed pile is blank.";
 import { treeOf, treeTargetsOf, TREE_OUTCOME_LABELS } from "./treeTest.js";
 import { isDialQuestion } from "./dialRating.js";
 import {
@@ -282,6 +283,8 @@ export function questionVariables(
           rowCode: String(row.code),
         });
       }
+      /* the same pile as a CATEGORY: the researcher's pile by its label, a respondent's by its folded name — "Fruit", "fruits" and "FRUIT." are one value — so a crosstab, a filter or a test can read it */
+      if (openSort) for (const row of rows) push({ name: `${rowColumn(q.variableName, row.code, naming)}_PILE`, label: `${q.code} — ${strip(row.label)}: pile (names folded)`, dataType: "text", notes: PILE_NOTE });
       break;
     }
     case "matrix_multi": {
@@ -578,6 +581,7 @@ export function questionVariables(
       }
       push({ name: `${q.variableName}_DIRECT`, label: `${q.code} — went straight there`, dataType: "numeric", ...yn("Direct", "With a detour, or gave up") });
       push({ name: `${q.variableName}_CHOSEN`, label: `${q.code} — where they said they would look`, dataType: "text" });
+      push({ name: `${q.variableName}_CHOSEN_ID`, label: `${q.code} — where they said they would look (position in the tree)`, dataType: "text" });
       push({ name: `${q.variableName}_FIRST`, label: `${q.code} — top-level item clicked first`, dataType: "text", valueCodes: tree.roots.map((id) => tree.byId.get(id)!.label), valueLabels: {} });
       push({ name: `${q.variableName}_CLICKS`, label: `${q.code} — items opened`, dataType: "numeric" });
       push({ name: `${q.variableName}_SECONDS`, label: `${q.code} — seconds to answer`, dataType: "numeric" });

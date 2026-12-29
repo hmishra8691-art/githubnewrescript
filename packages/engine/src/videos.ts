@@ -14,6 +14,14 @@ export interface VideoClip {
   description?: string;
   /** Video Hotspot: the reactions offered on this clip; absent = all */
   reactions?: (string | number)[];
+  /** the clip's length in seconds, when known */
+  duration?: number;
+}
+
+/** the length of clip `index` in seconds, when the question knows it */
+export function clipDuration(q: Pick<Question, "settings">, index = 0): number | null {
+  const d = Number(videoList(q)[index]?.duration);
+  return Number.isFinite(d) && d > 0 ? d : null;
 }
 
 export function videoList(q: Pick<Question, "settings">): VideoClip[] {

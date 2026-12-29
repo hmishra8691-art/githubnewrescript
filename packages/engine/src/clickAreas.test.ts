@@ -92,3 +92,41 @@ test("which questions are interactive", () => {
   assert.equal(hasInteractionQuestions({ questions: [{ type: "single_select" }, { type: "matrix_single", variant: "matrix.likert" }] as never }), false);
   assert.deepEqual(timelineReactionsOf('[{"t":5,"code":"a"},{"t":2}]'), [{ t: 2, code: "1" }, { t: 5, code: "a" }]);
 });
+
+/* ------------------------------------------------------------ marking up a respondent's own upload */
+import { ownImageOf, lintOwnImage, inArea } from "./clickAreas.js";
+
+test("a Draw-on-Image question can take its picture from what the respondent uploaded earlier", () => {
+  const def = { questions: [{ id: "u1", code: "PHOTO", type: "upload" }, { id: "n1", code: "AGE", type: "numeric" }, { id: "a1", code: "MARK", type: "annotation" }] } as never;
+  const q = { id: "a1", code: "MARK", settings: { imageFrom: "u1" } } as never;
+  assert.equal(ownImageOf(def, { settings: {} } as never, {}), null, "not set: the question keeps its own image");
+  assert.deepEqual(ownImageOf(def, q, {}), { source: { id: "u1", code: "PHOTO", type: "upload" }, url: null, name: null }, "nothing uploaded yet");
+  /* the first IMAGE among the files: a PDF before it is passed over */
+  const files = [{ url: "/api/media/11111111-1111-4111-8111-111111111111", name: "notes.pdf", type: "application/pdf" }, { url: "/api/media/22222222-2222-4222-8222-222222222222", name: "shelf.JPG", type: "image/jpeg" }];
+  assert.equal(ownImageOf(def, q, { u1: files })!.url, "/api/media/22222222-2222-4222-8222-222222222222");
+  assert.equal(ownImageOf(def, q, { u1: { url: "blob:x", name: "a.png" } })!.url, "blob:x", "a single file, known by its name");
+  assert.equal(ownImageOf(def, q, { u1: [files[0]] })!.url, null, "only a PDF: no picture");
+  assert.equal(ownImageOf(def, { settings: { imageFrom: "PHOTO" } } as never, { u1: files })!.source!.id, "u1", "the upload question may be named by its code");
+  assert.equal(ownImageOf(def, { settings: { imageFrom: "gone" } } as never, {})!.source, null);
+  /* set-up: an upload question, placed before */
+  assert.deepEqual(lintOwnImage(def, q, ["u1", "n1", "a1"]), []);
+  assert.match(lintOwnImage(def, q, ["a1", "u1"])[0], /PHOTO comes after it/);
+  assert.match(lintOwnImage(def, { id: "a1", code: "MARK", settings: { imageFrom: "n1" } } as never, ["u1", "n1", "a1"])[0], /AGE is not an upload question/);
+  assert.match(lintOwnImage(def, { id: "a1", code: "MARK", settings: { imageFrom: "gone" } } as never, [])[0], /no longer exists/);
+});
+
+test("an oval area holds the points inside the oval, not the corners of its box", () => {
+  const q = { settings: { areas: [{ code: "face", label: "Face", x: 20, y: 20, w: 40, h: 20, shape: "ellipse" }, { code: "box", label: "Box", x: 20, y: 20, w: 40, h: 20 }] } } as never;
+  const [oval, box] = clickAreasOf(q);
+  assert.equal(oval.shape, "ellipse"); assert.equal(box.shape, undefined);
+  assert.ok(inArea(oval, { x: 40, y: 30 }), "the centre");
+  assert.ok(inArea(oval, { x: 20, y: 30 }) && inArea(oval, { x: 40, y: 20 }), "the ends of its axes are on the edge");
+  assert.ok(!inArea(oval, { x: 21, y: 21 }), "the box's corner is outside the oval");
+  assert.ok(inArea(box, { x: 21, y: 21 }));
+  /* where both hold a point the smaller one wins: the oval is π/4 of its box */
+  assert.equal(areaOfPoint([box, oval], { x: 40, y: 30 })!.code, "face");
+  assert.equal(areaOfPoint([box, oval], { x: 21, y: 21 })!.code, "box");
+  assert.equal(areaOfPoint([oval], { x: 21, y: 21 }), null);
+  /* an unknown shape is a box */
+  assert.equal(clickAreasOf({ settings: { areas: [{ code: "a", label: "A", x: 0, y: 0, w: 10, h: 10, shape: "star" }] } } as never)[0].shape, undefined);
+});

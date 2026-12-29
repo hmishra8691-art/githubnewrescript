@@ -1,9 +1,9 @@
 import {
   clickAreasOf, areaOfPoint, clickGrid, timelineReactionsOf, clickTagsOf, clickTargetOf, imageMarksOf, type ClickArea, type ClickPoint,
-  passageTokens, highlightTagsOf, markText, type HighlightMark, sortModeOf, placementOf, isDialQuestion, dialSamplesOf, dialStepOf, treeOf, treeTargetsOf, treeLabelPath, TREE_OUTCOME_LABELS, type TreeOutcome,
+  passageTokens, highlightTagsOf, markText, type HighlightMark, sortModeOf, placementOf, normalisePileName, isDialQuestion, dialSamplesOf, dialStepOf, videoList, clipDuration, treeOf, treeTargetsOf, treeLabelPath, TREE_OUTCOME_LABELS, type TreeOutcome,
 } from "@rescript/engine";
 import type { AnalysisDefinition, AnalysisResult, ChartData } from "../types.js";
-import type { Dataset } from "../dataset.js";
+import { categoricalColumn, categoriesOf, labelOf, type Dataset } from "../dataset.js";
 import { fmtNum, fmtPct, makeResult, opt, refused, round } from "./common.js";
 import { tQuantile } from "../stats/distributions.js";
 
@@ -166,7 +166,8 @@ export function reactionTimeline(def: AnalysisDefinition, ds: Dataset, totalCase
   if (!v || !q || q.type !== "media_timeline") return refused(def, ds, totalCases, "The reaction timeline needs a Video Hotspot / Annotation question.", ["table"]);
   if (isDialQuestion(q)) return dialTrace(def, ds, totalCases, q, v);
   const name = q.variableName;
-  const given = Number(opt(def, "duration", 0)) || null;
+  /* the video's length: asked for in the options, else the length stored on the clip (Studio reads it from the file) */
+  const given = Number(opt(def, "duration", 0)) || clipDuration(q, 0);
   /* answered = the question was shown and submitted: its _N column is present, even when it is 0 (watched, no reaction) */
   const answered = ds.cases.map((c, i) => (numOf((c.vars as Record<string, unknown>)[`${name}_N`]) != null ? i : -1)).filter((i) => i >= 0);
   if (!answered.length) return refused(def, ds, totalCases, "Nobody in this selection has answered this video question yet.", ["table"]);
@@ -241,77 +242,143 @@ export function reactionTimeline(def: AnalysisDefinition, ds: Dataset, totalCase
 /**
  * DIAL TRACE — the reaction timeline of a Video Hotspot / Annotation question in DIAL mode (engine dialRating.ts).
  * Per step of video time: how many respondents have a dial position recorded there, the mean position (0–100)
- * and its 95% interval; then the highest and lowest moments and each respondent's own mean. options.clip = which
- * clip (0 = the first); options.bin = seconds per step (default: the question's recording step, widened so there
- * are about 60 steps at most); options.duration cuts the trace off at the video's length.
+ * and its 95% interval; then the highest and lowest moments.
+ *
+ *   options.clip      which clip the chart and the main table show (0 = the first). EVERY clip that has positions
+ *                     gets its own table, and a summary table compares them.
+ *   options.by        a grouping variable: one line per group on the chart, one mean column per group in a table.
+ *   options.bin       seconds per step (default: the question's recording step, widened to about 60 steps at most)
+ *   options.duration  the video's length; default: the length stored on the clip, else the last moment recorded
  */
 function dialTrace(def: AnalysisDefinition, ds: Dataset, totalCases: number, q: NonNullable<ReturnType<typeof questionOf>>, v: string): AnalysisResult {
   const name = q.variableName;
   const clip = Math.max(0, Math.floor(Number(opt(def, "clip", 0)) || 0));
-  const given = Number(opt(def, "duration", 0)) || null;
+  const askedDuration = Number(opt(def, "duration", 0)) || null;
+  const by = String(opt(def, "by", "") ?? "");
   const step = dialStepOf(q);
+  const clips = videoList(q);
+  const clipName = (k: number) => clips[k]?.title?.trim() || `Clip ${k + 1}`;
   const shown = ds.cases.map((c, i) => (numOf((c.vars as Record<string, unknown>)[`${name}_N`]) != null ? i : -1)).filter((i) => i >= 0);
   if (!shown.length) return refused(def, ds, totalCases, "Nobody in this selection has answered this video question yet.", ["table"]);
-  const per = new Map<number, { t: number; d: number }[]>();
-  let latest = 0, otherClips = 0, flat = 0;
-  for (const i of shown) {
-    const all = dialSamplesOf((ds.cases[i].vars as Record<string, unknown>)[`${name}_JSON`]);
-    if (all.some((x) => x.v !== clip)) otherClips++;
-    const mine = all.filter((x) => x.v === clip && (given == null || x.t <= given));
-    if (!mine.length) continue;
-    per.set(i, mine);
-    if (mine.length >= 5 && mine.every((x) => x.d === mine[0].d)) flat++;
-    for (const x of mine) if (x.t > latest) latest = x.t;
-  }
-  const traced = [...per.keys()];
-  if (!traced.length) return refused(def, ds, totalCases, `None of the ${shown.length} respondents who saw this question has a dial position recorded${clip ? ` for clip ${clip + 1}` : ""} — the video did not play for them.`, ["table"]);
-  const duration = given ?? latest + step;
-  const bin = Math.max(step, Number(opt(def, "bin", 0)) || Math.max(step, Math.ceil(duration / 60 / step) * step));
-  const nBins = Math.max(1, Math.ceil(duration / bin - 1e-9));
+  const all = new Map<number, ReturnType<typeof dialSamplesOf>>();
+  const present = new Set<number>();
+  for (const i of shown) { const sm = dialSamplesOf((ds.cases[i].vars as Record<string, unknown>)[`${name}_JSON`]); all.set(i, sm); for (const x of sm) present.add(x.v); }
   const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
-  /* per step: each respondent counts once, with the mean of their positions in it */
-  const sumW = new Array<number>(nBins).fill(0), sumWD = new Array<number>(nBins).fill(0), n = new Array<number>(nBins).fill(0), sum = new Array<number>(nBins).fill(0), sumSq = new Array<number>(nBins).fill(0);
-  const ownMeans: number[] = [];
-  for (const i of traced) {
-    const mine = per.get(i)!;
-    const acc = new Map<number, { s: number; k: number }>();
-    for (const x of mine) { const b = Math.min(nBins - 1, Math.floor(x.t / bin + 1e-9)); const a = acc.get(b) ?? { s: 0, k: 0 }; a.s += x.d; a.k++; acc.set(b, a); }
-    for (const [b, a] of acc) { const d = a.s / a.k; sumW[b] += w(i); sumWD[b] += w(i) * d; n[b]++; sum[b] += d; sumSq[b] += d * d; }
-    ownMeans.push(mine.reduce((t, x) => t + x.d, 0) / mine.length);
+
+  /** the trace of one clip over a set of respondents */
+  const traceOf = (k: number, who: readonly number[], fixedBins?: { bin: number; nBins: number }) => {
+    const given = askedDuration ?? clipDuration(q, k);
+    const per = new Map<number, { t: number; d: number }[]>();
+    let latest = 0, flat = 0;
+    for (const i of who) {
+      const mine = (all.get(i) ?? []).filter((x) => x.v === k && (given == null || x.t <= given));
+      if (!mine.length) continue;
+      per.set(i, mine);
+      if (mine.length >= 5 && mine.every((x) => x.d === mine[0].d)) flat++;
+      for (const x of mine) if (x.t > latest) latest = x.t;
+    }
+    const traced = [...per.keys()];
+    const duration = given ?? latest + step;
+    const bin = fixedBins?.bin ?? Math.max(step, Number(opt(def, "bin", 0)) || Math.max(step, Math.ceil(duration / 60 / step) * step));
+    const nBins = fixedBins?.nBins ?? Math.max(1, Math.ceil(duration / bin - 1e-9));
+    const sumW = new Array<number>(nBins).fill(0), sumWD = new Array<number>(nBins).fill(0), n = new Array<number>(nBins).fill(0), sum = new Array<number>(nBins).fill(0), sumSq = new Array<number>(nBins).fill(0);
+    const ownMeans: number[] = [];
+    for (const i of traced) {
+      const mine = per.get(i)!;
+      /* per step a respondent counts once, with the mean of their own positions in it */
+      const acc = new Map<number, { s: number; k: number }>();
+      for (const x of mine) { const b = Math.min(nBins - 1, Math.floor(x.t / bin + 1e-9)); const a = acc.get(b) ?? { s: 0, k: 0 }; a.s += x.d; a.k++; acc.set(b, a); }
+      for (const [b, a] of acc) { const d = a.s / a.k; sumW[b] += w(i); sumWD[b] += w(i) * d; n[b]++; sum[b] += d; sumSq[b] += d * d; }
+      ownMeans.push(mine.reduce((t, x) => t + x.d, 0) / mine.length);
+    }
+    const labels = Array.from({ length: nBins }, (_, b) => clock(b * bin));
+    const rows = labels.map((label, b) => {
+      const mean = sumW[b] ? sumWD[b] / sumW[b] : null;
+      const sd = n[b] > 1 ? Math.sqrt(Math.max(0, (sumSq[b] - (sum[b] * sum[b]) / n[b]) / (n[b] - 1))) : null;
+      const half = sd != null && n[b] > 1 ? tQuantile(0.975, n[b] - 1) * (sd / Math.sqrt(n[b])) : null;
+      return { time: label, n: n[b], mean: round(mean, 1), low: mean != null && half != null ? round(Math.max(0, mean - half), 1) : null, high: mean != null && half != null ? round(Math.min(100, mean + half), 1) : null, sd: round(sd, 1) };
+    });
+    /* a moment counts as a peak or a low only where at least half the traced respondents have a position */
+    const solid = rows.filter((r) => r.mean != null && r.n >= Math.max(2, traced.length / 2));
+    const hi = [...solid].sort((a, b) => (b.mean as number) - (a.mean as number))[0];
+    const lo = [...solid].sort((a, b) => (a.mean as number) - (b.mean as number))[0];
+    const overall = ownMeans.length ? ownMeans.reduce((a, b) => a + b, 0) / ownMeans.length : null;
+    return { traced, flat, duration, bin, nBins, labels, rows, hi, lo, overall, lengthKnown: given != null };
+  };
+  const TRACE_COLUMNS = [{ key: "time", label: "Time" }, { key: "n", label: "n", type: "count" as const }, { key: "mean", label: "Mean", type: "number" as const, decimals: 1 }, { key: "low", label: "95% low", type: "number" as const, decimals: 1 }, { key: "high", label: "95% high", type: "number" as const, decimals: 1 }, { key: "sd", label: "SD", type: "number" as const, decimals: 1 }];
+  const TRACE_NOTE = "A respondent counts once per step, with the mean of their positions in it. The interval is a t interval on the unweighted respondents; the mean follows the weights when weighting is on. Positions are recorded only while the video plays.";
+
+  const main = traceOf(clip, shown);
+  if (!main.traced.length) {
+    const others = [...present].filter((k) => k !== clip).sort((a, b) => a - b);
+    return refused(def, ds, totalCases, `None of the ${shown.length} respondents who saw this question has a dial position recorded${present.size ? ` for ${clipName(clip)}${others.length ? ` (there are positions for ${others.map(clipName).join(", ")} — set the clip in the options)` : ""}` : ""} — the video did not play for them.`, ["table"]);
   }
-  const labels = Array.from({ length: nBins }, (_, b) => clock(b * bin));
-  const rows = labels.map((label, b) => {
-    const mean = sumW[b] ? sumWD[b] / sumW[b] : null;
-    const sd = n[b] > 1 ? Math.sqrt(Math.max(0, (sumSq[b] - (sum[b] * sum[b]) / n[b]) / (n[b] - 1))) : null;
-    const half = sd != null && n[b] > 1 ? tQuantile(0.975, n[b] - 1) * (sd / Math.sqrt(n[b])) : null;
-    return { time: label, n: n[b], mean: round(mean, 1), low: mean != null && half != null ? round(Math.max(0, mean - half), 1) : null, high: mean != null && half != null ? round(Math.min(100, mean + half), 1) : null, sd: round(sd, 1) };
-  });
-  /* a moment counts as a peak or a low only where at least half the traced respondents have a position */
-  const solid = rows.filter((r) => r.mean != null && r.n >= Math.max(2, traced.length / 2));
-  const hi = [...solid].sort((a, b) => (b.mean as number) - (a.mean as number))[0];
-  const lo = [...solid].sort((a, b) => (a.mean as number) - (b.mean as number))[0];
-  const overall = ownMeans.reduce((a, b) => a + b, 0) / ownMeans.length;
-  const insights = [`The dial averaged ${fmtNum(overall, 1)} out of 100 over the clip (n = ${traced.length} with a recorded trace; 50 is the starting position).`];
-  if (hi && lo && hi !== lo) insights.push(`It was highest at ${hi.time} (${fmtNum(hi.mean as number, 1)}) and lowest at ${lo.time} (${fmtNum(lo.mean as number, 1)}).`);
+  const insights = [`The dial averaged ${fmtNum(main.overall ?? 0, 1)} out of 100 over ${present.size > 1 ? clipName(clip) : "the clip"} (n = ${main.traced.length} with a recorded trace; 50 is the starting position).`];
+  if (main.hi && main.lo && main.hi.mean !== main.lo.mean) insights.push(`It was highest at ${main.hi.time} (${fmtNum(main.hi.mean as number, 1)}) and lowest at ${main.lo.time} (${fmtNum(main.lo.mean as number, 1)}).`);
   const warnings: string[] = [];
-  if (shown.length > traced.length) warnings.push(`${shown.length - traced.length} respondent(s) saw the question but have no dial position recorded — the video did not play for them. They are not in the trace.`);
-  if (flat) warnings.push(`${flat} respondent(s) never moved the dial. They are in the trace; the “dial never moved” quality rule flags them.`);
-  if (otherClips) warnings.push(`This is clip ${clip + 1}. ${otherClips} respondent(s) also have positions on another clip — set the clip in the analysis options to see it.`);
-  if (!given) warnings.push(`The video's length is taken as ${clock(duration)}, the last moment anybody has a position for.`);
-  return makeResult(def, ds, {
-    tables: [
-      { id: "dial_summary", title: "Dial rating — summary", columns: [{ key: "measure", label: "" }, { key: "value", label: "Value" }],
-        rows: [{ measure: "Respondents with a trace", value: traced.length }, { measure: "Mean position (0–100)", value: round(overall, 1) }, ...(hi ? [{ measure: "Highest moment", value: `${hi.time} — ${fmtNum(hi.mean as number, 1)}` }] : []), ...(lo ? [{ measure: "Lowest moment", value: `${lo.time} — ${fmtNum(lo.mean as number, 1)}` }] : [])], base: { n: traced.length } },
-      { id: "dial_trace", title: `Mean dial position over time (${bin}-second steps)`,
-        columns: [{ key: "time", label: "Time" }, { key: "n", label: "n", type: "count" }, { key: "mean", label: "Mean", type: "number", decimals: 1 }, { key: "low", label: "95% low", type: "number", decimals: 1 }, { key: "high", label: "95% high", type: "number", decimals: 1 }, { key: "sd", label: "SD", type: "number", decimals: 1 }],
-        rows, base: { n: traced.length }, notes: ["A respondent counts once per step, with the mean of their positions in it. The interval is a t interval on the unweighted respondents; the mean follows the weights when weighting is on. Positions are recorded only while the video plays."] },
-    ],
-    chart: { categories: labels, series: [{ name: "Mean dial position", values: rows.map((r) => r.mean), ci: rows.map((r) => (r.low != null && r.high != null ? [r.low, r.high] as [number, number] : null)) }], valueFormat: "number" },
-    insights, warnings, recommendedCharts: ["line", "table"], variablesUsed: [v], totalCases, validN: traced.length,
-  });
+  if (shown.length > main.traced.length) warnings.push(`${shown.length - main.traced.length} respondent(s) saw the question but have no dial position recorded${present.size > 1 ? ` for ${clipName(clip)}` : ""} — the video did not play for them. They are not in the trace.`);
+  if (main.flat) warnings.push(`${main.flat} respondent(s) never moved the dial. They are in the trace; the “dial never moved” quality rule flags them.`);
+  if (!main.lengthKnown) warnings.push(`The video's length is taken as ${clock(main.duration)}, the last moment anybody has a position for. Store the clip's length on the question (Studio → the video's settings) or set it in the options.`);
+
+  const tables: AnalysisResult["tables"] = [
+    { id: "dial_summary", title: `Dial rating — summary${present.size > 1 ? ` (${clipName(clip)})` : ""}`, columns: [{ key: "measure", label: "" }, { key: "value", label: "Value" }],
+      rows: [{ measure: "Respondents with a trace", value: main.traced.length }, { measure: "Mean position (0–100)", value: round(main.overall, 1) }, /* a trace that never moves has no highest or lowest moment to name */
+        ...(main.hi && main.lo && main.hi.mean !== main.lo.mean ? [{ measure: "Highest moment", value: `${main.hi.time} — ${fmtNum(main.hi.mean as number, 1)}` }, { measure: "Lowest moment", value: `${main.lo.time} — ${fmtNum(main.lo.mean as number, 1)}` }] : [{ measure: "Highest and lowest moment", value: "the mean position did not change" }])], base: { n: main.traced.length } },
+    { id: "dial_trace", title: `Mean dial position over time (${main.bin}-second steps)${present.size > 1 ? ` — ${clipName(clip)}` : ""}`, columns: TRACE_COLUMNS, rows: main.rows, base: { n: main.traced.length }, notes: [TRACE_NOTE] },
+  ];
+  let chart: ChartData = { categories: main.labels, series: [{ name: "Mean dial position", values: main.rows.map((r) => r.mean), ci: main.rows.map((r) => (r.low != null && r.high != null ? [r.low, r.high] as [number, number] : null)) }], valueFormat: "number" };
+  const used = [v];
+
+  /* ---- by group: one line per group, on the main clip's steps */
+  if (by) {
+    if (!ds.byName.has(by)) warnings.push("The grouping variable is not in this data, so the trace is shown for everyone.");
+    else {
+      const cats = categoriesOf(ds, by), col = categoricalColumn(ds, by);
+      const groups = cats.map((c) => ({ label: c.label, who: shown.filter((i) => col[i] === c.code) })).map((g) => ({ ...g, t: traceOf(clip, g.who, { bin: main.bin, nBins: main.nBins }) })).filter((g) => g.t.traced.length > 0).slice(0, 8);
+      if (groups.length < 2) warnings.push(`Fewer than two groups of ${labelOf(ds, by)} have a recorded trace, so there is nothing to compare.`);
+      else {
+        tables.push({ id: "dial_by", title: `Mean dial position by ${labelOf(ds, by)}`,
+          columns: [{ key: "time", label: "Time" }, ...groups.flatMap((g, gi) => [{ key: `m_${gi}`, label: `${g.label} (n = ${g.t.traced.length})`, type: "number" as const, decimals: 1 }])],
+          rows: [...main.labels.map((time, b) => ({ time, ...Object.fromEntries(groups.map((g, gi) => [`m_${gi}`, g.t.rows[b]?.mean ?? null])) })), { time: "Whole clip", ...Object.fromEntries(groups.map((g, gi) => [`m_${gi}`, round(g.t.overall, 1)])) }],
+          base: { n: groups.reduce((t, g) => t + g.t.traced.length, 0) },
+          notes: ["Each group's mean per step, over the respondents of that group who have a position there. Groups are not tested against each other here: with one line of means per group, read differences alongside each group's n."] });
+        chart = { categories: main.labels, series: groups.map((g) => ({ name: g.label, values: g.t.rows.map((r) => r.mean) })), valueFormat: "number" };
+        const spread = [...groups].sort((a, b) => (b.t.overall ?? 0) - (a.t.overall ?? 0));
+        insights.push(`Across the clip, ${spread[0].label} averaged ${fmtNum(spread[0].t.overall ?? 0, 1)} and ${spread[spread.length - 1].label} ${fmtNum(spread[spread.length - 1].t.overall ?? 0, 1)}.`);
+        const small = groups.filter((g) => g.t.traced.length < 30).map((g) => g.label);
+        if (small.length) warnings.push(`${small.join(", ")}: fewer than 30 respondents with a trace — read ${small.length === 1 ? "its line" : "their lines"} with caution.`);
+        used.push(by);
+      }
+    }
+  }
+
+  /* ---- every clip: a summary, and a trace table for each of the others */
+  if (present.size > 1) {
+    const order = [...present].sort((a, b) => a - b);
+    const each = order.map((k) => ({ k, t: k === clip ? main : traceOf(k, shown) }));
+    tables.push({ id: "dial_clips", title: "Every clip", columns: [{ key: "clip", label: "Clip" }, { key: "n", label: "n", type: "count" }, { key: "mean", label: "Mean position", type: "number", decimals: 1 }, { key: "high", label: "Highest moment" }, { key: "low", label: "Lowest moment" }],
+      rows: each.map(({ k, t }) => ({ clip: clipName(k), n: t.traced.length, mean: round(t.overall, 1), high: t.hi ? `${t.hi.time} — ${fmtNum(t.hi.mean as number, 1)}` : "—", low: t.lo ? `${t.lo.time} — ${fmtNum(t.lo.mean as number, 1)}` : "—" })), base: { n: shown.length } });
+    for (const { k, t } of each) if (k !== clip && t.traced.length) tables.push({ id: `dial_trace_${k}`, title: `Mean dial position over time (${t.bin}-second steps) — ${clipName(k)}`, columns: TRACE_COLUMNS, rows: t.rows, base: { n: t.traced.length }, notes: [TRACE_NOTE] });
+    insights.push(`${order.length} clips were rated: ${each.filter((e) => e.t.overall != null).map((e) => `${clipName(e.k)} ${fmtNum(e.t.overall as number, 1)}`).join(", ")}. The chart shows ${clipName(clip)}; the other clips have their own tables.`);
+  }
+
+  return makeResult(def, ds, { tables, chart, insights, warnings, recommendedCharts: ["line", "table"], variablesUsed: used, totalCases, validN: main.traced.length });
 }
 
 /* ============================================================ card sort */
+
+/** "Fruit = Sweet things, Snacks" per line → [{ into: "Fruit", from: ["Sweet things", "Snacks"] }]; lines without "=" are ignored */
+export function parseCategoryMerges(text: unknown): { into: string; from: string[] }[] {
+  if (typeof text !== "string") return [];
+  const out: { into: string; from: string[] }[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const at = line.indexOf("=");
+    if (at < 0) continue;
+    const into = line.slice(0, at).trim(), from = line.slice(at + 1).split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+    if (into && from.length) out.push({ into: into.slice(0, 80), from });
+  }
+  return out.slice(0, 100);
+}
 
 export interface Merge { left: number; right: number; height: number; size: number }
 
@@ -379,7 +446,26 @@ export function cardSort(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
    * gave it, folded so that "Fruit", "fruits" and "FRUIT." are one category (engine cardSort.ts). An unnamed pile
    * is still a pile for the similarity of its cards; it is not a category.
    */
-  const where = ds.cases.map((c) => cards.map((k) => placementOf(q, (c.vars as Record<string, unknown>)[k.name])));
+  /*
+   * CATEGORIES MERGED BY THE RESEARCHER (options.merge): one line per category, "Fruit = Sweet things, Snacks".
+   * The names on the right are counted as the name on the left — a researcher's own pile when the left is one of
+   * those, else a category of that name. Names are matched the way spellings already are (case, plural, punctuation).
+   */
+  const handMerges = parseCategoryMerges(opt(def, "merge", ""));
+  const mergeTo = new Map<string, { key: string; label: string; own: boolean }>();
+  const unknownMerge: string[] = [];
+  for (const m of handMerges) {
+    const fixed = q.options.find((o) => normalisePileName(strip(o.label)) === normalisePileName(m.into));
+    const target = fixed ? { key: String(fixed.code), label: strip(fixed.label), own: false } : { key: `own:${normalisePileName(m.into)}`, label: m.into, own: true };
+    for (const from of m.from) mergeTo.set(`own:${normalisePileName(from)}`, target);
+  }
+  const seenOwn = new Set<string>();
+  const where = ds.cases.map((c) => cards.map((k) => {
+    const x = placementOf(q, (c.vars as Record<string, unknown>)[k.name]);
+    if (x?.own) seenOwn.add(x.key);
+    return x?.own && mergeTo.has(x.key) ? mergeTo.get(x.key)! : x;
+  }));
+  for (const m of handMerges) for (const from of m.from) if (!seenOwn.has(`own:${normalisePileName(from)}`)) unknownMerge.push(from);
   const placed = where.map((row) => row.map((x) => x?.key ?? null));
   const base = placed.map((p, i) => (p.some((x) => x != null) ? i : -1)).filter((i) => i >= 0);
   if (!base.length) return refused(def, ds, totalCases, "Nobody in this selection has sorted the cards yet.", ["table"]);
@@ -451,6 +537,8 @@ export function cardSort(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
   if (split && split.top < 60) insights.push(`“${split.c.label}” is the least settled card: its most common pile holds only ${fmtPct(split.top, 1)} of respondents.`);
   /* the low-base caution is added once, by makeResult, from the answered base */
   const warnings: string[] = [];
+  if (handMerges.length) warnings.push(`Merged by hand: ${handMerges.map((m) => `${m.from.join(", ")} → ${m.into}`).join("; ")}.`);
+  if (unknownMerge.length) warnings.push(`No respondent made a pile called ${unknownMerge.map((x) => `“${x}”`).join(", ")}, so that part of the merge did nothing — check the spelling against the list of piles.`);
   return makeResult(def, ds, {
     tables: [
       { id: "cards_by_pile", title: "Cards by pile (% of respondents)", columns: [{ key: "card", label: "Card" }, { key: "n", label: "n", type: "count" }, ...piles.map((p, pi) => ({ key: `p_${pi}`, label: p.label, type: "pct" as const, decimals: 1 })), ...(mode !== "closed" ? [{ key: "other", label: categories.length > shownOwn.length ? "Other piles of their own" : "Unnamed or other", type: "pct" as const, decimals: 1 }] : [])],
@@ -604,7 +692,9 @@ export function imageMarks(def: AnalysisDefinition, ds: Dataset, totalCases: num
   const q = questionOf(ds, v);
   if (!v || !q || q.type !== "annotation") return refused(def, ds, totalCases, "This analysis needs a Draw-on-Image question.", ["table"]);
   const name = q.variableName;
-  const areas = clickAreasOf(q);
+  /* marking up the respondent's own upload: areas of interest and a density map have nothing shared to refer to */
+  const ownPicture = typeof (q.settings as { imageFrom?: unknown }).imageFrom === "string" && !!(q.settings as { imageFrom?: string }).imageFrom;
+  const areas = ownPicture ? [] : clickAreasOf(q);
   const marks = ds.cases.map((c) => imageMarksOf((c.vars as Record<string, unknown>)[`${name}_JSON`]));
   const base = marks.map((m, i) => (m.pins.length || m.strokes.length ? i : -1)).filter((i) => i >= 0);
   if (!base.length) return refused(def, ds, totalCases, "Nobody in this selection has marked the image yet.", ["table"]);
@@ -636,16 +726,18 @@ export function imageMarks(def: AnalysisDefinition, ds: Dataset, totalCases: num
   const rows = zones.map((z) => { const s = stat.get(z.code)!; return { area: z.label, n: s.resp, pct: W ? round((s.respW / W) * 100, 1) : null, pins: s.pins, strokes: s.strokes, comments: s.comments }; });
   const step = Math.max(1, Math.ceil(points.length / MAX_POINTS_SHOWN));
   const clickmap: NonNullable<ChartData["clickmap"]> = {
-    imageUrl: typeof q.settings.imageUrl === "string" ? q.settings.imageUrl : undefined,
-    points: step === 1 ? points : points.filter((_, k) => k % step === 0),
+    /* each respondent's OWN picture (settings.imageFrom): there is no one image to draw the marks on, and where a mark sits says nothing across people */
+    imageUrl: ownPicture ? undefined : typeof q.settings.imageUrl === "string" ? q.settings.imageUrl : undefined,
+    points: ownPicture ? [] : step === 1 ? points : points.filter((_, k) => k % step === 0),
     areas: areas.map((a) => ({ ...a, pct: rows.find((r) => r.area === a.label)?.pct ?? null })),
-    grid: clickGrid(points, Number(opt(def, "grid", 20)) || 20), respondents: base.length, clicks: nPins, sampled: step > 1, strokes, noun: "pin",
+    grid: clickGrid(ownPicture ? [] : points, Number(opt(def, "grid", 20)) || 20), respondents: base.length, clicks: nPins, sampled: step > 1, strokes: ownPicture ? [] : strokes, noun: "pin",
   };
   const top = areas.length ? [...rows.slice(0, areas.length)].sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0))[0] : null;
   const insights = [
+    ...(ownPicture ? ["Each respondent marked up their own picture, so there is no shared image to map the marks on: read the counts and the comments."] : []),
     ...(top && (top.pct ?? 0) > 0 ? [`“${top.area}” was marked by the most respondents: ${fmtPct(top.pct, 1)} (n = ${base.length}).`] : []),
     `${nPins} pin${nPins === 1 ? "" : "s"} and ${nStrokes} stroke${nStrokes === 1 ? "" : "s"} from ${base.length} respondents; ${comments.length} comment${comments.length === 1 ? "" : "s"}.`,
-    ...(!areas.length ? ["Draw areas of interest on the image in the question's settings to get the marks and comments by area."] : []),
+    ...(!areas.length && !ownPicture ? ["Draw areas of interest on the image in the question's settings to get the marks and comments by area."] : []),
   ];
   return makeResult(def, ds, {
     tables: [
@@ -654,22 +746,21 @@ export function imageMarks(def: AnalysisDefinition, ds: Dataset, totalCases: num
       ...(comments.length ? [{ id: "mark_comments", title: `Comments on pins (${comments.length}${comments.length >= MAX_MARK_COMMENTS ? ", first " + MAX_MARK_COMMENTS : ""})`, columns: [{ key: "area", label: "Area" }, { key: "comment", label: "Comment" }], rows: [...comments].sort((a, b) => a.area.localeCompare(b.area)) }] : []),
     ],
     chart: { categories: rows.map((r) => r.area), series: [{ name: "Respondents %", values: rows.map((r) => r.pct) }], valueFormat: "pct", clickmap },
-    insights, warnings: [], recommendedCharts: ["click_map", "bar_horizontal", "table"], variablesUsed: [v], totalCases, validN: base.length,
+    insights, warnings: [], recommendedCharts: ownPicture ? ["table", "bar_horizontal"] : ["click_map", "bar_horizontal", "table"], variablesUsed: [v], totalCases, validN: base.length,
   });
 }
 
 /* ============================================================ tree test */
 
 /**
- * TREE TEST. variables[0] = the Tree Test question. From the columns each answer wrote: the five outcomes (direct
- * and indirect success, direct and indirect failure, gave up), the success and directness rates with a 95%
- * interval, the median time, where respondents clicked first, and where they said they would look. Answers given
- * against an earlier version of the tree are left out and counted.
+ * TREE TEST. variables = one Tree Test question, or several (the tasks of one study). From the columns each answer
+ * wrote: the five outcomes, the success and directness rates with a 95% interval, the median time, where
+ * respondents clicked first, where they stopped, every item of the tree with how many opened and chose it, and the
+ * most common paths. With several tasks: one line per task, the mean of the task rates, how many tasks each
+ * respondent got right, then each task's own tables. Answers given against an earlier version of a tree are left
+ * out and counted.
  */
-export function treeTest(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
-  const v = def.variables[0];
-  const q = questionOf(ds, v);
-  if (!v || !q || q.type !== "tree_test") return refused(def, ds, totalCases, "This analysis needs a Tree Test question.", ["table"]);
+function treeTask(ds: Dataset, v: string, q: NonNullable<ReturnType<typeof questionOf>>, tag: string): TreeTaskResult | { refusal: string } {
   const name = q.variableName;
   const tree = treeOf(q);
   const targets = treeTargetsOf(q, tree);
@@ -677,7 +768,7 @@ export function treeTest(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
   const answered = ds.cases.map((_, i) => (numOf(vars(i)[`${name}_STALE`]) != null ? i : -1)).filter((i) => i >= 0);
   const stale = answered.filter((i) => Number(vars(i)[`${name}_STALE`]) === 1);
   const base = answered.filter((i) => Number(vars(i)[`${name}_STALE`]) !== 1);
-  if (!base.length) return refused(def, ds, totalCases, stale.length ? `All ${stale.length} answers were given against an earlier version of the tree.` : "Nobody in this selection has answered this question yet.", ["table"]);
+  if (!base.length) return { refusal: stale.length ? `${tag ? `${q.code}: ` : ""}All ${stale.length} answers were given against an earlier version of the tree.` : `${tag ? `${q.code}: n` : "N"}obody in this selection has answered this question yet.` };
   const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
   const W = base.reduce((t, i) => t + w(i), 0);
   const share = (idx: number[]) => (W ? round((idx.reduce((t, i) => t + w(i), 0) / W) * 100, 1)! : 0);
@@ -713,17 +804,99 @@ export function treeTest(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
   const warnings: string[] = [];
   if (stale.length) warnings.push(`${stale.length} answer(s) were given against an earlier version of the tree and are left out.`);
   const right = hasTargets ? [{ key: "right", label: "Right?" }] : [];
-  return makeResult(def, ds, {
+  /* every item of the tree: how many opened it on the way, how many stopped there */
+  const visited = new Map<string, number[]>(), stopped = new Map<string, number[]>();
+  const pathKeys = new Map<string, { idx: number[]; outcome: string }>();
+  for (const i of base) {
+    const ids = String(vars(i)[`${name}_PATH`] ?? "").split(" ").filter((id) => tree.byId.has(id));
+    const chosenId = String(vars(i)[`${name}_CHOSEN_ID`] ?? "");
+    for (const id of new Set([...ids, ...(tree.byId.has(chosenId) ? [chosenId] : [])])) (visited.get(id) ?? visited.set(id, []).get(id)!).push(i);
+    if (tree.byId.has(chosenId)) (stopped.get(chosenId) ?? stopped.set(chosenId, []).get(chosenId)!).push(i);
+    const key = `${ids.join(" ")}|${chosenId}`;
+    const hit = pathKeys.get(key) ?? pathKeys.set(key, { idx: [], outcome: TREE_OUTCOME_LABELS[String(vars(i)[`${name}_OUTCOME`]) as TreeOutcome] ?? (chosenId ? "Answered" : "Gave up") }).get(key)!;
+    hit.idx.push(i);
+  }
+  const haveIds = base.some((i) => vars(i)[`${name}_CHOSEN_ID`] != null);
+  const itemRows = tree.nodes.map((n) => ({ item: `${"\u00a0\u00a0\u00a0".repeat(n.depth)}${n.label}`, opened: share(visited.get(n.id) ?? []), stopped: share(stopped.get(n.id) ?? []), n: (stopped.get(n.id) ?? []).length, ...(hasTargets ? { right: targets.includes(n.id) ? "Yes" : "" } : {}) }));
+  const say = (ids: string[], chosenId: string) => `${ids.map((id) => tree.byId.get(id)!.label).join(" → ") || "(nothing opened)"}${chosenId ? ` ⇒ ${tree.byId.get(chosenId)!.label}` : " ⇒ gave up"}`;
+  const pathRows = [...pathKeys.entries()].sort((a, b) => b[1].idx.length - a[1].idx.length || a[0].localeCompare(b[0])).slice(0, 15)
+    .map(([key, hit]) => { const [p, c] = key.split("|"); return { path: say(p ? p.split(" ") : [], c), outcome: hit.outcome, n: hit.idx.length, pct: share(hit.idx) }; });
+  const T = (id: string) => (tag ? `${id}_${tag}` : id);
+  const head = tag ? `${q.code} — ` : "";
+  return {
+    code: q.code, task: stripTags(q.text), n: base.length, stale: stale.length, hasTargets,
+    rates: { success: hasTargets ? share(success) : null, successCI: hasTargets ? wilson(success.length, base.length) : null, successN: success.length, direct: share(direct), gaveUp: share(gaveUp), seconds: secs(base) },
+    successIdx: hasTargets ? new Set(success) : null, baseIdx: new Set(base),
     tables: [
-      { id: "tree_summary", title: "Tree test — summary", columns: [{ key: "measure", label: "" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "% of respondents", type: "pct", decimals: 1 }, { key: "low", label: "95% low", type: "pct", decimals: 1 }, { key: "high", label: "95% high", type: "pct", decimals: 1 }, { key: "seconds", label: "Median seconds", type: "number", decimals: 1 }], rows: summary, base: { n: base.length },
+      { id: T("tree_summary"), title: `${head}Tree test — summary`, columns: [{ key: "measure", label: "" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "% of respondents", type: "pct", decimals: 1 }, { key: "low", label: "95% low", type: "pct", decimals: 1 }, { key: "high", label: "95% high", type: "pct", decimals: 1 }, { key: "seconds", label: "Median seconds", type: "number", decimals: 1 }], rows: summary, base: { n: base.length },
         notes: ["Direct means every item opened was a step on the way to the place chosen. The interval is Wilson's, on the unweighted count. Seconds run from the tree being shown to the answer, on the respondent's own device."] },
-      ...(outcomeRows.length ? [{ id: "tree_outcomes", title: "Outcomes", columns: [{ key: "outcome", label: "Outcome" }, { key: "n", label: "n", type: "count" as const }, { key: "pct", label: "%", type: "pct" as const, decimals: 1 }], rows: outcomeRows, base: { n: base.length } }] : []),
-      { id: "tree_first", title: "First click — the top-level item opened first", columns: [{ key: "item", label: "Item" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "%", type: "pct", decimals: 1 }, ...right], rows: firstRows, base: { n: base.length } },
-      { id: "tree_destinations", title: "Where respondents said they would look", columns: [{ key: "place", label: "Place" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "%", type: "pct", decimals: 1 }, ...right], rows: destRows, base: { n: base.length }, notes: ["Respondents who gave up chose no place and are not in this table."] },
+      ...(outcomeRows.length ? [{ id: T("tree_outcomes"), title: `${head}Outcomes`, columns: [{ key: "outcome", label: "Outcome" }, { key: "n", label: "n", type: "count" as const }, { key: "pct", label: "%", type: "pct" as const, decimals: 1 }], rows: outcomeRows, base: { n: base.length } }] : []),
+      { id: T("tree_first"), title: `${head}First click — the top-level item opened first`, columns: [{ key: "item", label: "Item" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "%", type: "pct", decimals: 1 }, ...right], rows: firstRows, base: { n: base.length } },
+      { id: T("tree_destinations"), title: `${head}Where respondents said they would look`, columns: [{ key: "place", label: "Place" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "%", type: "pct", decimals: 1 }, ...right], rows: destRows, base: { n: base.length }, notes: ["Respondents who gave up chose no place and are not in this table."] },
+      ...(haveIds ? [{ id: T("tree_items"), title: `${head}Every item of the tree — opened on the way, and chosen`,
+        columns: [{ key: "item", label: "Item" }, { key: "opened", label: "Opened or chosen %", type: "pct" as const, decimals: 1 }, { key: "stopped", label: "Chosen %", type: "pct" as const, decimals: 1 }, { key: "n", label: "Chosen n", type: "count" as const }, ...right],
+        rows: itemRows, base: { n: base.length }, notes: ["An item counts once per respondent however often it was opened. Indentation shows the tree."] },
+      { id: T("tree_paths"), title: `${head}The most common paths`,
+        columns: [{ key: "path", label: "Items opened ⇒ where they stopped" }, { key: "outcome", label: "Outcome" }, { key: "n", label: "n", type: "count" as const }, { key: "pct", label: "%", type: "pct" as const, decimals: 1 }],
+        rows: pathRows, base: { n: base.length }, notes: [pathKeys.size > pathRows.length ? `The ${pathRows.length} most common of ${pathKeys.size} different paths.` : `All ${pathKeys.size} different paths.`] }] : []),
     ],
     chart: hasTargets
       ? { categories: outcomeRows.map((r) => r.outcome), series: [{ name: "% of respondents", values: outcomeRows.map((r) => r.pct) }], valueFormat: "pct" }
       : { categories: destRows.map((r) => r.place), series: [{ name: "% of respondents", values: destRows.map((r) => r.pct) }], valueFormat: "pct" },
-    insights, warnings, recommendedCharts: ["bar_horizontal", "bar_vertical", "donut", "table"], variablesUsed: [v], totalCases, validN: base.length,
-  });
+    insights, warnings,
+  };
+}
+
+interface TreeTaskResult {
+  code: string; task: string; n: number; stale: number; hasTargets: boolean;
+  rates: { success: number | null; successCI: [number, number] | null; successN: number; direct: number; gaveUp: number; seconds: number | null };
+  successIdx: Set<number> | null; baseIdx: Set<number>;
+  tables: AnalysisResult["tables"]; chart: ChartData; insights: string[]; warnings: string[];
+}
+const stripTags = (s: string) => s.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+
+/** how many tasks' detail tables one result carries; with more, the comparison table and the first tasks' detail */
+const MAX_TASK_DETAIL = 6;
+
+export function treeTest(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
+  const picked = [...new Set(def.variables)].map((v) => ({ v, q: questionOf(ds, v) })).filter((x): x is { v: string; q: NonNullable<ReturnType<typeof questionOf>> } => !!x.q && x.q.type === "tree_test");
+  if (!picked.length) return refused(def, ds, totalCases, "This analysis needs a Tree Test question.", ["table"]);
+  const RECOMMENDED: AnalysisResult["recommendedCharts"] = ["bar_horizontal", "bar_vertical", "donut", "table"];
+  if (picked.length === 1) {
+    const r = treeTask(ds, picked[0].v, picked[0].q, "");
+    if ("refusal" in r) return refused(def, ds, totalCases, r.refusal, ["table"]);
+    return makeResult(def, ds, { tables: r.tables, chart: r.chart, insights: r.insights, warnings: r.warnings, recommendedCharts: RECOMMENDED, variablesUsed: [picked[0].v], totalCases, validN: r.n });
+  }
+  /* ---- several tasks: one line per task, then each task's own tables */
+  const done: TreeTaskResult[] = [], warnings: string[] = [];
+  for (const { v, q } of picked) { const r = treeTask(ds, v, q, q.code); if ("refusal" in r) warnings.push(r.refusal); else done.push(r); }
+  if (!done.length) return refused(def, ds, totalCases, warnings.join(" "), ["table"]);
+  const scored = done.filter((t) => t.rates.success != null);
+  const mean = (xs: number[]) => (xs.length ? round(xs.reduce((a, b) => a + b, 0) / xs.length, 1) : null);
+  const taskRows: Record<string, string | number | null>[] = done.map((t) => ({ task: `${t.code} — ${t.task.length > 70 ? `${t.task.slice(0, 67)}…` : t.task}`, n: t.n, success: t.rates.success, low: t.rates.successCI?.[0] ?? null, high: t.rates.successCI?.[1] ?? null, direct: t.rates.direct, gaveUp: t.rates.gaveUp, seconds: t.rates.seconds }));
+  taskRows.push({ task: `All ${done.length} tasks (mean of the task rates)`, n: null, success: mean(scored.map((t) => t.rates.success as number)), low: null, high: null, direct: mean(done.map((t) => t.rates.direct)), gaveUp: mean(done.map((t) => t.rates.gaveUp)), seconds: mean(done.map((t) => t.rates.seconds).filter((x): x is number => x != null)) });
+  /* per respondent: of the tasks they answered that have a right place, how many they got */
+  const perPerson: number[] = [];
+  if (scored.length > 1) for (let i = 0; i < ds.cases.length; i++) { const mine = scored.filter((t) => t.baseIdx.has(i)); if (mine.length === scored.length) perPerson.push(mine.filter((t) => t.successIdx!.has(i)).length); }
+  const insights: string[] = [];
+  if (scored.length) {
+    const order = [...scored].sort((a, b) => (b.rates.success as number) - (a.rates.success as number));
+    insights.push(`Across ${scored.length} tasks the success rate averaged ${fmtPct(mean(scored.map((t) => t.rates.success as number)), 1)}: highest on ${order[0].code} (${fmtPct(order[0].rates.success, 1)}), lowest on ${order[order.length - 1].code} (${fmtPct(order[order.length - 1].rates.success, 1)}).`);
+  }
+  if (perPerson.length) insights.push(`Respondents who did all ${scored.length} tasks got ${fmtNum(perPerson.reduce((a, b) => a + b, 0) / perPerson.length, 1)} right on average (n = ${perPerson.length}); ${fmtPct(round((perPerson.filter((x) => x === scored.length).length / perPerson.length) * 100, 1), 1)} got every one.`);
+  const detail = done.slice(0, MAX_TASK_DETAIL);
+  if (done.length > detail.length) warnings.push(`The comparison covers all ${done.length} tasks; the detailed tables are shown for the first ${detail.length}. Run a task on its own for its detail.`);
+  for (const t of done) for (const w of t.warnings) warnings.push(`${t.code}: ${w}`);
+  if (done.some((t) => !t.hasTargets)) warnings.push(`${done.filter((t) => !t.hasTargets).map((t) => t.code).join(", ")}: no right destination is marked, so there is no success rate for ${done.filter((t) => !t.hasTargets).length === 1 ? "it" : "them"}.`);
+  const tables: AnalysisResult["tables"] = [
+    { id: "tree_tasks", title: "Tree test — task by task", columns: [{ key: "task", label: "Task" }, { key: "n", label: "n", type: "count" }, { key: "success", label: "Success %", type: "pct", decimals: 1 }, { key: "low", label: "95% low", type: "pct", decimals: 1 }, { key: "high", label: "95% high", type: "pct", decimals: 1 }, { key: "direct", label: "Direct %", type: "pct", decimals: 1 }, { key: "gaveUp", label: "Gave up %", type: "pct", decimals: 1 }, { key: "seconds", label: "Median seconds", type: "number", decimals: 1 }],
+      rows: taskRows, base: { n: Math.max(...done.map((t) => t.n)) }, notes: ["Each task has its own base — the respondents who answered it against its current tree. The last row is the plain mean of the task rates, not a pooled rate."] },
+    ...(perPerson.length ? [{ id: "tree_person", title: `Tasks each respondent got right (of ${scored.length})`, columns: [{ key: "right", label: "Tasks right" }, { key: "n", label: "n", type: "count" as const }, { key: "pct", label: "%", type: "pct" as const, decimals: 1 }],
+      rows: Array.from({ length: scored.length + 1 }, (_, k) => ({ right: String(k), n: perPerson.filter((x) => x === k).length, pct: round((perPerson.filter((x) => x === k).length / perPerson.length) * 100, 1) })), base: { n: perPerson.length }, notes: ["Respondents who answered every task that has a right destination."] }] : []),
+    ...detail.flatMap((t) => t.tables),
+  ];
+  const chart: ChartData = scored.length
+    ? { categories: scored.map((t) => t.code), series: [{ name: "Success %", values: scored.map((t) => t.rates.success), ci: scored.map((t) => t.rates.successCI) }], valueFormat: "pct" }
+    : { categories: done.map((t) => t.code), series: [{ name: "Direct %", values: done.map((t) => t.rates.direct) }], valueFormat: "pct" };
+  return makeResult(def, ds, { tables, chart, insights, warnings, recommendedCharts: RECOMMENDED, variablesUsed: picked.map((p) => p.v), totalCases, validN: Math.max(...done.map((t) => t.n)) });
 }

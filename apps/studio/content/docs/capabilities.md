@@ -46,6 +46,7 @@ What ReScript supports, partly supports and does not support — methodologies, 
 | Chi-square test | supported |  |
 | t-test (two groups) | supported |  |
 | One-way ANOVA | supported |  |
+| MANOVA (several outcomes together) | supported |  |
 | Mann–Whitney | supported |  |
 | Kruskal–Wallis | supported |  |
 | Correlation | supported |  |

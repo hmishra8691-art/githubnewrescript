@@ -26,6 +26,8 @@ export interface PdfInput {
 }
 
 type Kind = "hbar" | "vbar" | "stack" | "donut" | "line" | "heat" | "scatter";
+/** pictures a PDF page cannot draw, by the name a reader would call them */
+const SCREEN_ONLY: Partial<Record<ChartType, string>> = { click_map: "click map", text_map: "highlighted passage", dendrogram: "tree of groups" };
 const KIND: Partial<Record<ChartType, Kind>> = {
   bar_horizontal: "hbar", ranking_bar: "hbar", lollipop: "hbar", dot_plot: "hbar", pareto: "hbar",
   bar_vertical: "vbar", bar_grouped: "vbar", column_clustered: "vbar", histogram: "vbar",
@@ -140,7 +142,10 @@ function drawChart(doc: PDFKit.PDFDocument, r: AnalysisResult, spec: ChartSpec, 
   const legend = (names: string[]) => { if (names.length < 2) return 0; names.slice(0, 6).forEach((n, i) => { const x = box.x + i * Math.min(120, box.w / Math.min(6, names.length)); doc.rect(x, box.y, 8, 8).fill(c.palette[i % c.palette.length]); doc.fontSize(8).fillColor(c.text).text(n.slice(0, 22), x + 11, box.y - 1, { width: box.w / 6 - 14, lineBreak: false }); }); return 16; };
   if (kind === "heat" && (r.chart.matrix || S.length)) { heat(doc, r, S, box, c, pct); doc.restore(); return; }
   if (kind === "scatter" && r.chart.points?.length) { scatter(doc, r.chart.points, box, c); doc.restore(); return; }
-  if (!S.length || !S[0].labels.length) { doc.fontSize(10).fillColor(c.subtle).text("No chart data for this result.", box.x, box.y + box.h / 2, { width: box.w, align: "center" }); doc.restore(); return; }
+  /* a picture this page cannot draw (a click map on its image, a shaded passage, a tree of clusters) is named, with where it is; its numbers are drawn as bars when the result has them */
+  const onScreenOnly = SCREEN_ONLY[spec.type];
+  if (!S.length || !S[0].labels.length) { doc.fontSize(10).fillColor(c.subtle).text(onScreenOnly ? `The ${onScreenOnly} is drawn on the dashboard; its figures are in this report's tables.` : "No chart data for this result.", box.x, box.y + box.h / 2, { width: box.w, align: "center" }); doc.restore(); return; }
+  if (onScreenOnly) { doc.fontSize(8).fillColor(c.subtle).text(`Shown as bars — the ${onScreenOnly} is drawn on the dashboard.`, box.x, box.y, { width: box.w, lineBreak: false }); box = { ...box, y: box.y + 12, h: box.h - 12 }; }
   const top = legend(S.map((s) => s.name));
   const inner = { x: box.x, y: box.y + top, w: box.w, h: box.h - top };
   const cats = S[0].labels.slice(0, 14);
