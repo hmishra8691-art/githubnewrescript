@@ -3199,6 +3199,93 @@ Studio `VariantPicker.tsx`, `variantConfig.tsx`, `PropertiesPanel.tsx`, `grid/Gr
 - **Not run:** a real phone; a screen reader; any deployed survey; any database; the metering of a suggestion
   against a real wallet (the route's metering call is the existing one, with the mode recorded).
 
+## Results for the interactive question types, and quality checks written for a type (29 December, 0397)
+
+The question-type audit of 28 December found that Image Hotspot, Video Hotspot / Annotation and card sorts
+collected data no analysis could read (the dataset classed them "complex", which every general analysis skips),
+and that no quality rule looked inside a ranking, a constant sum, a choice task, a click or a recording. This is
+the first part of its P0 list. The Text Highlighter is the second part and is not in this patch.
+
+### 1. Image Hotspot: areas of interest and the click map
+
+- **Areas of interest.** In the question's settings, named rectangles are drawn on the image by dragging
+  (`settings.areas`, percentages of the image: the units the clicks are stored in). Up to 30. They read the
+  stored clicks and are not part of the answer, so they can be drawn, moved or renamed after fieldwork.
+- **Variables.** Each area gives `VAR_A_<code>` (1 clicked inside / 0 not) and the question gives `VAR_FIRST` (the
+  area of the first click, or "outside"). They are ordinary coded variables: crosstabs, significance tests,
+  filters and exports read them with nothing new. Where areas overlap, a click belongs to the smallest one.
+- **Click map** (a new analysis). Per area: respondents who clicked there and their share, clicks, share of all
+  clicks, share of first clicks; then "outside every area". The chart draws the image with a density layer, every
+  click (first clicks ringed) and each area outlined with its share. Without areas the picture and the density
+  are still produced. Above 4,000 clicks the picture draws a sample and says so; the table counts them all.
+
+### 2. Video Hotspot / Annotation: the reaction timeline
+
+A new analysis. The video is cut into steps (about 30 by default, or a number of seconds); per step and reaction,
+the taps and the share of respondents who reacted (a respondent counts once per step however often they tapped).
+Then the peak moment per reaction. Reactions timed after the end of the video, and reactions whose code the
+question no longer has, are left out and counted in a warning. The reaction counts (`VAR_N`, `VAR_<code>_N`) are
+now numeric variables that general analyses read.
+
+### 3. Card sort: which cards go together
+
+A new analysis for any question that sorts items into named piles (Sortable Cards, Drag into Buckets, a swipe
+deck, a categorisation). Three views of the same answers: cards by pile, the similarity matrix (for each pair,
+the share of respondents who put both in the same pile), and average-linkage clustering of it, shown as a
+dendrogram with the cards named and as a suggested grouping, each group labelled with its most common pile.
+
+### 4. Eight quality rules written for a question type
+
+| Rule | Fires when |
+|---|---|
+| `ranking.display_order` | rankings are handed back in exactly the listed order (questions with a shuffled list are not checked) |
+| `allocation.lazy` | every constant sum is all on one item, or an exact even split |
+| `choice.same_position` | the same screen position is chosen in nearly every conjoint or MaxDiff task |
+| `choice.always_none` | "none" in every conjoint task (shown, does not move the verdict) |
+| `click.repeated_point` | every click of an image on one spot, or the same spot first on several images |
+| `click.dead_centre` | a click on the exact centre of an image |
+| `media.rapid_taps` | a burst of video reactions inside one second |
+| `recording.empty` | a recorded answer too small to hold one, or transcribed to nothing |
+
+Where one occurrence can be a real opinion (one ranking in listed order, one allocation on one item, one centred
+click) the flag is shown and costs quality but does not move the verdict; it counts when it is the habit across
+questions. Each rule has thresholds per strictness, can be switched off, and can be limited to questions, like
+every other rule. Card sorts and swipe decks are grid questions and were already read by the straight-lining
+rules; nothing was added for them.
+
+**Also changed.** The simulated test answer for an Image Hotspot was the exact centre of the image; it is now off
+centre, since the centre is what the new rule reads as a script.
+
+Files: engine `clickAreas.ts` (new: areas, typed readers for clicks and reactions), `flatten.ts`, `variables.ts`;
+schema `question.ts` (`areas`), `quality.ts`; analytics `analyses/interaction.ts` (new), `types.ts`, `dataset.ts`,
+`recommend.ts`, `questionChart.ts`; quality `rules/interactive.ts` (new), `catalogue.ts`, `engine.ts`; Studio
+`variantConfig/hotspot.tsx` (areas editor), `charts/Chart.tsx` (click map, named dendrogram leaves),
+`AnalysisBuilder.tsx`; `scripts/interactive-results-test.mjs`, `scripts/click-areas-test.mjs`,
+`scripts/lib/fakeAnalytics.mjs` (new).
+
+**Not done / limits**
+
+- **The Text Highlighter is not in this patch.** It is the remaining P0 item.
+- **Nothing was run against a database or a deployed survey.** The analyses were run in a browser through the
+  real builder over an in-memory backend that uses the real engine; the SQL routes were not exercised.
+- **The click map in PowerPoint, Word and PDF reports was not checked.** Those exports turn charts into pictures
+  or tables by their own code, which was not changed; a click map there is expected to fall back to its table.
+- **Time to first click is not measured.** Clicks are stored without a time. First-click *area* is reported.
+- **Areas are rectangles.** No polygons or circles.
+- **The video's length is not stored on the question.** The timeline takes the latest reaction as the end unless
+  the length is given in the analysis options, and says so.
+- **Draw-on-Image has no report yet** (P1 in the audit); its pin and stroke counts are now numeric variables.
+- **Card sort is for closed sorts.** Open and hybrid sorts (respondent-named piles) are P1.
+- **MaxDiff position is checked only when the design has one version.** With several, which item sat where
+  depends on the version shown, and the rule does not guess.
+- **The quality rules were tested on constructed answers, not on fielded data.** Their thresholds are starting
+  points; how often they fire on real respondents is unknown. No rule was added for video duration because the
+  stored answer carries a file size, not a length.
+- **The new rules have no entry in the Studio's quality settings beyond the generic rule list**, which is built
+  from the catalogue; that screen was not opened.
+- **The analysis picker lists every "complex" variable** for the three new analyses, including conjoint and
+  MaxDiff questions; choosing the wrong one is refused with a sentence saying what the analysis needs.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3338,3 +3425,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 26 December, 0394: engine 3,187 (`quotaMatrix.test.ts` 23, six new: exact distribution, total and split, unticked rows, row and column totals, reading a pasted block, applying it); Studio 1,553; Studio type-checks; `pnpm audit:code` passes; Studio production build (twice); browser on the production server's sandbox: `quota-visual-test.mjs` 22 (four new: cross-tab by default with the summary sentence, 500 split 40/60 × 10/20/30/40, row / column / grand totals typed, paste into the cross-tab and into the row view; run twice on the final build), `quota-dashboard-test.mjs` 16. Screenshots looked at. Not run: runtime suite and the redirect browser test (nothing they cover changed); a real copy from Excel; anything against a database.
 - 27 December, 0395: full run: schema 20, engine 3,197 (`vendorEdit.test.ts` 10 new, each walking respondents through start, answer, advance), import 249, renderer 24, Studio 1,557 (`nav/place.test.ts` 4 new), runtime 183; Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, Studio on its production server and the respondent app's preview on its own: `nav-persistence-test.mjs` 8 (refresh, the view inside a tool, Back / Forward, direct addresses, an unknown address, no console errors), `vendors-test.mjs` 13 (three vendors made on the form, then 15 respondents through the real runner: completed, screened out, quota full, cleaned and encoded values, a missing id, an unknown identifier, no vendor; then one vendor removed), `exit-rules-test.mjs` 11, `vendor-setup-test.mjs` 10 (existing, unchanged), `quota-visual-test.mjs` 22, `quota-dashboard-test.mjs` 16. `dashboard-overview-test.mjs` stops at a pre-existing assertion about menubar order (not from this patch). Not run: the server-side opening of a real project (no database here); any deployed survey; a signed vendor exit.
 - 28 December, 0396: full run: schema 25 (five new: exactly the seventeen named, each still registered and resolving to itself, none offered anywhere, the list family gone and the form family's four cards, what was kept), engine 3,211 (`addressSearch.test.ts` 14 new), import 249, renderer 24, Studio 1,557, runtime 183; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages regenerated and current; Studio and runtime production builds; browser, Studio on its production server and the respondent app started with the test address provider: `library-review-test.mjs` 29 (the picker family by family; Custom Form and Numeric Matrix picked; a survey holding all seventeen withdrawn types loaded, opened, rendered and three of them answered; countries typed in the Studio; suggestions after a pause with one request per word, a PIN and a ZIP code, the country limit, keyboard, click, Esc, the repeat that asks nobody, phone width), `geo-test.mjs` passes (one selector updated for the two-line suggestion), `variants-g6-test.mjs`, `oct06-review-test.mjs` and `october-review-test.mjs` pass (the harness now builds a withdrawn type with the engine's own factory). Stopped at older checks: `picker-taxonomy-test.mjs`, `variants-g1-test.mjs`, `oct07-review-test.mjs` (see the limits above). Not run: any real address service; any deployed survey; any database.
+- 29 December, 0397: full run: schema 25, engine 3,217 (`clickAreas.test.ts` 6 new), import 249, quality 174 (`interactive.test.ts` 12 new: each rule on constructed answers, a careful respondent raising none, switches and strictness), analytics 1,110 (`interaction.test.ts` 11 new, ten respondents written out so each figure is counted by hand), renderer 24, Studio 1,557, runtime 183, templates 205; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages current; Studio production build; browser, Studio on its production server: `interactive-results-test.mjs` 13 (the three analyses through the real builder: the click map on a 2:1 image with its 12 clicks, 9 ringed first clicks and three areas in the right place, the area variable crossed with gender, the timeline as lines, the dendrogram with named cards, the similarity heat map), `click-areas-test.mjs` 5 (an area drawn by dragging, recoded, deleted; the variables it gives; the respondent sees none of it; that last check ran against the previous respondent-app build). Screenshots of the click map and the dendrogram looked at. Not run: any database; report exports of the new charts; the quality settings screen.

@@ -1,0 +1,328 @@
+import { clickAreasOf, areaOfPoint, clickGrid, timelineReactionsOf, type ClickArea, type ClickPoint } from "@rescript/engine";
+import type { AnalysisDefinition, AnalysisResult, ChartData } from "../types.js";
+import type { Dataset } from "../dataset.js";
+import { fmtNum, fmtPct, makeResult, opt, refused, round } from "./common.js";
+
+/**
+ * RESULTS FOR THE INTERACTIVE QUESTION TYPES (December 2026 audit, P0).
+ *
+ * Three question types collected data that no analysis could read — the dataset classed them "complex" and every
+ * general analysis skips that role:
+ *
+ *   click_map          Image Hotspot: where people clicked, by area of interest
+ *   reaction_timeline  Video Hotspot / Annotation: when people reacted, by reaction
+ *   card_sort          a sort into piles: which cards go together
+ *
+ * Each reads the columns the question already writes to the data file (`VAR_1_X`, `VAR_JSON`, one column per
+ * card), so it works on every response collected before this existed. Shares are of RESPONDENTS and are weighted
+ * when the study is; counts of clicks and reactions are counts and are not.
+ */
+
+const questionOf = (ds: Dataset, v: string | undefined) => {
+  const meta = v ? ds.byName.get(v) : undefined;
+  const q = meta?.questionId ? ds.def.questions.find((x) => x.id === meta.questionId) : ds.def.questions.find((x) => x.variableName === v);
+  return q ?? null;
+};
+const numOf = (x: unknown): number | null => { if (x == null || x === "") return null; const n = Number(x); return Number.isFinite(n) ? n : null; };
+
+/* ============================================================ click map */
+
+/** the clicks of one case, read back from its `VAR_<i>_X` / `VAR_<i>_Y` columns, in the order they were made */
+export function caseClicks(vars: Record<string, unknown>, varName: string, max = 20): ClickPoint[] {
+  const out: ClickPoint[] = [];
+  for (let i = 1; i <= max; i++) {
+    const x = numOf(vars[`${varName}_${i}_X`]), y = numOf(vars[`${varName}_${i}_Y`]);
+    if (x == null || y == null) continue;
+    if (x < 0 || x > 100 || y < 0 || y > 100) continue;
+    out.push({ x, y });
+  }
+  return out;
+}
+
+const MAX_POINTS_SHOWN = 4000;
+
+/**
+ * CLICK MAP. variables[0] = the Image Hotspot question. Per area of interest: how many respondents clicked in it
+ * (and what share), how many clicks, the share of all clicks, and the share of FIRST clicks; then "outside every
+ * area". With no areas drawn the map and the density grid are still produced — the areas are what turn a picture
+ * into a table. options.grid = cells per side of the density grid (default 20).
+ */
+export function clickMap(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
+  const v = def.variables[0];
+  const q = questionOf(ds, v);
+  if (!v || !q || q.type !== "hotspot") return refused(def, ds, totalCases, "The click map needs an Image Hotspot question.", ["table"]);
+  const areas = clickAreasOf(q);
+  const name = q.variableName;
+  const perCase = ds.cases.map((c) => caseClicks(c.vars as Record<string, unknown>, name));
+  const base = perCase.map((p, i) => (p.length ? i : -1)).filter((i) => i >= 0);
+  if (!base.length) return refused(def, ds, totalCases, "Nobody in this selection has clicked on the image yet.", ["table"]);
+  const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
+  const W = base.reduce((t, i) => t + w(i), 0);
+  const all: (ClickPoint & { first: boolean })[] = [];
+  const stat = new Map<string, { resp: number; respW: number; clicks: number; firstW: number; first: number }>();
+  const bump = (code: string) => { let s = stat.get(code); if (!s) { s = { resp: 0, respW: 0, clicks: 0, firstW: 0, first: 0 }; stat.set(code, s); } return s; };
+  for (const a of areas) bump(a.code);
+  bump("outside");
+  for (const i of base) {
+    const seen = new Set<string>();
+    perCase[i].forEach((p, k) => {
+      const code = areaOfPoint(areas, p)?.code ?? "outside";
+      const s = bump(code);
+      s.clicks++;
+      if (!seen.has(code)) { seen.add(code); s.resp++; s.respW += w(i); }
+      if (k === 0) { s.first++; s.firstW += w(i); }
+      all.push({ ...p, first: k === 0 });
+    });
+  }
+  const total = all.length;
+  const row = (code: string, label: string) => {
+    const s = stat.get(code)!;
+    return { area: label, n: s.resp, pct: W ? round((s.respW / W) * 100, 1) : null, clicks: s.clicks, clickShare: total ? round((s.clicks / total) * 100, 1) : null, first: W ? round((s.firstW / W) * 100, 1) : null };
+  };
+  const rows = [...areas.map((a) => row(a.code, a.label)), ...(areas.length ? [row("outside", "Outside every area")] : [])];
+  const size = Number(opt(def, "grid", 20)) || 20;
+  const grid = clickGrid(all, size);
+  /* a study with tens of thousands of clicks draws a sample of the dots; the grid and the table always count them all */
+  const step = Math.max(1, Math.ceil(all.length / MAX_POINTS_SHOWN));
+  const shown = step === 1 ? all : all.filter((_, i) => i % step === 0);
+  const clickmap: NonNullable<ChartData["clickmap"]> = {
+    imageUrl: typeof q.settings.imageUrl === "string" ? q.settings.imageUrl : undefined,
+    points: shown.map((p) => ({ x: round(p.x, 1)!, y: round(p.y, 1)!, ...(p.first ? { first: true } : {}) })),
+    areas: areas.map((a: ClickArea) => ({ ...a, pct: row(a.code, a.label).pct })),
+    grid, respondents: base.length, clicks: total, sampled: step > 1,
+  };
+  const insights: string[] = [];
+  const ranked = areas.map((a) => row(a.code, a.label)).sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0));
+  if (ranked[0]) insights.push(`“${ranked[0].area}” drew the most respondents: ${fmtPct(ranked[0].pct, 1)} clicked there (n = ${base.length}); ${fmtPct(row("outside", "").pct, 1)} clicked outside every area.`);
+  const firstTop = [...ranked].sort((a, b) => (b.first ?? 0) - (a.first ?? 0))[0];
+  if (firstTop && firstTop.area !== ranked[0]?.area) insights.push(`First clicks went most often to “${firstTop.area}” (${fmtPct(firstTop.first, 1)}).`);
+  if (!areas.length) insights.push(`${total} clicks from ${base.length} respondents. Draw areas of interest on the image in the question's settings to get a table by area and variables for crosstabs.`);
+  /* the low-base caution is added once, by makeResult, from the answered base */
+  const warnings: string[] = [];
+  if (step > 1) warnings.push(`The picture shows every ${step}${step === 2 ? "nd" : step === 3 ? "rd" : "th"} click (${shown.length} of ${total}); the table and the density grid count all of them.`);
+  return makeResult(def, ds, {
+    tables: areas.length ? [{
+      id: "click_areas", title: "Clicks by area of interest",
+      columns: [{ key: "area", label: "Area" }, { key: "n", label: "Respondents (n)", type: "count" }, { key: "pct", label: "Respondents %", type: "pct", decimals: 1 }, { key: "clicks", label: "Clicks", type: "count" }, { key: "clickShare", label: "Share of clicks %", type: "pct", decimals: 1 }, { key: "first", label: "First click %", type: "pct", decimals: 1 }],
+      rows, base: { n: base.length },
+      notes: ["A respondent counts once per area however many times they clicked in it. Where areas overlap, a click belongs to the smallest area containing it. Respondent shares are of those who clicked at least once."],
+    }] : [],
+    chart: { categories: rows.map((r) => r.area), series: rows.length ? [{ name: "Respondents %", values: rows.map((r) => r.pct) }, { name: "First click %", values: rows.map((r) => r.first) }] : [], valueFormat: "pct", clickmap },
+    insights, warnings, recommendedCharts: areas.length ? ["click_map", "bar_horizontal", "table"] : ["click_map"],
+    variablesUsed: [v], totalCases, validN: base.length,
+  });
+}
+
+/* ============================================================ reaction timeline */
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+/**
+ * REACTION TIMELINE. variables[0] = the Video Hotspot / Annotation question. The video is cut into bins of
+ * options.bin seconds (default: about 30 bins); per bin and reaction, the number of reactions and the share of
+ * respondents who reacted in it. Then the peak moments per reaction. options.duration = the video's length in
+ * seconds (default: the latest reaction anybody made).
+ */
+export function reactionTimeline(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
+  const v = def.variables[0];
+  const q = questionOf(ds, v);
+  if (!v || !q || q.type !== "media_timeline") return refused(def, ds, totalCases, "The reaction timeline needs a Video Hotspot / Annotation question.", ["table"]);
+  const name = q.variableName;
+  const given = Number(opt(def, "duration", 0)) || null;
+  /* answered = the question was shown and submitted: its _N column is present, even when it is 0 (watched, no reaction) */
+  const answered = ds.cases.map((c, i) => (numOf((c.vars as Record<string, unknown>)[`${name}_N`]) != null ? i : -1)).filter((i) => i >= 0);
+  if (!answered.length) return refused(def, ds, totalCases, "Nobody in this selection has answered this video question yet.", ["table"]);
+  const per = new Map<number, ReturnType<typeof timelineReactionsOf>>();
+  let dropped = 0, latest = 0;
+  for (const i of answered) {
+    const raw = (ds.cases[i].vars as Record<string, unknown>)[`${name}_JSON`];
+    const all = timelineReactionsOf(raw);
+    const kept = timelineReactionsOf(raw, given);
+    dropped += all.length - kept.length;
+    per.set(i, kept);
+    for (const r of kept) if (r.t > latest) latest = r.t;
+  }
+  const duration = given ?? Math.max(1, Math.ceil(latest));
+  const bin = Math.max(1, Math.round(Number(opt(def, "bin", 0)) || Math.max(1, Math.ceil(duration / 30))));
+  const nBins = Math.max(1, Math.ceil(duration / bin));
+  const codes = (q.options ?? []).length ? q.options.map((o) => ({ code: String(o.code), label: o.label })) : [{ code: "1", label: "Reaction" }];
+  const known = new Set(codes.map((c) => c.code));
+  const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
+  const W = answered.reduce((t, i) => t + w(i), 0);
+  const count = codes.map(() => new Array<number>(nBins).fill(0));
+  const respW = codes.map(() => new Array<number>(nBins).fill(0));
+  const anyW = new Array<number>(nBins).fill(0);
+  let reactors = 0, total = 0, unknown = 0;
+  for (const i of answered) {
+    const rs = per.get(i)!;
+    const seen = new Set<string>(), seenAny = new Set<number>();
+    let counted = false;
+    for (const r of rs) {
+      const ci = known.has(r.code) ? codes.findIndex((c) => c.code === r.code) : -1;
+      if (ci < 0) { unknown++; continue; }
+      const b = Math.min(nBins - 1, Math.floor(r.t / bin));
+      total++;
+      if (!counted) { counted = true; reactors++; }
+      count[ci][b]++;
+      if (!seen.has(`${ci}|${b}`)) { seen.add(`${ci}|${b}`); respW[ci][b] += w(i); }
+      if (!seenAny.has(b)) { seenAny.add(b); anyW[b] += w(i); }
+    }
+  }
+  const labels = Array.from({ length: nBins }, (_, b) => clock(b * bin));
+  const share = (x: number) => (W ? round((x / W) * 100, 1) : null);
+  const rows = labels.map((label, b) => {
+    const r: Record<string, string | number | null> = { time: `${label}–${clock(Math.min(duration, (b + 1) * bin))}`, any: share(anyW[b]) };
+    codes.forEach((c, ci) => { r[`n_${ci}`] = count[ci][b]; r[`p_${ci}`] = share(respW[ci][b]); });
+    return r;
+  });
+  const peaks = codes.map((c, ci) => {
+    let best = -1; for (let b = 0; b < nBins; b++) if (count[ci][b] > 0 && (best < 0 || respW[ci][b] > respW[ci][best])) best = b;
+    return { reaction: c.label, total: count[ci].reduce((a, x) => a + x, 0), peak: best < 0 ? "—" : `${labels[best]}–${clock(Math.min(duration, (best + 1) * bin))}`, peakPct: best < 0 ? null : share(respW[ci][best]) };
+  });
+  const insights: string[] = [];
+  const top = [...peaks].filter((p) => p.peakPct != null).sort((a, b) => (b.peakPct ?? 0) - (a.peakPct ?? 0))[0];
+  if (top) insights.push(`The strongest moment is ${top.peak}: ${fmtPct(top.peakPct, 1)} of respondents reacted “${top.reaction}” there (n = ${answered.length}).`);
+  insights.push(`${reactors} of ${answered.length} respondents reacted at least once; ${fmtNum(total / Math.max(1, reactors), 1)} reactions each among those who did.`);
+  /* the low-base caution is added once, by makeResult, from the answered base */
+  const warnings: string[] = [];
+  if (dropped) warnings.push(`${dropped} reaction(s) timed after the end of the video (${clock(duration)}) were left out.`);
+  if (unknown) warnings.push(`${unknown} reaction(s) carry a code the question no longer has and were left out.`);
+  if (!given) warnings.push(`The video's length is taken as ${clock(duration)}, the latest reaction made. Set the length in the analysis options if the video runs longer.`);
+  return makeResult(def, ds, {
+    tables: [
+      { id: "reaction_peaks", title: "Peak moment per reaction", columns: [{ key: "reaction", label: "Reaction" }, { key: "total", label: "Reactions", type: "count" }, { key: "peak", label: "Peak moment" }, { key: "peakPct", label: "Respondents at the peak %", type: "pct", decimals: 1 }], rows: peaks, base: { n: answered.length } },
+      { id: "reaction_timeline", title: `Reactions over time (${bin}-second steps)`,
+        columns: [{ key: "time", label: "Time" }, { key: "any", label: "Any reaction %", type: "pct", decimals: 1 }, ...codes.flatMap((c, ci) => [{ key: `p_${ci}`, label: `${c.label} %`, type: "pct" as const, decimals: 1 }, { key: `n_${ci}`, label: `${c.label} (n)`, type: "count" as const }])],
+        rows, base: { n: answered.length }, notes: ["Percentages are of respondents who answered the question: a respondent counts once per step and reaction however often they tapped. Counts are taps."] },
+    ],
+    chart: { categories: labels, series: codes.map((c, ci) => ({ name: c.label, values: respW[ci].map(share) })), valueFormat: "pct" },
+    insights, warnings, recommendedCharts: ["line", "area_stacked", "bar_stacked", "table"], variablesUsed: [v], totalCases, validN: answered.length,
+  });
+}
+
+/* ============================================================ card sort */
+
+export interface Merge { left: number; right: number; height: number; size: number }
+
+/**
+ * Average-linkage clustering straight from a distance matrix (cards are few, so the direct method is right).
+ * Leaves are 0…n-1; merge k creates cluster n+k. Ties break toward the earlier pair, so the result is stable.
+ */
+export function linkFromDistances(D: readonly (readonly number[])[]): Merge[] {
+  const n = D.length;
+  const members = new Map<number, number[]>(); for (let i = 0; i < n; i++) members.set(i, [i]);
+  let live = [...members.keys()];
+  const merges: Merge[] = [];
+  const between = (a: number[], b: number[]) => { let s = 0; for (const i of a) for (const j of b) s += D[i][j]; return s / (a.length * b.length); };
+  while (live.length > 1) {
+    let bi = 0, bj = 1, bd = Infinity;
+    for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+      const d = between(members.get(live[i])!, members.get(live[j])!);
+      if (d < bd - 1e-12) { bd = d; bi = i; bj = j; }
+    }
+    const a = live[bi], b = live[bj], id = n + merges.length;
+    const m = [...members.get(a)!, ...members.get(b)!];
+    members.set(id, m);
+    merges.push({ left: a, right: b, height: round(bd, 4)!, size: m.length });
+    live = live.filter((x) => x !== a && x !== b); live.push(id);
+  }
+  return merges;
+}
+
+/** cut the tree into k groups: undo the last k-1 merges; each leaf gets the index of its group (0…k-1, in leaf order) */
+export function cutTree(merges: readonly Merge[], n: number, k: number): number[] {
+  const parent = new Map<number, number>();
+  const keep = Math.max(0, merges.length - (Math.max(1, Math.min(n, k)) - 1));
+  merges.slice(0, keep).forEach((m, i) => { parent.set(m.left, n + i); parent.set(m.right, n + i); });
+  const root = (x: number) => { while (parent.has(x)) x = parent.get(x)!; return x; };
+  const ids: number[] = []; const out: number[] = [];
+  for (let i = 0; i < n; i++) { const r = root(i); let g = ids.indexOf(r); if (g < 0) { ids.push(r); g = ids.length - 1; } out.push(g); }
+  return out;
+}
+
+const MAX_CARDS = 120;
+
+/**
+ * CARD SORT. variables[0] = a question that sorts items into piles (Sortable Cards, Drag into Buckets, a swipe
+ * deck, a categorisation — one column per card holding its pile). Three views of the same answers:
+ *
+ *   cards by pile      the share of respondents who put each card in each pile
+ *   similarity         for each pair of cards, the share who put BOTH in the same pile
+ *   groups             average-linkage clustering on 100 − similarity: the dendrogram, and a suggested grouping
+ *                      (options.groups, default the number of piles)
+ *
+ * Similarity is unweighted pairs among respondents who placed both cards.
+ */
+export function cardSort(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
+  const v = def.variables[0];
+  const q = questionOf(ds, v);
+  if (!v || !q || !(q.rows?.length) || !(q.options?.length) || !(q.type === "matrix_single" || q.type === "matrix_dropdown"))
+    return refused(def, ds, totalCases, "The card sort analysis needs a question that sorts items into named piles (one pile per item).", ["table"]);
+  const cardVars = ds.variables.filter((m) => m.questionId === q.id && !m.derived && m.name !== q.variableName && (m.categories?.length ?? 0) > 0 && m.optionCode == null);
+  if (cardVars.length < 3) return refused(def, ds, totalCases, "A card sort needs at least three cards to group.", ["table"]);
+  if (cardVars.length > MAX_CARDS) return refused(def, ds, totalCases, `This sort has ${cardVars.length} cards; the grouping is computed for up to ${MAX_CARDS}.`, ["table"]);
+  const strip = (s: string) => s.replace(/<[^>]+>/g, "").trim();
+  const cards = cardVars.map((m) => { const row = q.rows.find((r) => m.name.endsWith(`_${r.code}`)); return { name: m.name, label: strip(row?.label ?? m.label) }; });
+  const piles = q.options.map((o) => ({ code: String(o.code), label: strip(o.label) }));
+  const placed = ds.cases.map((c) => cards.map((k) => { const x = (c.vars as Record<string, unknown>)[k.name]; return x == null || x === "" ? null : String(x); }));
+  const base = placed.map((p, i) => (p.some((x) => x != null) ? i : -1)).filter((i) => i >= 0);
+  if (!base.length) return refused(def, ds, totalCases, "Nobody in this selection has sorted the cards yet.", ["table"]);
+  const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
+  const n = cards.length;
+  // cards by pile
+  const byPile = cards.map((_, ci) => {
+    const who = base.filter((i) => placed[i][ci] != null);
+    const W = who.reduce((t, i) => t + w(i), 0);
+    return { n: who.length, pct: piles.map((p) => (W ? round((who.filter((i) => placed[i][ci] === p.code).reduce((t, i) => t + w(i), 0) / W) * 100, 1) : null)) };
+  });
+  // similarity
+  const sim: (number | null)[][] = Array.from({ length: n }, () => new Array<number | null>(n).fill(null));
+  const dist: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+  for (let a = 0; a < n; a++) {
+    sim[a][a] = 100;
+    for (let b = a + 1; b < n; b++) {
+      let both = 0, same = 0;
+      for (const i of base) { const x = placed[i][a], y = placed[i][b]; if (x == null || y == null) continue; both++; if (x === y) same++; }
+      const s = both ? round((same / both) * 100, 1) : null;
+      sim[a][b] = s; sim[b][a] = s;
+      dist[a][b] = dist[b][a] = s == null ? 100 : 100 - s;
+    }
+  }
+  const merges = linkFromDistances(dist);
+  const k = Math.max(2, Math.min(n - 1, Math.round(Number(opt(def, "groups", piles.length)) || piles.length)));
+  const group = cutTree(merges, n, k);
+  const groups = Array.from({ length: k }, (_, g) => {
+    const mine = cards.map((_, i) => i).filter((i) => group[i] === g);
+    let s = 0, c = 0; for (const a of mine) for (const b of mine) if (a < b && sim[a][b] != null) { s += sim[a][b]!; c++; }
+    /* the pile most respondents put this group's cards in — a name for the group, in the researcher's own words */
+    const pileScore = piles.map((_, pi) => mine.reduce((t, i) => t + (byPile[i].pct[pi] ?? 0), 0));
+    const bestPile = pileScore.indexOf(Math.max(...pileScore));
+    return { group: `Group ${g + 1}`, cards: mine.map((i) => cards[i].label).join(", "), size: mine.length, agreement: c ? round(s / c, 1) : null, pile: piles[bestPile]?.label ?? "" };
+  }).filter((g) => g.size > 0);
+  const pairs: { a: string; b: string; s: number }[] = [];
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (sim[a][b] != null) pairs.push({ a: cards[a].label, b: cards[b].label, s: sim[a][b]! });
+  pairs.sort((x, y) => y.s - x.s);
+  const split = cards.map((c, i) => ({ c, top: Math.max(...byPile[i].pct.map((x) => x ?? 0)) })).sort((a, b) => a.top - b.top)[0];
+  const insights: string[] = [];
+  if (pairs[0]) insights.push(`“${pairs[0].a}” and “${pairs[0].b}” go together most often: ${fmtPct(pairs[0].s, 1)} of respondents put them in the same pile (n = ${base.length}).`);
+  if (split && split.top < 60) insights.push(`“${split.c.label}” is the least settled card: its most common pile holds only ${fmtPct(split.top, 1)} of respondents.`);
+  /* the low-base caution is added once, by makeResult, from the answered base */
+  const warnings: string[] = [];
+  return makeResult(def, ds, {
+    tables: [
+      { id: "cards_by_pile", title: "Cards by pile (% of respondents)", columns: [{ key: "card", label: "Card" }, { key: "n", label: "n", type: "count" }, ...piles.map((p, pi) => ({ key: `p_${pi}`, label: p.label, type: "pct" as const, decimals: 1 }))],
+        rows: cards.map((c, i) => ({ card: c.label, n: byPile[i].n, ...Object.fromEntries(piles.map((_, pi) => [`p_${pi}`, byPile[i].pct[pi]])) })), base: { n: base.length } },
+      { id: "card_groups", title: `Suggested grouping (${groups.length} groups)`, columns: [{ key: "group", label: "Group" }, { key: "size", label: "Cards", type: "count" }, { key: "cards", label: "Cards in the group" }, { key: "agreement", label: "Average similarity %", type: "pct", decimals: 1 }, { key: "pile", label: "Most common pile" }],
+        rows: groups, notes: ["Groups come from average-linkage clustering of the similarity matrix, cut at the number of groups asked for. Average similarity is the mean, over the pairs in a group, of the share of respondents who put both cards in the same pile."] },
+      { id: "card_similarity", title: "Similarity matrix (% who put both cards in the same pile)", columns: [{ key: "card", label: "Card" }, ...cards.map((c, i) => ({ key: `c_${i}`, label: c.label, type: "pct" as const, decimals: 1 }))],
+        rows: cards.map((c, a) => ({ card: c.label, ...Object.fromEntries(cards.map((_, b) => [`c_${b}`, sim[a][b]])) })), base: { n: base.length } },
+    ],
+    chart: {
+      categories: cards.map((c) => c.label),
+      series: piles.map((p, pi) => ({ name: p.label, values: byPile.map((b) => b.pct[pi]) })),
+      matrix: { rows: cards.map((c) => c.label), columns: cards.map((c) => c.label), values: sim },
+      dendrogram: merges, valueFormat: "pct",
+    },
+    insights, warnings, recommendedCharts: ["dendrogram", "heatmap", "bar_stacked_100", "table"], variablesUsed: [v], totalCases, validN: base.length,
+  });
+}

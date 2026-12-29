@@ -114,7 +114,8 @@ export function adviseChart(
 ): ChartAdvice {
   const byName = new Map(variables.map((v) => [v.name, v]));
   const scales = firstVars(def).map((n) => scaleOf(byName.get(n)));
-  const scale: Scale = def.kind === "trend" ? "time" : scales.length === 0 ? "unknown" : scales.every((s) => s === scales[0]) ? scales[0] : scales.includes("multi") ? "multi" : "mixed";
+  /* a reaction timeline's categories are moments of a video, in order: time, like a trend */
+  const scale: Scale = def.kind === "trend" || def.kind === "reaction_timeline" ? "time" : scales.length === 0 ? "unknown" : scales.every((s) => s === scales[0]) ? scales[0] : scales.includes("multi") ? "multi" : "mixed";
   const batteryOrdinal = scales.filter((s) => s === "ordinal").length >= 2;
   const nCat = result.chart.categories?.length ?? 0, nSer = result.chart.series?.length ?? 0;
   const n = result.base.n ?? 0;
@@ -128,6 +129,14 @@ export function adviseChart(
   const bump = (t: ChartType, by: number) => adjust.set(t, (adjust.get(t) ?? 0) + by);
   const vetoed = new Set<ChartType>();
   const forbid = (types: ChartType[], why: string) => { for (const t of types) if (candidates.some((c) => c.type === t) && !vetoed.has(t)) { vetoed.add(t); veto(t, why); } };
+
+  /*
+   * AN INTERACTIVE QUESTION HAS ONE NATURAL PICTURE (December 2026): clicks are read on the image, reactions along
+   * the video's length, a sort as the tree of which cards go together. The shape-based pass sees only categories and series and
+   * would open on a grouped bar.
+   */
+  const OWN: Partial<Record<string, ChartType>> = { click_map: "click_map", reaction_timeline: "line", card_sort: "dendrogram" };
+  if (OWN[def.kind]) bump(OWN[def.kind]!, 200);
 
   if (scale === "multi") {
     forbid(PIE_LIKE, "answers overlap, so the parts do not make a whole");

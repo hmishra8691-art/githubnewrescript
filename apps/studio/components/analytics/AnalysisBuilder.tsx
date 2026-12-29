@@ -46,6 +46,8 @@ const ROLE_FOR_KIND: Record<AnalysisKind, VariableRole[]> = {
   sequential_monadic: ["scale", "numeric"], iat: ["numeric"], shelf: ["categorical", "multi"],
   /* Design Generators phase 2: the functional and dysfunctional grids (and the importance grid) */
   kano: ["complex", "categorical"],
+  /* December 2026: the interactive question types — the question itself is the variable */
+  click_map: ["complex"], reaction_timeline: ["complex"], card_sort: ["complex"],
   /* M7 */
   correspondence: ["categorical", "multi", "scale"], tree: ["categorical", "scale", "numeric"],
 };

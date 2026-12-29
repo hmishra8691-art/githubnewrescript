@@ -10,6 +10,7 @@ import { questionZooms, zoomParadataKey } from "./mediaZoom.js";
 import { beforeAfterKeys } from "./beforeAfter.js";
 import { ladderParadataKeys } from "./priceLadder.js";
 import { shelfParadataKeys } from "./shelf.js";
+import { clickAreasOf, OUTSIDE_AREA } from "./clickAreas.js";
 import {
   directChildLoops, directQuestionIdsInLoop, loopNodes, loopVariableNames, maxLoopIterations,
   possibleLoopItems, type LoopFlowNode,
@@ -354,6 +355,20 @@ export function questionVariables(
       for (let i = 1; i <= points; i++) {
         push({ name: `${q.variableName}_${i}_X`, label: `${q.code} — point ${i} X (%)`, dataType: "numeric" });
         push({ name: `${q.variableName}_${i}_Y`, label: `${q.code} — point ${i} Y (%)`, dataType: "numeric" });
+      }
+      {
+        /* areas of interest: ordinary coded variables a crosstab can read (clickAreas.ts) */
+        const areas = clickAreasOf(q);
+        for (const a of areas) {
+          push({ name: `${q.variableName}_A_${a.code}`, label: `${q.code} — clicked “${a.label}”`, dataType: "numeric", valueCodes: [0, 1], valueLabels: { 0: "Not clicked", 1: "Clicked" }, notes: "1 when any click fell inside the area." });
+        }
+        if (areas.length) {
+          push({
+            name: `${q.variableName}_FIRST`, label: `${q.code} — area of the first click`, dataType: "text",
+            valueCodes: [...areas.map((a) => a.code), OUTSIDE_AREA],
+            valueLabels: { ...Object.fromEntries(areas.map((a) => [a.code, a.label])), [OUTSIDE_AREA]: "Outside every area" },
+          });
+        }
       }
       break;
     }

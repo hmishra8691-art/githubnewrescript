@@ -1225,6 +1225,12 @@ const QuestionObject = z.object({
        * `mapTiles` is a slippy-map URL template ({z}/{x}/{y}); blank = the runtime's
        * default (OpenStreetMap — see its tile usage policy before fielding at scale).
        */
+      /**
+       * Image Hotspot: AREAS OF INTEREST drawn on the image — named rectangles in percentages of the image, the units
+       * the clicks are stored in. They read the stored clicks (engine clickAreas.ts): a 0/1 variable per area and
+       * the area of the first click. They can be changed after fieldwork; the clicks themselves never change.
+       */
+      areas: z.array(z.object({ code: z.string(), label: z.string().default(""), x: z.number(), y: z.number(), w: z.number(), h: z.number() })).max(30).optional(),
       geoMode: z.enum(["pin", "address", "radius"]).optional(),
       /**
        * Address mode: the countries the address suggestions stay inside, as

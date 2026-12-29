@@ -10,6 +10,7 @@ import { fnv1a } from "./metrics.js";
 import { computeBenchmarks, pageSeconds, questionSeconds, totalBenchmark, totalSeconds } from "./benchmarks.js";
 import { timingRules } from "./rules/timing.js";
 import { matrixRules, matrixSignature } from "./rules/matrix.js";
+import { interactiveRules } from "./rules/interactive.js";
 import { patternRules } from "./rules/pattern.js";
 import { attentionRules, attentionResult, consistencyRules, stateFor } from "./rules/attention.js";
 import { logicRules } from "./rules/logic.js";
@@ -301,6 +302,7 @@ export function assess(input: QualityInput): QualityAssessment {
   if (config.enabled) {
     drafts.push(...timingRules(ctx));
     drafts.push(...matrixRules(ctx));
+    drafts.push(...interactiveRules(ctx));
     drafts.push(...patternRules(ctx));
     drafts.push(...attentionRules(ctx));
     drafts.push(...consistencyRules(ctx));

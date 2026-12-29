@@ -59,7 +59,9 @@ export type AnalysisKind =
   /* advanced models (2026-10-18): hierarchical Bayes, latent class, structural equations */
   | "hb" | "lca" | "sem" | "iat" | "sequential_monadic" | "shelf" | "kano"
   /* M7 (2026-12-03): a map of a crosstab, and a CHAID-style segmentation tree */
-  | "correspondence" | "tree";
+  | "correspondence" | "tree"
+  /* December 2026 audit, P0: results for the interactive question types that analytics could not read */
+  | "click_map" | "reaction_timeline" | "card_sort";
 
 export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string; description: string }[] = [
   { kind: "descriptive", label: "Descriptive", group: "Basics", description: "Frequencies, means, medians, spread, percentiles and confidence intervals" },
@@ -79,6 +81,9 @@ export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string;
   { kind: "gap", label: "Importance × Performance", group: "Choice", description: "Gaps, opportunity scores and the priority matrix" },
   { kind: "sequential_monadic", label: "Sequential monadic", group: "Choice", description: "Concepts rated by every respondent: within-respondent tests (paired t / Friedman, Holm) and the order effect from the stored order" },
   { kind: "iat", label: "IAT D-score", group: "Choice", description: "Implicit association: the per-respondent D-score (improved algorithm, D600) — mean, t against 0, strength bands" },
+  { kind: "click_map", label: "Click map", group: "Interactive", description: "Where respondents clicked on an image: respondents and clicks per area of interest, first clicks, and a density map" },
+  { kind: "reaction_timeline", label: "Reaction timeline", group: "Interactive", description: "When respondents reacted to a video: reactions over time and the peak moment per reaction" },
+  { kind: "card_sort", label: "Card sort", group: "Interactive", description: "Which cards go together: cards by pile, the similarity matrix, a dendrogram and a suggested grouping" },
   { kind: "shelf", label: "Shelf test", group: "Choice", description: "Share of choice per product on a shelf image, second choice, products examined and time to find" },
   { kind: "kano", label: "Kano model", group: "Choice", description: "Must-be, performance, attractive and indifferent features from functional / dysfunctional pairs, with Better / Worse coefficients" },
   { kind: "pricing", label: "Pricing", group: "Choice", description: "Van Westendorp price sensitivity and Gabor-Granger demand" },
@@ -176,6 +181,17 @@ export interface ChartData {
   words?: { text: string; value: number; sentiment?: number }[];
   kpis?: { label: string; value: number | string; delta?: number; unit?: string; target?: number }[];
   dendrogram?: { left: number; right: number; height: number; size: number }[];
+  /**
+   * A click map (Image Hotspot): the image, the clicks as percentages of it, the areas of interest with the share
+   * of respondents who clicked in each, and a density grid (row 0 at the top). `sampled` = the points are a
+   * sample for drawing; the grid and the tables count every click.
+   */
+  clickmap?: {
+    imageUrl?: string;
+    points: { x: number; y: number; first?: boolean }[];
+    areas: { code: string; label: string; x: number; y: number; w: number; h: number; pct: number | null }[];
+    grid: number[][]; respondents: number; clicks: number; sampled?: boolean;
+  };
   /** factor analysis: one score per case (dataset order) and factor — for an export or a segment; null where a case lacked an item */
   scores?: { factors: string[]; values: (number | null)[][] };
   valueFormat?: "pct" | "number" | "score";
@@ -273,7 +289,7 @@ export type ChartType =
   // segmentation
   | "segment_size" | "segment_comparison" | "segment_profile" | "segment_heatmap" | "segment_bubble"
   // advanced
-  | "sankey" | "alluvial" | "treemap" | "sunburst" | "dendrogram" | "chord" | "network" | "parallel_coordinates" | "waterfall" | "marimekko"
+  | "click_map" | "sankey" | "alluvial" | "treemap" | "sunburst" | "dendrogram" | "chord" | "network" | "parallel_coordinates" | "waterfall" | "marimekko"
   // geographic
   | "map_country" | "map_state" | "choropleth" | "map_bubble" | "map_heat"
   // text

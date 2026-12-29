@@ -253,6 +253,58 @@ export const RULES: RuleDef[] = [
   },
 
   /* ------------------------------------------------------------ pattern */
+  /*
+   * CHECKS WRITTEN FOR A QUESTION TYPE (December 2026 audit, P0; rules/interactive.ts): ranking, constant sum,
+   * choice tasks, image clicks, video reactions and recordings — none of which a general rule looked inside.
+   */
+  {
+    id: "ranking.display_order", category: "pattern", title: "Ranking left in the listed order",
+    description: "Ranking questions returned in exactly the order the items were listed. Questions with a shuffled list are not checked.",
+    defaultSeverity: "medium", riskPoints: 12, qualityPenalty: 15, enabledIn: ALL,
+    params: [p("minItems", "Only rankings of at least this many items", lvl(5, 4, 4, 3), "items"), p("minQuestions", "Counts toward the verdict from this many ranking questions, all in listed order", lvl(3, 2, 2, 2), "questions")],
+  },
+  {
+    id: "allocation.lazy", category: "pattern", title: "Constant sum on one item or split evenly",
+    description: "Every constant-sum question answered with all points on one item, or with an exactly even split.",
+    defaultSeverity: "medium", riskPoints: 10, qualityPenalty: 12, enabledIn: ALL,
+    params: [p("minQuestions", "Counts toward the verdict from this many allocation questions, all answered that way", lvl(3, 2, 2, 2), "questions")],
+  },
+  {
+    id: "choice.same_position", category: "pattern", title: "Same position in every choice task",
+    description: "In a conjoint or MaxDiff exercise, the same position on the screen was chosen in nearly every task. MaxDiff is checked when its design has one version.",
+    defaultSeverity: "high", riskPoints: 22, qualityPenalty: 25, enabledIn: ALL,
+    params: [p("minTasks", "Only exercises with at least this many answered tasks", lvl(8, 6, 6, 5), "tasks"), p("sameShare", "Share of tasks in one position at or above this", lvl(1, 0.9, 0.85, 0.8))],
+  },
+  {
+    id: "choice.always_none", category: "pattern", title: "“None” in every conjoint task",
+    description: "The none option was chosen in every task. Possibly a real refusal of the category; the respondent contributes nothing to the utilities.",
+    defaultSeverity: "low", riskPoints: 6, qualityPenalty: 10, enabledIn: ALL, role: "informational",
+    params: [p("minTasks", "Only exercises with at least this many answered tasks", lvl(8, 6, 6, 5), "tasks")],
+  },
+  {
+    id: "click.repeated_point", category: "pattern", title: "Every image click on one spot",
+    description: "All clicks of an image question on one point, or the same point clicked first on several different images.",
+    defaultSeverity: "medium", riskPoints: 14, qualityPenalty: 15, enabledIn: ALL,
+    params: [p("tolerance", "Clicks within this distance count as one spot", lvl(0.5, 1, 1.5, 2), "% of the image"), p("minClicks", "Within one image, from this many clicks", lvl(4, 3, 3, 2), "clicks"), p("minQuestions", "Across images, from this many click questions", lvl(3, 2, 2, 2), "questions")],
+  },
+  {
+    id: "click.dead_centre", category: "bot", title: "Click on the exact centre of an image",
+    description: "A click within a fraction of a percent of the image's centre, which is where a script clicks an element.",
+    defaultSeverity: "high", riskPoints: 18, qualityPenalty: 15, enabledIn: STD_UP,
+    params: [p("tolerance", "Distance from the centre", lvl(0.1, 0.15, 0.2, 0.3), "% of the image"), p("minQuestions", "Counts toward the verdict from this many images", lvl(3, 2, 2, 1), "questions")],
+  },
+  {
+    id: "media.rapid_taps", category: "interaction", title: "Burst of video reactions",
+    description: "Many reactions inside one second of a video — tapping, not reacting.",
+    defaultSeverity: "medium", riskPoints: 10, qualityPenalty: 12, enabledIn: ALL,
+    params: [p("burst", "Reactions within one second at or above this", lvl(8, 6, 5, 4), "reactions")],
+  },
+  {
+    id: "recording.empty", category: "open_end", title: "Empty recorded answer",
+    description: "A video or audio answer too small to hold an answer, or whose automatic transcript is empty.",
+    defaultSeverity: "medium", riskPoints: 12, qualityPenalty: 20, enabledIn: ALL,
+    params: [p("minKb", "Recordings smaller than this", lvl(4, 8, 12, 20), "KB")],
+  },
   {
     id: "pattern.low_entropy", category: "pattern", title: "Low response entropy",
     description: "Across all closed questions the same option position is chosen far more than chance.",
