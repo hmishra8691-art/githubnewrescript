@@ -6,7 +6,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 ## Base types
 
-40 base types. The response model says what the stored answer is; the export columns follow from it (see *Data and exports*).
+41 base types. The response model says what the stored answer is; the export columns follow from it (see *Data and exports*).
 
 | type | label | category | response model | features |
 |---|---|---|---|---|
@@ -44,6 +44,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `maxdiff_task` | MaxDiff tasks | special | `tasks` | design |
 | `annotation` | Image annotation | media | `coordinates` | — |
 | `media_timeline` | Media timeline reactions | media | `coordinates` | options |
+| `text_highlight` | Text highlighter (marked words, tags, comments) | text | `coordinates` | options |
 | `upload` | File upload | media | `media` | — |
 | `repeating_group` | Repeating form | text | `fields` | rows |
 | `experiment` | Experiment arm | special | `derived` | — |
@@ -53,7 +54,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 ## Variants by family
 
-179 variants in 31 families. *retired → X* means the variant is hidden from the picker but still renders (use X for new questions); *preset of X* means it is X with defaults applied; *withdrawn* means it can no longer be chosen for a new question, while every question that already has it keeps working unchanged.
+180 variants in 31 families. *retired → X* means the variant is hidden from the picker but still renders (use X for new questions); *preset of X* means it is X with defaults applied; *withdrawn* means it can no longer be chosen for a new question, while every question that already has it keeps working unchanged.
 
 ### Single Select (`single_select`)
 
@@ -102,6 +103,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 | variant | name | base type | capabilities | validations | notes |
 |---|---|---|---|---|---|
+| `text.highlighter` | Text Highlighter | `text_highlight` | options, min_max_selections | required, min_selections, max_selections | renderer texthighlight |
 | `text.single_line` | Single-Line Text | `open_text` | speech_input | required, min_length, max_length, length_range, pattern, email, phone, url, zip, us_state, date_format, number_only, text_only, custom_expression | — |
 | `text.multi_line` | Multi-Line Text | `long_text` | speech_input | required, min_length, max_length, length_range, pattern, email, phone, url, zip, us_state, date_format, number_only, text_only, custom_expression | — |
 | `text.essay` | Essay / Long Text | `long_text` | — | required, min_length, max_length, length_range, pattern, email, phone, url, zip, us_state, date_format, number_only, text_only, custom_expression | preset of text.multi_line |

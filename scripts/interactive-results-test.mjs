@@ -12,6 +12,7 @@ import { chromium } from "./lib/playwright.mjs";
 import assert from "node:assert/strict";
 import { SurveyDefinition } from "../packages/schema/dist/index.js";
 import { makeFakeAnalytics } from "./lib/fakeAnalytics.mjs";
+import { passageTokens } from "../packages/engine/dist/index.js";
 import { axTab } from "./lib/axNav.mjs";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
@@ -23,6 +24,7 @@ const ok = (m) => { n++; console.log(`  ok   ${m}`); };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR42mNkYPhfz8DAwAAABQABAGmYpAAAAABJRU5ErkJggg==", "base64");
 const IMG = `${STUDIO}/__test/ad.png`;
 
+const PASSAGE = "Our new oat bar is baked fresh every morning. It has 40% less sugar! Would you try it?";
 const def = SurveyDefinition.parse({
   meta: { id: "s", code: "INT", title: "Interactive study", version: "1.0" },
   questions: [
@@ -32,8 +34,10 @@ const def = SurveyDefinition.parse({
     { id: "v", code: "V", variableName: "V", type: "media_timeline", variant: "media.video_timeline", text: "React to the ad", options: [{ code: "like", label: "Like" }, { code: "dislike", label: "Dislike" }] },
     { id: "c", code: "C", variableName: "C", type: "matrix_single", variant: "card.sortable", text: "Sort the foods",
       rows: [{ code: "a", label: "Apples" }, { code: "b", label: "Bananas" }, { code: "k", label: "Kale" }, { code: "s", label: "Spinach" }], options: [{ code: 1, label: "Fruit" }, { code: 2, label: "Vegetables" }] },
+    { id: "t", code: "T", variableName: "T", type: "text_highlight", variant: "text.highlighter", text: "Mark what stands out", settings: { passage: PASSAGE },
+      options: [{ code: "like", label: "Like", meta: { valence: 1 } }, { code: "dislike", label: "Dislike", meta: { valence: -1 } }] },
   ],
-  flow: [{ type: "page", id: "p1", questionIds: ["g", "h", "v", "c"] }, { type: "end", id: "e1", status: "complete" }],
+  flow: [{ type: "page", id: "p1", questionIds: ["g", "h", "v", "c", "t"] }, { type: "end", id: "e1", status: "complete" }],
 });
 const row = (i, answers) => ({ id: `r${i}`, session_id: `s${i}`, respondent_code: `R${i}`, status: "complete", is_test: false, started_at: "2026-12-01T10:00:00Z", completed_at: "2026-12-01T10:05:00Z", answers, calculated: {}, embedded: {}, flags: [] });
 const rows = [
@@ -49,6 +53,13 @@ const rows = [
   row(10, { g: 2, v: [{ t: 3, code: "like" }] }),
 ];
 
+/* the highlighter answers of the unit suite (highlight.test.ts): eight against the current text, two of them "nothing stands out" */
+{
+  const hh = passageTokens(def.questions.find((q) => q.id === "t")).hash;
+  const L = (s, e, note) => ({ s, e, tag: "like", ...(note ? { note } : {}) }), X = (s, e, note) => ({ s, e, tag: "dislike", ...(note ? { note } : {}) });
+  const marks = [[L(5, 6, "sounds real"), X(11, 13)], [L(5, 8)], [L(6, 6), L(12, 13)], [X(11, 13, "what does 40% of nothing mean")], [L(2, 3)], [L(12, 13), X(14, 17)], null, null];
+  marks.forEach((m, i) => { rows[i].answers.t = m ? { h: hh, marks: m } : { h: hh, marks: [], none: true }; });
+}
 const fake = makeFakeAnalytics({ def, rows, survey: SURVEY });
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 1100 } });
@@ -76,8 +87,8 @@ const run = async (kind, name, variable) => {
 console.log("\nCLICK MAP — Image Hotspot");
 await page.click('[data-testid="ax-quick-analysis"]');
 await page.waitForSelector('[data-testid="ax-builder"]');
-for (const k of ["click_map", "reaction_timeline", "card_sort"]) assert.ok(await page.$(`[data-testid="ax-kind-${k}"]`), `${k} is not offered in the builder`);
-ok("the builder offers Click map, Reaction timeline and Card sort");
+for (const k of ["click_map", "reaction_timeline", "card_sort", "text_highlight"]) assert.ok(await page.$(`[data-testid="ax-kind-${k}"]`), `${k} is not offered in the builder`);
+ok("the builder offers Click map, Reaction timeline, Card sort and Highlighted text");
 await run("click_map", "Ad clicks", "H · ");
 await page.waitForSelector('[data-testid="ax-chart"][data-chart-type="click_map"]');
 ok("the result opens on the click map, not a bar chart");
@@ -165,6 +176,37 @@ await shot("card-sort-matrix");
 await page.click('[data-testid="ax-chart-bar_stacked_100"]');
 await page.waitForSelector('[data-testid="ax-chart"][data-chart-type="bar_stacked_100"]');
 ok("and the cards-by-pile view is a stacked bar");
+
+await page.click('[data-testid="ax-save"]'); await page.waitForSelector('[data-testid="ax-msg"]:has-text("Analysis saved")');
+
+console.log("\nHIGHLIGHTED TEXT — Text Highlighter");
+await run("text_highlight", "Concept text", "T · ");
+await page.waitForSelector('[data-testid="ax-chart"][data-chart-type="text_map"]');
+await page.waitForSelector('[data-testid="text-map"]');
+const drawn = await page.$$eval('[data-testid="text-map-word"]', (els) => els.map((e) => ({ t: e.querySelector("text").textContent, pct: Number(e.getAttribute("data-pct")), fill: e.querySelector("rect")?.getAttribute("fill") ?? null })));
+assert.equal(drawn.length, 18, "every word of the passage is drawn");
+assert.equal(drawn.map((d) => d.t).join(" "), "Our new oat bar is baked fresh every morning It has 40 less sugar Would you try it");
+const at = (w) => drawn.find((d) => d.t === w);
+assert.equal(at("fresh").pct, 37.5); assert.equal(at("sugar").pct, 50); assert.equal(at("Our").pct, 0);
+assert.equal(at("Our").fill, null, "a word nobody marked is shaded");
+assert.match(at("fresh").fill, /^rgba\(22,163,74/, "“fresh”, liked only, is not green");
+assert.match(at("try").fill, /^rgba\(220,38,38/, "“try”, disliked only, is not red");
+assert.match(at("sugar").fill, /^rgba\(107,114,128/, "“sugar”, liked and disliked equally, is not grey");
+assert.match(await text('[data-testid="text-map-legend"]'), /n = 8 · most marked word 50%/);
+ok("the result opens on the passage itself: 18 words, liked words green, disliked red, contested grey, unmarked plain");
+await shot("text-map");
+await tab("Tables");
+const ht = await text('[data-testid="ax-result"]');
+assert.match(ht, /Highlights by sentence/);
+assert.match(ht, /Net \(liked − disliked\)/);
+assert.match(ht, /Most highlighted words/);
+assert.match(ht, /what does 40% of nothing mean/);
+assert.match(ht, /Comments on highlights/);
+ok("the tables give sentences with net, the most highlighted words, and the comments with the words they are about");
+await tab("Chart");
+await page.click('[data-testid="ax-chart-bar_horizontal"]');
+await page.waitForSelector('[data-testid="ax-chart"][data-chart-type="bar_horizontal"]');
+ok("the same result reads as bars by sentence");
 
 assert.deepEqual(errors, [], "the page raised errors");
 ok("no page errors");

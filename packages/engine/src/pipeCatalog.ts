@@ -78,7 +78,7 @@ const NUMBER_Q = new Set(["numeric", "slider", "nps", "calculated"]);
 const TEXT_Q = new Set(["open_text", "long_text", "single_line", "text", "hidden", "embedded_data", "email", "phone"]);
 const MATRIX = new Set(["matrix_single", "matrix_multi", "matrix_numeric", "matrix_text", "matrix_dropdown"]);
 const RANK = new Set(["ranking", "image_ranking"]);
-const NO_PIPE = new Set(["html", "conjoint_task", "maxdiff_task", "acbc_task", "annotation", "media_timeline", "upload", "video_interview", "custom_component", "custom_table", "repeating_group", "hotspot"]);
+const NO_PIPE = new Set(["html", "conjoint_task", "maxdiff_task", "acbc_task", "annotation", "media_timeline", "text_highlight", "upload", "video_interview", "custom_component", "custom_table", "repeating_group", "hotspot"]);
 
 /** the variables a question stores — the dictionary's own names */
 const variableLister = (q: Question) => questionVariables(q).filter((v) => !v.hidden);

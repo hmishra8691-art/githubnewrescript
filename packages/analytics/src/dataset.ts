@@ -117,7 +117,7 @@ export interface Dataset {
 const SCALE_TYPES = new Set(["slider", "nps", "matrix_numeric"]);
 const NUMERIC_TYPES = new Set(["numeric", "numeric_list", "allocation", "slider", "nps", "calculated", "matrix_numeric"]);
 const TEXT_TYPES = new Set(["open_text", "long_text", "text_list", "matrix_text"]);
-const COMPLEX_TYPES = new Set(["conjoint_task", "maxdiff_task", "acbc_task", "hotspot", "annotation", "media_timeline", "upload", "repeating_group", "custom_component", "custom_table"]);
+const COMPLEX_TYPES = new Set(["conjoint_task", "maxdiff_task", "acbc_task", "hotspot", "annotation", "media_timeline", "text_highlight", "upload", "repeating_group", "custom_component", "custom_table"]);
 
 function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
   if (v.responseType === "system") return "system";
@@ -132,9 +132,11 @@ function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
    * area are coded variables, and a video question's reaction counts are numbers: a crosstab, a test and a filter
    * read them like any other. Only the raw coordinates and the JSON stay "complex".
    */
-  if (t === "hotspot" || t === "media_timeline" || t === "annotation") {
+  if (t === "hotspot" || t === "media_timeline" || t === "annotation" || t === "text_highlight") {
     if (v.valueCodes.length) return "categorical";
     if (v.dataType === "numeric" && !/_\d+_[XY]$/.test(v.name)) return "numeric";
+    /* a highlighter's marked words and its comments are text a theme or sentiment analysis can read */
+    if (t === "text_highlight" && v.dataType === "text" && !v.name.endsWith("_JSON")) return "text";
   }
   if (COMPLEX_TYPES.has(t)) return "complex";
   if (v.dataType === "date" || v.dataType === "time") return "date";
@@ -236,7 +238,7 @@ export function variableMetadata(def: SurveyDefinition): VariableMeta[] {
     const isMulti = q.type === "multi_select" || q.type === "multi_dropdown" || (q.type === "image_select" && ((q.settings?.maxSelections ?? 1) as number) > 1);
     const isBattery = q.type === "ranking" || q.type === "image_ranking" || q.type === "allocation" || q.type.startsWith("matrix_") || q.type === "composite";
     /* an interactive question (clicks, video reactions) is picked by its own name for its own analysis */
-    const isInteractive = q.type === "hotspot" || q.type === "media_timeline";
+    const isInteractive = q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight";
     if (!isMulti && !isBattery && !isInteractive) continue;
     heads.push({ at: first, meta: {
       name: q.variableName, label: `${q.code} — ${strip(q.text)}`, role: isMulti ? "multi" : "complex", questionId: q.id, questionCode: q.code, questionType: q.type,

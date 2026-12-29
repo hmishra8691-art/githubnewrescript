@@ -70,6 +70,7 @@ const CATEGORIES: Record<string, QuestionTypePlugin["category"]> = {
   maxdiff_task: "special",
   annotation: "media",
   media_timeline: "media",
+  text_highlight: "text",
   upload: "media",
   repeating_group: "text",
   experiment: "special",
@@ -113,6 +114,7 @@ const LABELS: Record<string, string> = {
   maxdiff_task: "MaxDiff tasks",
   annotation: "Image annotation",
   media_timeline: "Media timeline reactions",
+  text_highlight: "Text highlighter (marked words, tags, comments)",
   upload: "File upload",
   repeating_group: "Repeating form",
   experiment: "Experiment arm",
@@ -130,7 +132,7 @@ function featuresFor(type: string): QuestionTypePlugin["features"] {
     || type === "numeric_list" || type === "text_list" || type === "repeating_group";
   const hasColumns = type.startsWith("matrix") || type === "composite" || type === "custom_table";
   return {
-    options: hasOptions || type.startsWith("matrix") || type === "media_timeline",
+    options: hasOptions || type.startsWith("matrix") || type === "media_timeline" || type === "text_highlight",
     rows: hasRows,
     columns: hasColumns,
     numericBounds: ["numeric", "slider", "nps", "matrix_numeric", "allocation"].includes(type),

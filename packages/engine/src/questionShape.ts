@@ -86,6 +86,9 @@ const SETTING_GROUPS = {
   upload: ["accept", "maxSizeMb", "maxFiles"],
   drawing: ["tools", "penColor", "penWidth"],
   timeline: ["timelineMode"],
+  /* Image Hotspot's areas of interest, and the Text Highlighter's passage and behaviour (clickAreas.ts, textHighlight.ts) */
+  click_areas: ["areas"],
+  highlight: ["passage", "highlightUnit", "highlightNotes", "highlightNone"],
   date_window: ["minDate", "maxDate", "timeSlots", "disabledWeekdays", "minYear", "maxYear"],
   speech: ["speechInput", "speechLang"],
   derived: ["expression", "arms"],
@@ -148,6 +151,7 @@ const SETTING_LABEL: Record<string, string> = {
   saveTranscript: "Save transcript",
   geoMode: "Map mode", mapCenter: "Map centre", mapZoom: "Map zoom",
   addressCountries: "Address countries",
+  areas: "Areas of interest", passage: "Passage", highlightUnit: "Highlight unit", highlightNotes: "Comments on highlights", highlightNone: "“Nothing stands out” choice",
   allowGeolocation: "Use my location", radiusMinM: "Minimum radius",
   radiusMaxM: "Maximum radius", radiusDefaultM: "Default radius", mapTiles: "Map tiles",
   multiRegion: "Several regions",
@@ -248,7 +252,7 @@ export const SHAPES: Record<ResponseModel, ShapeSpec> = {
   coordinates: {
     label: "points on a stimulus",
     axes: ["options"],
-    groups: ["drawing", "timeline", "selection_count"],
+    groups: ["drawing", "timeline", "selection_count", "click_areas", "highlight"],
   },
   geo: { label: "a place", axes: [], groups: ["geo"] },
   derived: { label: "a derived value", axes: ["options"], groups: ["derived", "placeholder"] },

@@ -1625,3 +1625,21 @@ table.rs-md tbody tr:has(input:checked) td.rowlabel { font-weight: 600; }
 .rs-zoom-btn.rs-zoom-btn-auto { right: auto; min-width: 0; min-height: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .rs-magnifier.rs-magnifier-fixed { position: fixed; z-index: 10001; }
 img[data-rs-zoom="hover-magnifier"] { cursor: zoom-in; }
+
+/* ------------------------------------------------------------ text highlighter */
+.rs-hl-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.rs-hl-tag { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; min-height: 44px; border-radius: 999px; border: 2px solid var(--rs-border); background: var(--rs-surface); font-size: 14px; cursor: pointer; }
+.rs-hl-tag.on { border-color: var(--rs-hl-c); font-weight: 600; }
+.rs-hl-swatch { width: 14px; height: 14px; border-radius: 4px; background: var(--rs-hl-c); }
+.rs-hl-text { font-size: 17px; line-height: 2.1; margin: 0; white-space: pre-wrap; user-select: none; -webkit-user-select: none; }
+.rs-hl-text.is-none { opacity: .55; }
+.rs-hl-w { padding: 3px 1px; border-radius: 4px; cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.rs-hl-w:hover { box-shadow: inset 0 -2px 0 var(--rs-border); }
+.rs-hl-w:focus-visible { outline: 2px solid var(--rs-primary); outline-offset: 1px; }
+.rs-hl-w.on { background: color-mix(in srgb, var(--rs-hl-c) 30%, transparent); box-shadow: inset 0 -2px 0 var(--rs-hl-c); }
+.rs-hl-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; min-height: 32px; }
+.rs-hl-notes { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rs-hl-notes li { display: flex; flex-direction: column; gap: 4px; }
+.rs-hl-quote { font-size: 13.5px; border-left: 3px solid var(--rs-hl-c); padding-left: 8px; }
+.rs-hl-none { display: flex; align-items: center; gap: 8px; margin-top: 12px; min-height: 44px; font-size: 15px; cursor: pointer; }
+@media (max-width: 480px) { .rs-hl-text { font-size: 18px; line-height: 2.3; } }

@@ -11,7 +11,7 @@ import { onePerPicture } from "./chartPictures.js";
 
 export interface ChartRecommendation { type: ChartType; score: number; reason: string; family: ChartFamily }
 
-export const CHART_CATALOG: { type: ChartType; family: ChartFamily; label: string; description: string; needs: ("categories" | "series" | "matrix" | "points" | "kpis" | "words" | "tree" | "dendrogram" | "nodes" | "clickmap")[] }[] = [
+export const CHART_CATALOG: { type: ChartType; family: ChartFamily; label: string; description: string; needs: ("categories" | "series" | "matrix" | "points" | "kpis" | "words" | "tree" | "dendrogram" | "nodes" | "clickmap" | "textmap")[] }[] = [
   { type: "bar_vertical", family: "bar", label: "Vertical bar", description: "One value per category", needs: ["categories", "series"] },
   { type: "bar_horizontal", family: "bar", label: "Horizontal bar", description: "Ranked categories, long labels", needs: ["categories", "series"] },
   { type: "bar_grouped", family: "bar", label: "Grouped bar", description: "Compare series side by side", needs: ["categories", "series"] },
@@ -93,6 +93,7 @@ export const CHART_CATALOG: { type: ChartType; family: ChartFamily; label: strin
   { type: "treemap", family: "advanced", label: "Treemap", description: "Hierarchical shares", needs: ["tree"] },
   { type: "sunburst", family: "advanced", label: "Sunburst", description: "Hierarchical rings", needs: ["tree"] },
   { type: "dendrogram", family: "advanced", label: "Dendrogram", description: "Hierarchical clustering tree", needs: ["dendrogram"] },
+  { type: "text_map", family: "text", label: "Highlighted text", description: "The passage shaded by how many marked each word", needs: ["textmap"] },
   { type: "click_map", family: "advanced", label: "Click map", description: "Clicks and density over the image, with areas of interest", needs: ["clickmap"] },
   { type: "chord", family: "advanced", label: "Chord", description: "Relationships between groups", needs: ["nodes"] },
   { type: "network", family: "advanced", label: "Network", description: "Nodes and links", needs: ["nodes"] },
@@ -148,7 +149,7 @@ export const CHART_FAMILIES: { family: ChartFamily; label: string }[] = [
 
 export function chartsAvailable(result: AnalysisResult): ChartType[] {
   const d = result.chart;
-  const has = { categories: !!d.categories?.length, series: !!d.series?.length, matrix: !!d.matrix, points: !!d.points?.length, kpis: !!d.kpis?.length, words: !!d.words?.length, tree: !!d.tree?.length, dendrogram: !!d.dendrogram?.length, nodes: !!d.nodes?.length, clickmap: !!d.clickmap };
+  const has = { categories: !!d.categories?.length, series: !!d.series?.length, matrix: !!d.matrix, points: !!d.points?.length, kpis: !!d.kpis?.length, words: !!d.words?.length, tree: !!d.tree?.length, dendrogram: !!d.dendrogram?.length, nodes: !!d.nodes?.length, clickmap: !!d.clickmap, textmap: !!d.textmap };
   return CHART_CATALOG.filter((c) => c.needs.every((n) => has[n])).map((c) => c.type);
 }
 
@@ -190,6 +191,7 @@ export function recommendCharts(result: AnalysisResult, limit = 6, opts: { alias
   if (d.tree?.length) add("treemap", 50, "Hierarchical shares");
   if (d.dendrogram?.length) add("dendrogram", 65, "Hierarchical clustering merges");
   if (d.clickmap) add("click_map", 95, "Clicks are read on the image they were made on");
+  if (d.textmap) add("text_map", 95, "Highlights are read on the text they were made on");
   if (d.nodes?.length) add("network", 50, "Nodes and links"), add("sankey", 45, "Flows between nodes");
   add("table", 20, "The exact numbers");
   const best = new Map<ChartType, ChartRecommendation>();

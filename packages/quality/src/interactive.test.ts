@@ -4,6 +4,7 @@ import { SurveyDefinition } from "@rescript/schema";
 import { assess } from "./engine.js";
 import { RULES } from "./catalogue.js";
 import { chosenPositions } from "./rules/interactive.js";
+import { passageTokens } from "@rescript/engine";
 import type { ResponseRecord } from "./types.js";
 
 const items = (n: number) => Array.from({ length: n }, (_, i) => ({ code: String(i + 1), label: `Item ${i + 1}` }));
@@ -29,9 +30,10 @@ const def = (strictness = "standard") => SurveyDefinition.parse({
     { id: "h1", code: "H1", variableName: "H1", type: "hotspot", text: "Click", settings: { maxSelections: 5 } },
     { id: "h2", code: "H2", variableName: "H2", type: "hotspot", text: "Click", settings: { maxSelections: 1 } },
     { id: "v1", code: "V1", variableName: "V1", type: "media_timeline", text: "React", options: [{ code: "like", label: "Like" }] },
+    { id: "hl", code: "HL", variableName: "HL", type: "text_highlight", variant: "text.highlighter", text: "Mark", settings: { passage: "Our new oat bar is baked fresh every morning. It has 40% less sugar! Would you try it?" }, options: [{ code: "like", label: "Like" }] },
     { id: "rec", code: "REC", variableName: "REC", type: "upload", variant: "media.video_recording", text: "Tell us" },
   ],
-  flow: [{ type: "page", id: "p", questionIds: ["r1", "r2", "r3", "a1", "a2", "cbc", "md", "h1", "h2", "v1", "rec"] }, { type: "end", id: "e", status: "complete" }],
+  flow: [{ type: "page", id: "p", questionIds: ["r1", "r2", "r3", "a1", "a2", "cbc", "md", "h1", "h2", "v1", "hl", "rec"] }, { type: "end", id: "e", status: "complete" }],
 });
 
 const resp = (answers: Record<string, unknown>): ResponseRecord => ({ sessionId: "s-1234567890abcdef", status: "complete", answers, startedAt: "2026-12-01T10:00:00Z", completedAt: "2026-12-01T10:20:00Z" });
@@ -48,9 +50,9 @@ const CAREFUL = {
   v1: [{ t: 2, code: "like" }, { t: 9, code: "like" }, { t: 21, code: "like" }],
   rec: [{ url: "x", name: "a.webm", size: 900_000, transcript: { text: "I liked the colours a lot.", source: "provider" } }],
 };
-const NEW = ["ranking.display_order", "allocation.lazy", "choice.same_position", "choice.always_none", "click.repeated_point", "click.dead_centre", "media.rapid_taps", "recording.empty"];
+const NEW = ["ranking.display_order", "allocation.lazy", "choice.same_position", "choice.always_none", "click.repeated_point", "click.dead_centre", "media.rapid_taps", "recording.empty", "highlight.everything"];
 
-test("the eight rules are in the catalogue, each with a description and its parameters", () => {
+test("the nine rules are in the catalogue, each with a description and its parameters", () => {
   for (const id of NEW) { const r = RULES.find((x) => x.id === id); assert.ok(r, `${id} is not in the catalogue`); assert.ok(r!.description.length > 30); }
   assert.equal(new Set(RULES.map((r) => r.id)).size, RULES.length, "a rule id is used twice");
 });
@@ -138,6 +140,15 @@ test("recordings: too small, or transcribed to nothing; a manual or missing tran
   assert.equal(find({ ...CAREFUL, rec: [{ url: "x", name: "a.webm", size: 900_000, transcript: { text: "", source: "none" } }] }, "recording.empty"), undefined, "not transcribed is not silent");
   assert.equal(find({ ...CAREFUL, rec: [{ url: "x", name: "a.webm", size: 900_000 }] }, "recording.empty"), undefined);
   assert.equal(find({ ...CAREFUL, rec: undefined }, "recording.empty"), undefined, "no answer is not an empty recording");
+});
+
+test("highlighter: nearly the whole passage marked; a few phrases, “nothing stands out” and an answer to an earlier text are left alone", () => {
+  const hq = def().questions.find((q) => q.id === "hl")!;
+  const h = passageTokens(hq).hash;                      // 18 words
+  assert.match(find({ ...CAREFUL, hl: { h, marks: [{ s: 0, e: 8, tag: "like" }, { s: 9, e: 13, tag: "like" }, { s: 14, e: 16, tag: "like" }] } }, "highlight.everything")!.observed, /94% of the text highlighted in HL/);
+  assert.equal(find({ ...CAREFUL, hl: { h, marks: [{ s: 5, e: 6, tag: "like" }, { s: 11, e: 13, tag: "like" }] } }, "highlight.everything"), undefined);
+  assert.equal(find({ ...CAREFUL, hl: { h, marks: [], none: true } }, "highlight.everything"), undefined);
+  assert.equal(find({ ...CAREFUL, hl: { h: "0badc0de", marks: [{ s: 0, e: 17, tag: "like" }] } }, "highlight.everything"), undefined, "marks against an earlier text are not judged");
 });
 
 test("each rule can be switched off, and none runs when quality is off", () => {

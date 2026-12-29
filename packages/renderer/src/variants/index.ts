@@ -32,6 +32,7 @@ import "./gamified";
 import "./experimental";
 import "./conversational";
 import "./geo";
+import "./highlight";
 import "./interview";
 import "./conjoint";
 import "./acbc";

@@ -507,6 +507,7 @@ export const ACTION_TYPES: Record<string, string> = {
   image_select: "single_select.image", image_choice: "single_select.image", image_multi_select: "multi_select.image", image_ranking: "ranking.image",
   hotspot: "hotspot.click", heatmap: "hotspot.click", annotation: "image.annotation", image_annotation: "image.annotation",
   media_timeline: "media.video_timeline", video_timeline: "media.video_timeline",
+  text_highlight: "text.highlighter", text_highlighter: "text.highlighter", highlighter: "text.highlighter", text_tagging: "text.highlighter", text_annotation: "text.highlighter",
   calculated: "calculated.value", calculation: "calculated.value", embedded_data: "content.embedded", embedded: "content.embedded",
   conjoint_task: "conjoint.cbc", conjoint: "conjoint.cbc", cbc: "conjoint.cbc", maxdiff_task: "maxdiff.best_worst", best_worst: "maxdiff.best_worst",
   acbc_task: "conjoint.acbc", acbc: "conjoint.acbc",

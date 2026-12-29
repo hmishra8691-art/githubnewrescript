@@ -15,7 +15,7 @@ import type { LoopContext, QuotaCounts, ListFillCounts, ValidationError, Runtime
 import {
   advance, answerKey, applyListFillDestinations, createResponseState, decideListFill, effectiveQuestion, listFillVariables,
   pendingListFills, resolvePiping, questionTextTemplate, runScripts, setAnswer, settleForcedAnswers, start, validatePage, visibleQuestions, designRowsFor,
-  normalizeAcbc, emptyAcbcAnswer, submitByo, submitScreen, answerRule, chooseInTournament, recordDisplayOrders,
+  normalizeAcbc, emptyAcbcAnswer, passageTokens, highlightTagsOf, submitByo, submitScreen, answerRule, chooseInTournament, recordDisplayOrders,
 } from "@rescript/engine";
 import type { AcbcConfig, AcbcAnswer } from "@rescript/engine";
 import type { Question, SurveyDefinition } from "@rescript/schema";
@@ -232,6 +232,8 @@ export function defaultAnswer(def: SurveyDefinition, q: Question, ctx: { state: 
       : { lat: 51.5007, lng: -0.1246, ...(q.settings.geoMode === "radius" ? { radiusM: q.settings.radiusDefaultM ?? 5000 } : {}), source: "pin" };
     case "annotation": return { pins: [{ x: 10, y: 10, comment: "demo" }], strokes: [] };
     case "media_timeline": return [];
+    /* a plausible answer: the first few words marked with the first tag — against the passage as it stands, so the hash matches; with no passage, "nothing stands out" */
+    case "text_highlight": { const p = passageTokens(q); const tag = highlightTagsOf(q)[0]?.code; return p.tokens.length ? { h: p.hash, marks: [{ s: 0, e: Math.min(2, p.tokens.length - 1), ...(tag ? { tag } : {}) }] } : { h: p.hash, marks: [], none: true }; }
     case "upload": return null;
     default: return null;
   }

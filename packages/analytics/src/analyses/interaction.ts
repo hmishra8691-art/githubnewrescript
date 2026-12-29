@@ -1,4 +1,7 @@
-import { clickAreasOf, areaOfPoint, clickGrid, timelineReactionsOf, type ClickArea, type ClickPoint } from "@rescript/engine";
+import {
+  clickAreasOf, areaOfPoint, clickGrid, timelineReactionsOf, type ClickArea, type ClickPoint,
+  passageTokens, highlightTagsOf, markText, type HighlightMark,
+} from "@rescript/engine";
 import type { AnalysisDefinition, AnalysisResult, ChartData } from "../types.js";
 import type { Dataset } from "../dataset.js";
 import { fmtNum, fmtPct, makeResult, opt, refused, round } from "./common.js";
@@ -324,5 +327,120 @@ export function cardSort(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
       dendrogram: merges, valueFormat: "pct",
     },
     insights, warnings, recommendedCharts: ["dendrogram", "heatmap", "bar_stacked_100", "table"], variablesUsed: [v], totalCases, validN: base.length,
+  });
+}
+
+/* ============================================================ highlighted text */
+
+/** the marks of one case, read back from its `VAR_JSON` column; positions outside the passage are dropped */
+export function caseMarks(vars: Record<string, unknown>, varName: string, words: number, tagCodes: readonly string[]): HighlightMark[] {
+  const raw = vars[`${varName}_JSON`];
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  let arr: unknown; try { arr = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(arr)) return [];
+  const out: HighlightMark[] = [];
+  for (const m of arr as Record<string, unknown>[]) {
+    const s = Number(m?.s), e = Number(m?.e);
+    if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e < s || e >= words) continue;
+    const tag = m?.tag == null ? undefined : String(m.tag);
+    if (tagCodes.length ? !tagCodes.includes(tag ?? "") : tag !== undefined) continue;
+    out.push({ s, e, ...(tag ? { tag } : {}), ...(typeof m?.note === "string" && m.note ? { note: m.note } : {}) });
+  }
+  return out;
+}
+
+const MAX_COMMENTS = 200;
+
+/**
+ * HIGHLIGHTED TEXT. variables[0] = the Text Highlighter question. The base is everyone who answered — marked
+ * something, or said nothing stands out — against the CURRENT passage; answers given against an earlier text are
+ * left out and counted. Per sentence and per word: the share of respondents who highlighted it, in all and per
+ * tag; with tags that have a direction, NET = liked − disliked. Then the comments, with the words they are about.
+ */
+export function highlightedText(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
+  const v = def.variables[0];
+  const q = questionOf(ds, v);
+  if (!v || !q || q.type !== "text_highlight") return refused(def, ds, totalCases, "This analysis needs a Text Highlighter question.", ["table"]);
+  const name = q.variableName;
+  const passage = passageTokens(q);
+  const tags = highlightTagsOf(q);
+  const codes = tags.map((t) => t.code);
+  const nWords = passage.tokens.length;
+  if (!nWords) return refused(def, ds, totalCases, "The question has no passage to read highlights against.", ["table"]);
+  const vars = (i: number) => ds.cases[i].vars as Record<string, unknown>;
+  const answered = ds.cases.map((_, i) => (numOf(vars(i)[`${name}_N`]) != null ? i : -1)).filter((i) => i >= 0);
+  const stale = answered.filter((i) => Number(vars(i)[`${name}_STALE`]) === 1);
+  const base = answered.filter((i) => Number(vars(i)[`${name}_STALE`]) !== 1);
+  if (!base.length) return refused(def, ds, totalCases, stale.length ? `All ${stale.length} answers were given against an earlier version of the text and cannot be read against this one.` : "Nobody in this selection has answered this question yet.", ["table"]);
+  const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
+  const W = base.reduce((t, i) => t + w(i), 0);
+  const share = (x: number) => (W ? round((x / W) * 100, 1)! : 0);
+  const anyW = new Array<number>(nWords).fill(0);
+  const tagW = codes.map(() => new Array<number>(nWords).fill(0));
+  const sAny = passage.sentences.map(() => 0), sTag = codes.map(() => passage.sentences.map(() => 0));
+  const comments: { text: string; tag: string; comment: string }[] = [];
+  let markers = 0, totalMarks = 0;
+  for (const i of base) {
+    const marks = caseMarks(vars(i), name, nWords, codes);
+    if (marks.length) markers++;
+    totalMarks += marks.length;
+    const seenAny = new Set<number>(), seenTag = codes.map(() => new Set<number>());
+    const sentAny = new Set<number>(), sentTag = codes.map(() => new Set<number>());
+    for (const m of marks) {
+      const ti = m.tag ? codes.indexOf(m.tag) : -1;
+      for (let k = m.s; k <= m.e; k++) {
+        seenAny.add(k); sentAny.add(passage.tokens[k].sentence);
+        if (ti >= 0) { seenTag[ti].add(k); sentTag[ti].add(passage.tokens[k].sentence); }
+      }
+      if (m.note && comments.length < MAX_COMMENTS) comments.push({ text: markText(passage, m), tag: ti >= 0 ? tags[ti].label : "", comment: m.note });
+    }
+    for (const k of seenAny) anyW[k] += w(i);
+    seenTag.forEach((set, ti) => { for (const k of set) tagW[ti][k] += w(i); });
+    for (const s of sentAny) sAny[s] += w(i);
+    sentTag.forEach((set, ti) => { for (const s of set) sTag[ti][s] += w(i); });
+  }
+  const pos = tags.map((t, i) => (t.valence > 0 ? i : -1)).filter((i) => i >= 0), neg = tags.map((t, i) => (t.valence < 0 ? i : -1)).filter((i) => i >= 0);
+  const hasNet = pos.length > 0 && neg.length > 0;
+  /* net for a sentence: respondents are counted per tag, so with one liked and one disliked tag this is exactly liked % − disliked % */
+  const sentRows = passage.sentences.map((s, si) => {
+    const r: Record<string, string | number | null> = { sentence: s.text.length > 90 ? `${s.text.slice(0, 87)}…` : s.text, any: share(sAny[si]) };
+    codes.forEach((_, ti) => { r[`t_${ti}`] = share(sTag[ti][si]); });
+    if (hasNet) r.net = round(pos.reduce((t, ti) => t + share(sTag[ti][si]), 0) - neg.reduce((t, ti) => t + share(sTag[ti][si]), 0), 1);
+    return r;
+  });
+  const wordRows = passage.tokens.map((t, k) => ({ k, word: t.text, at: k + 1, any: share(anyW[k]), tags: codes.map((_, ti) => share(tagW[ti][k])) }))
+    .filter((r) => r.any > 0).sort((a, b) => b.any - a.any || a.k - b.k).slice(0, 25)
+    .map((r) => ({ word: r.word, at: r.at, any: r.any, ...Object.fromEntries(r.tags.map((x, ti) => [`t_${ti}`, x])) }));
+  const textmap: NonNullable<ChartData["textmap"]> = {
+    lead: passage.lead,
+    tokens: passage.tokens.map((t, k) => ({ t: t.text, gap: t.gap, pct: share(anyW[k]), tags: Object.fromEntries(codes.map((c, ti) => [c, share(tagW[ti][k])])), sentence: t.sentence })),
+    tags: tags.map((t) => ({ code: t.code, label: t.label, color: t.color, valence: t.valence })), respondents: base.length,
+  };
+  const insights: string[] = [];
+  const topS = [...sentRows].sort((a, b) => (b.any as number) - (a.any as number))[0];
+  if (topS && (topS.any as number) > 0) insights.push(`The most highlighted sentence is “${topS.sentence}”: ${fmtPct(topS.any as number, 1)} of respondents marked part of it (n = ${base.length}).`);
+  if (hasNet) {
+    const byNet = [...sentRows].sort((a, b) => (b.net as number) - (a.net as number));
+    if ((byNet[0].net as number) > 0) insights.push(`Best received: “${byNet[0].sentence}” (net ${(byNet[0].net as number) > 0 ? "+" : ""}${fmtNum(byNet[0].net as number, 1)}).`);
+    const worst = byNet[byNet.length - 1];
+    if ((worst.net as number) < 0) insights.push(`Worst received: “${worst.sentence}” (net ${fmtNum(worst.net as number, 1)}).`);
+  }
+  insights.push(`${markers} of ${base.length} respondents highlighted something; ${base.length - markers} said nothing stands out. ${fmtNum(totalMarks / Math.max(1, markers), 1)} highlights each among those who did.`);
+  const warnings: string[] = [];
+  if (stale.length) warnings.push(`${stale.length} answer(s) were given against an earlier version of the text and are left out: their marks cannot be placed on the current words.`);
+  const tagCols = tags.map((t, ti) => ({ key: `t_${ti}`, label: `${t.label} %`, type: "pct" as const, decimals: 1 }));
+  return makeResult(def, ds, {
+    tables: [
+      { id: "highlight_sentences", title: "Highlights by sentence (% of respondents)", columns: [{ key: "sentence", label: "Sentence" }, { key: "any", label: "Highlighted %", type: "pct", decimals: 1 }, ...tagCols, ...(hasNet ? [{ key: "net", label: "Net (liked − disliked)", type: "number" as const, decimals: 1 }] : [])],
+        rows: sentRows, base: { n: base.length }, notes: ["A respondent counts for a sentence when any word of it is highlighted. The base is everyone who answered, including those who said nothing stands out."] },
+      { id: "highlight_words", title: "Most highlighted words", columns: [{ key: "word", label: "Word" }, { key: "at", label: "Position", type: "count" }, { key: "any", label: "Highlighted %", type: "pct", decimals: 1 }, ...tagCols], rows: wordRows, base: { n: base.length } },
+      ...(comments.length ? [{ id: "highlight_comments", title: `Comments on highlights (${comments.length}${comments.length >= MAX_COMMENTS ? ", first " + MAX_COMMENTS : ""})`, columns: [{ key: "text", label: "Highlighted text" }, ...(tags.length ? [{ key: "tag", label: "Tag" }] : []), { key: "comment", label: "Comment" }], rows: comments }] : []),
+    ],
+    chart: {
+      categories: sentRows.map((r) => String(r.sentence)),
+      series: tags.length ? tags.map((t, ti) => ({ name: t.label, values: sentRows.map((r) => r[`t_${ti}`] as number) })) : [{ name: "Highlighted %", values: sentRows.map((r) => r.any as number) }],
+      valueFormat: "pct", textmap,
+    },
+    insights, warnings, recommendedCharts: ["text_map", "bar_horizontal", "bar_grouped", "table"], variablesUsed: [v], totalCases, validN: base.length,
   });
 }

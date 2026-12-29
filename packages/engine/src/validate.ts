@@ -21,6 +21,7 @@ import { conjointMethodOf, dualKey, DUAL_SUFFIX, isDualKey } from "./conjointSui
 import { shapeHasAxis } from "./questionShape.js";
 import { videoCompleted, interviewAnswered, interviewProblems, requiresAudioAnswer } from "./interview.js";
 import { isEmptyAnswer } from "./answers.js";
+import { highlightMarksOf, highlightNoneLabelOf, highlightNotesOf } from "./textHighlight.js";
 import { dontKnowEnabled, dontKnowKey } from "./dontKnow.js";
 import { escapeHtml, sanitizeHtml } from "./html.js";
 import { validationBounds } from "./scale.js";
@@ -557,7 +558,8 @@ export function validateQuestion(
    * `hasNoAnswerableItems` is false for types that legitimately have no items
    * (open text, numeric, date), so requiredness on those is untouched.
    */
-  if (q.required && isEmpty(value) && !hasNoAnswerableItems(q, ctx)) {
+  /* a Text Highlighter decides for itself what an answer is (marks, or "nothing stands out") and says how to give one — further down */
+  if (q.required && q.type !== "text_highlight" && isEmpty(value) && !hasNoAnswerableItems(q, ctx)) {
     push(uiText(ctx.ui, "required"));
   }
 
@@ -1030,6 +1032,22 @@ export function validateQuestion(
       push(`Please add at least ${q.settings.minSelections}.`);
     if (q.settings.maxSelections != null && n > q.settings.maxSelections)
       push(`Please add at most ${q.settings.maxSelections}.`);
+  }
+
+  /*
+   * TEXT HIGHLIGHTER (textHighlight.ts). The answer counts as given when something is marked or "nothing stands
+   * out" was chosen — an object with a hash and no marks is not an answer, whatever `isEmpty` makes of it. The
+   * count rules are the min / max selections; a comment is asked for per mark when the question says so.
+   */
+  if (q.type === "text_highlight") {
+    const { marks, answered } = highlightMarksOf(q, value);
+    const none = !!(value && typeof value === "object" && (value as { none?: unknown }).none === true) && marks.length === 0;
+    if (q.required && !answered) push(highlightNoneLabelOf(q) ? `Please highlight at least one part of the text, or choose “${highlightNoneLabelOf(q)}”.` : "Please highlight at least one part of the text.");
+    if (answered && !none) {
+      if (q.settings.minSelections != null && marks.length < q.settings.minSelections) push(`Please highlight at least ${q.settings.minSelections} parts of the text.`);
+      if (q.settings.maxSelections != null && marks.length > q.settings.maxSelections) push(`Please highlight at most ${q.settings.maxSelections} parts of the text.`);
+      if (highlightNotesOf(q) === "required" && marks.some((m) => !m.note)) push("Please add a comment to each part you highlighted.");
+    }
   }
 
   // allocation sum

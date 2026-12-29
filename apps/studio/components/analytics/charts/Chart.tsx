@@ -86,6 +86,7 @@ export function Chart(props: ChartProps) {
   else if (["treemap", "sunburst", "theme_distribution", "topic_distribution", "part_worth", "utility_by_level", "wtp"].includes(t)) body = <TreeChart ctx={ctx} inner={inner} data={d} type={t} series={shown} />;
   else if (t === "dendrogram") body = <Dendrogram ctx={ctx} inner={inner} data={d} />;
   else if (t === "click_map") body = <ClickMap ctx={ctx} inner={inner} data={d} />;
+  else if (t === "text_map") body = <TextMap ctx={ctx} inner={inner} data={d} />;
   else if (["word_cloud"].includes(t)) body = <WordCloud ctx={ctx} inner={inner} data={d} />;
   else if (["sankey", "alluvial", "chord", "network"].includes(t)) body = <NetworkChart ctx={ctx} inner={inner} data={d} type={t} />;
   else if (["waterfall"].includes(t)) body = <WaterfallChart ctx={ctx} inner={inner} series={shown} />;
@@ -793,6 +794,73 @@ function Dendrogram({ ctx, inner, data }: { ctx: Ctx; inner: { x: number; y: num
   const lines: React.ReactNode[] = [];
   merges.forEach((m, i) => { const id = n + i; const pl = pos.get(m.left)!, pr = pos.get(m.right)!, hl = height.get(m.left)!, hr = height.get(m.right)!; const p = (pl + pr) / 2; pos.set(id, p); height.set(id, m.height); lines.push(<path key={i} d={`M${X(pl)},${Y(hl)} V${Y(m.height)} H${X(pr)} V${Y(hr)}`} fill="none" stroke={ctx.theme.colors.primary} strokeWidth={1.4} />); });
   return <g fontFamily={ctx.font} fontSize={ctx.fs - 4}>{lines}{n <= 60 && order.map((leaf, i) => <text key={leaf} x={X(i)} y={py + ph + 12} textAnchor={named && n > 6 ? "end" : "middle"} transform={named && n > 6 ? `rotate(-30 ${X(i)} ${py + ph + 12})` : undefined} fill={ctx.subtle}>{named ? trunc(data.categories![leaf], 16) : leaf + 1}</text>)}<text x={px} y={py} fill={ctx.subtle} fontSize={ctx.fs - 3}>Merge height</text></g>;
+}
+
+/* ------------------------------------------------------------ highlighted text */
+/**
+ * The passage a Text Highlighter showed, every word shaded by how many respondents marked it. With tags that have
+ * a direction the shade is the BALANCE — green where it was liked more than disliked, red the other way, deeper
+ * the more people marked it — because a word half the sample liked and half disliked is a different finding from
+ * one nobody noticed, and a single "highlighted %" cannot tell them apart. Without such tags the shade is the
+ * share alone. The words are laid out here, line by line, at the largest size at which the passage fits.
+ */
+function TextMap({ ctx, inner, data }: { ctx: Ctx; inner: { x: number; y: number; w: number; h: number }; data: ChartData }) {
+  const tm = data.textmap;
+  const [, setHover] = ctx.hover;
+  if (!tm || !tm.tokens.length) return <Empty ctx={ctx} inner={inner} />;
+  const pos = tm.tags.filter((t) => t.valence > 0), neg = tm.tags.filter((t) => t.valence < 0);
+  const balance = pos.length > 0 && neg.length > 0;
+  const peak = Math.max(1, ...tm.tokens.map((t) => t.pct));
+  const legendH = 26;
+  /*
+   * Widths are estimated per glyph class (narrow i l t, wide m w, capitals, digits) rather than measured, so the
+   * layout is the same in the browser, in an exported SVG and on a server. The estimate runs slightly wide, which
+   * leaves a little air after a word instead of letting the next one touch it.
+   */
+  const glyph = (ch: string): number => (/[iljtfI.,:;'’!|]/.test(ch) ? 0.3 : /[mwMW@%]/.test(ch) ? 0.9 : /[A-Z]/.test(ch) ? 0.7 : /[0-9]/.test(ch) ? 0.6 : /[\u3000-\u9fff\uac00-\ud7af]/.test(ch) ? 1.05 : 0.58);
+  const widthOf = (str: string, fs: number) => [...str].reduce((t, ch) => t + glyph(ch), 0) * fs;
+  const layout = (fs: number) => {
+    const sp = fs * 0.34, lh = fs * 1.9;
+    let x = 0, y = 0;
+    const out: { x: number; y: number; w: number }[] = [];
+    for (const t of tm.tokens) {
+      const w = widthOf(t.t, fs);
+      if (x > 0 && x + w > inner.w) { x = 0; y += lh; }
+      out.push({ x, y, w });
+      const punct = t.gap.trim();
+      x += w + (t.gap.includes("\n") ? inner.w : widthOf(punct, fs) + (/\s/.test(t.gap) || !punct ? sp : 0));
+    }
+    return { out, height: y + lh, lh };
+  };
+  let fs = 18, L = layout(fs);
+  while (fs > 8 && L.height > inner.h - legendH) { fs -= 1; L = layout(fs); }
+  const fill = (t: (typeof tm.tokens)[number]): string | null => {
+    if (t.pct <= 0) return null;
+    const a = 0.12 + 0.7 * (t.pct / peak);
+    if (!balance) return `rgba(${hexRgb(ctx.colors[0]).join(",")},${a})`;
+    const p = pos.reduce((s, x) => s + (t.tags[x.code] ?? 0), 0), n = neg.reduce((s, x) => s + (t.tags[x.code] ?? 0), 0);
+    if (p === n) return `rgba(107,114,128,${a})`;
+    return p > n ? `rgba(22,163,74,${a})` : `rgba(220,38,38,${a})`;
+  };
+  const tip = (t: (typeof tm.tokens)[number]) => `${t.t}: ${t.pct}% highlighted${tm.tags.length ? ` (${tm.tags.map((g) => `${g.label} ${t.tags[g.code] ?? 0}%`).join(", ")})` : ""}`;
+  const y0 = inner.y + fs;
+  return (
+    <g fontFamily={ctx.font} fontSize={fs} data-testid="text-map">
+      {tm.tokens.map((t, i) => {
+        const b = L.out[i]; const f = fill(t);
+        return (
+          <g key={i} data-testid="text-map-word" data-pct={t.pct} onMouseEnter={() => setHover(tip(t))} onMouseLeave={() => setHover(null)}>
+            {f && <rect x={inner.x + b.x - 3} y={y0 + b.y - fs} width={b.w + 5} height={fs * 1.45} rx={3} fill={f} />}
+            <text x={inner.x + b.x} y={y0 + b.y} fill={ctx.textColor}>{t.t}</text>
+            <text x={inner.x + b.x + b.w + 1} y={y0 + b.y} fill={ctx.subtle}>{t.gap.trim()}</text>
+          </g>
+        );
+      })}
+      <text x={inner.x} y={inner.y + inner.h - 6} fontSize={ctx.fs - 3} fill={ctx.subtle} data-testid="text-map-legend">
+        {balance ? "Green: liked more than disliked · red: disliked more · grey: as often both · deeper = more respondents" : "Deeper = more respondents highlighted the word"} · n = {tm.respondents} · most marked word {peak}%
+      </text>
+    </g>
+  );
 }
 
 /* ------------------------------------------------------------ click map */

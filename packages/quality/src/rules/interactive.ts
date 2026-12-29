@@ -1,5 +1,5 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
-import { clickPointsOf, timelineReactionsOf } from "@rescript/engine";
+import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens } from "@rescript/engine";
 import type { FlagDraft, RuleContext } from "../types.js";
 
 /**
@@ -17,6 +17,7 @@ import type { FlagDraft, RuleContext } from "../types.js";
  *   click.dead_centre       clicks on the exact centre of the image
  *   media.rapid_taps        a burst of video reactions no viewer produces
  *   recording.empty         a recorded answer with nothing in it
+ *   highlight.everything    nearly the whole passage of a Text Highlighter marked
  *
  * Grids of sorting gestures (card sorts, swipe decks, buckets) are `matrix_single` questions and are already read
  * by the straight-lining rules; they need nothing new.
@@ -265,6 +266,32 @@ function recordingRule(ctx: RuleContext, out: FlagDraft[]) {
   });
 }
 
+/* ------------------------------------------------------------ text highlighter */
+
+function highlightRule(ctx: RuleContext, out: FlagDraft[]) {
+  const id = "highlight.everything";
+  if (!ctx.enabled(id)) return;
+  const hit: { q: Question; share: number }[] = [];
+  for (const q of ctx.def.questions) {
+    if (q.type !== "text_highlight" || !ctx.applies(id, q.id)) continue;
+    const passage = passageTokens(q);
+    if (passage.tokens.length < ctx.param<number>(id, "minWords")) continue;
+    const { marks, stale } = highlightMarksOf(q, answered(ctx, q), passage);
+    if (stale || !marks.length) continue;
+    const words = marks.reduce((t, m) => t + (m.e - m.s + 1), 0);
+    const share = words / passage.tokens.length;
+    if (share >= ctx.param<number>(id, "share")) hit.push({ q, share });
+  }
+  if (!hit.length) return;
+  out.push({
+    ruleId: id,
+    observed: hit.map((h) => `${Math.round(h.share * 100)}% of the text highlighted in ${h.q.code}`).join("; "),
+    expected: `under ${Math.round(ctx.param<number>(id, "share") * 100)}% of the words`,
+    explanation: "Nearly the whole passage was marked, which says nothing about which part stands out.",
+    questionIds: hit.map((h) => h.q.id),
+  });
+}
+
 export function interactiveRules(ctx: RuleContext): FlagDraft[] {
   const out: FlagDraft[] = [];
   rankingRule(ctx, out);
@@ -273,5 +300,6 @@ export function interactiveRules(ctx: RuleContext): FlagDraft[] {
   clickRules(ctx, out);
   reactionRule(ctx, out);
   recordingRule(ctx, out);
+  highlightRule(ctx, out);
   return out;
 }
