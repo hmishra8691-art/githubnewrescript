@@ -13,6 +13,7 @@ import { directChildLoops, directQuestionIdsInLoop, loopNodes, loopVariablePrefi
 import { designFor, designVersionFor, shuffleAlternatives } from "./designVersion.js";
 import { isGeoAnswer, hasCoordinates, geoText, round6 } from "./geo.js";
 import { clickAreaColumns, clickAreasOf } from "./clickAreas.js";
+import { highlightColumns } from "./textHighlight.js";
 import { isAcbcAnswer } from "./acbc.js";
 import { withOptionUniverse } from "./optionUniverse.js";
 import { DUAL_SUFFIX, isDualKey } from "./conjointSuite.js";
@@ -447,6 +448,10 @@ function flattenQuestion(q: Question, value: unknown, varName: string, out: Flat
       out[`${varName}_PINS`] = pins.length;
       out[`${varName}_STROKES`] = strokes.length;
       out[`${varName}_JSON`] = pins.length || strokes.length ? JSON.stringify({ pins, strokes }) : "";
+      break;
+    }
+    case "text_highlight": {
+      Object.assign(out, highlightColumns(q, varName, value));
       break;
     }
     case "media_timeline": {

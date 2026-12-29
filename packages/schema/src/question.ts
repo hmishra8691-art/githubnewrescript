@@ -56,6 +56,7 @@ export const BUILTIN_QUESTION_TYPES = [
   // --- added with the 2026-09 variant batch; each owns a response model ---
   "annotation", // marks + strokes on a stimulus image (pins with comments, freehand)
   "media_timeline", // reactions at moments on a video/audio timeline
+  "text_highlight", // words or sentences of a passage marked, each with an optional tag and comment (engine textHighlight.ts)
   "upload", // a file the respondent supplied: {url, name, size, type}, or several
   "repeating_group", // respondent-driven repetition of a field set: array of records
   "experiment", // random arm assignment, stored as a derived value
@@ -1231,6 +1232,16 @@ const QuestionObject = z.object({
        * the area of the first click. They can be changed after fieldwork; the clicks themselves never change.
        */
       areas: z.array(z.object({ code: z.string(), label: z.string().default(""), x: z.number(), y: z.number(), w: z.number(), h: z.number() })).max(30).optional(),
+      /**
+       * Text Highlighter (`text_highlight`; engine textHighlight.ts). `passage` is the text to mark; `highlightUnit`
+       * whether a tap marks a word or a whole sentence; `highlightNotes` whether a comment is asked for each mark;
+       * `highlightNone` the label of the "nothing stands out" choice (false = not offered). The tags are the
+       * question's options.
+       */
+      passage: z.string().max(20000).optional(),
+      highlightUnit: z.enum(["word", "sentence"]).optional(),
+      highlightNotes: z.enum(["off", "optional", "required"]).optional(),
+      highlightNone: z.union([z.string().max(120), z.literal(false)]).optional(),
       geoMode: z.enum(["pin", "address", "radius"]).optional(),
       /**
        * Address mode: the countries the address suggestions stay inside, as

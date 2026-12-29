@@ -306,6 +306,12 @@ export const RULES: RuleDef[] = [
     params: [p("minKb", "Recordings smaller than this", lvl(4, 8, 12, 20), "KB")],
   },
   {
+    id: "highlight.everything", category: "pattern", title: "Nearly the whole text highlighted",
+    description: "In a Text Highlighter, almost every word of the passage was marked, so no part stands out.",
+    defaultSeverity: "medium", riskPoints: 10, qualityPenalty: 15, enabledIn: ALL,
+    params: [p("share", "Share of the passage's words at or above this", lvl(0.95, 0.9, 0.85, 0.8)), p("minWords", "Only passages of at least this many words", lvl(15, 12, 12, 10), "words")],
+  },
+  {
     id: "pattern.low_entropy", category: "pattern", title: "Low response entropy",
     description: "Across all closed questions the same option position is chosen far more than chance.",
     defaultSeverity: "medium", riskPoints: 12, qualityPenalty: 18, enabledIn: ALL,

@@ -61,7 +61,7 @@ export type AnalysisKind =
   /* M7 (2026-12-03): a map of a crosstab, and a CHAID-style segmentation tree */
   | "correspondence" | "tree"
   /* December 2026 audit, P0: results for the interactive question types that analytics could not read */
-  | "click_map" | "reaction_timeline" | "card_sort";
+  | "click_map" | "reaction_timeline" | "card_sort" | "text_highlight";
 
 export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string; description: string }[] = [
   { kind: "descriptive", label: "Descriptive", group: "Basics", description: "Frequencies, means, medians, spread, percentiles and confidence intervals" },
@@ -84,6 +84,7 @@ export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string;
   { kind: "click_map", label: "Click map", group: "Interactive", description: "Where respondents clicked on an image: respondents and clicks per area of interest, first clicks, and a density map" },
   { kind: "reaction_timeline", label: "Reaction timeline", group: "Interactive", description: "When respondents reacted to a video: reactions over time and the peak moment per reaction" },
   { kind: "card_sort", label: "Card sort", group: "Interactive", description: "Which cards go together: cards by pile, the similarity matrix, a dendrogram and a suggested grouping" },
+  { kind: "text_highlight", label: "Highlighted text", group: "Interactive", description: "Which words and sentences of a passage respondents marked: share per word and sentence, by tag, net liked minus disliked, and the comments" },
   { kind: "shelf", label: "Shelf test", group: "Choice", description: "Share of choice per product on a shelf image, second choice, products examined and time to find" },
   { kind: "kano", label: "Kano model", group: "Choice", description: "Must-be, performance, attractive and indifferent features from functional / dysfunctional pairs, with Better / Worse coefficients" },
   { kind: "pricing", label: "Pricing", group: "Choice", description: "Van Westendorp price sensitivity and Gabor-Granger demand" },
@@ -186,6 +187,16 @@ export interface ChartData {
    * of respondents who clicked in each, and a density grid (row 0 at the top). `sampled` = the points are a
    * sample for drawing; the grid and the tables count every click.
    */
+  /**
+   * A marked-up passage (Text Highlighter): every word with the share of respondents who highlighted it, in all and
+   * per tag, so the text can be drawn shaded. `gap` is what stands between a word and the next.
+   */
+  textmap?: {
+    lead: string;
+    tokens: { t: string; gap: string; pct: number; tags: Record<string, number>; sentence: number }[];
+    tags: { code: string; label: string; color: string; valence: number }[];
+    respondents: number;
+  };
   clickmap?: {
     imageUrl?: string;
     points: { x: number; y: number; first?: boolean }[];
@@ -289,7 +300,7 @@ export type ChartType =
   // segmentation
   | "segment_size" | "segment_comparison" | "segment_profile" | "segment_heatmap" | "segment_bubble"
   // advanced
-  | "click_map" | "sankey" | "alluvial" | "treemap" | "sunburst" | "dendrogram" | "chord" | "network" | "parallel_coordinates" | "waterfall" | "marimekko"
+  | "click_map" | "text_map" | "sankey" | "alluvial" | "treemap" | "sunburst" | "dendrogram" | "chord" | "network" | "parallel_coordinates" | "waterfall" | "marimekko"
   // geographic
   | "map_country" | "map_state" | "choropleth" | "map_bubble" | "map_heat"
   // text

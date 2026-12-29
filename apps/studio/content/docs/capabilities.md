@@ -150,6 +150,7 @@ What ReScript supports, partly supports and does not support — methodologies, 
 | MaxDiff tasks | supported |  |
 | Image annotation | supported |  |
 | Media timeline reactions | supported |  |
+| Text highlighter (marked words, tags, comments) | supported |  |
 | File upload | supported |  |
 | Repeating form | supported |  |
 | Experiment arm | partial | an arm marker; monadic designs use a randomizer and an embedded arm variable |

@@ -11,6 +11,7 @@ import { beforeAfterKeys } from "./beforeAfter.js";
 import { ladderParadataKeys } from "./priceLadder.js";
 import { shelfParadataKeys } from "./shelf.js";
 import { clickAreasOf, OUTSIDE_AREA } from "./clickAreas.js";
+import { highlightTagsOf, passageTokens, MAX_HIGHLIGHT_SENTENCES } from "./textHighlight.js";
 import {
   directChildLoops, directQuestionIdsInLoop, loopNodes, loopVariableNames, maxLoopIterations,
   possibleLoopItems, type LoopFlowNode,
@@ -542,6 +543,21 @@ export function questionVariables(
       push({ name: `${q.variableName}_STROKES`, label: `${q.code} — number of strokes`, dataType: "numeric" });
       push({ name: `${q.variableName}_JSON`, label: `${q.code} — marks (JSON)`, dataType: "text",
         notes: "Pins as {x,y,comment} percentages and strokes as point lists." });
+      break;
+    }
+    case "text_highlight": {
+      /* the columns `highlightColumns` writes (textHighlight.ts) — counts, the marked words, the comments, a flag per sentence */
+      const passage = passageTokens(q);
+      push({ name: `${q.variableName}_N`, label: `${q.code} — number of highlights`, dataType: "numeric" });
+      push({ name: `${q.variableName}_WORDS`, label: `${q.code} — words highlighted`, dataType: "numeric" });
+      push({ name: `${q.variableName}_TEXT`, label: `${q.code} — highlighted text`, dataType: "text", notes: "The marked passages in reading order, separated by “ | ”." });
+      push({ name: `${q.variableName}_NOTES`, label: `${q.code} — comments on highlights`, dataType: "text", notes: "“marked words: comment”, separated by “ | ”." });
+      push({ name: `${q.variableName}_JSON`, label: `${q.code} — highlights (JSON)`, dataType: "text", notes: "Each mark is {s, e, tag?, note?}: the first and last word positions in the passage." });
+      push({ name: `${q.variableName}_STALE`, label: `${q.code} — answered against an earlier text`, dataType: "numeric", valueCodes: [0, 1], valueLabels: { 0: "Current text", 1: "Earlier text" }, notes: "1 when the passage was edited after this answer was given; its marks are not mapped onto the new text." });
+      for (const t of highlightTagsOf(q)) push({ name: `${q.variableName}_${t.code}_N`, label: `${q.code} — highlights tagged “${t.label}”`, dataType: "numeric" });
+      for (const s of passage.sentences.slice(0, MAX_HIGHLIGHT_SENTENCES)) {
+        push({ name: `${q.variableName}_S${s.index + 1}`, label: `${q.code} — highlighted: “${s.text.length > 60 ? s.text.slice(0, 57) + "…" : s.text}”`, dataType: "numeric", valueCodes: [0, 1], valueLabels: { 0: "Not highlighted", 1: "Highlighted" } });
+      }
       break;
     }
     case "media_timeline": {

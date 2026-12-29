@@ -71,6 +71,7 @@ const NOT_IMPORTED: Record<string, string> = {
   embedded_data: "source embedded data imports into flow Embedded Data nodes, not questions",
   annotation: "no supported source format has an image-annotation question",
   media_timeline: "no supported source format has a media-timeline question",
+  text_highlight: "no import adapter maps a source highlight question to it yet; one in a source file is not brought in as a highlighter",
   repeating_group: "no supported source format has a repeating group",
   experiment: "source randomizers import as flow randomizers, not experiment questions",
   geo: "no supported source format has a location question",

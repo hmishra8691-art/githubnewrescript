@@ -3286,6 +3286,75 @@ schema `question.ts` (`areas`), `quality.ts`; analytics `analyses/interaction.ts
 - **The analysis picker lists every "complex" variable** for the three new analyses, including conjoint and
   MaxDiff questions; choosing the wrong one is refused with a sentence saying what the analysis needs.
 
+## Text Highlighter: a new question type, through every stage (29 December, 0398)
+
+The second part of the question-type audit's P0 list, and with it the list is complete. The audit's rule was that
+a type is offered in the library only when every stage knows it; this section follows that list.
+
+**What it is.** The researcher gives a passage (a concept, a claim, ad copy). The respondent marks the words or
+sentences that stand out, optionally saying what each mark means (Like / Dislike, or the researcher's own tags)
+and why. It is ONE type for what other tools list as five (text highlighter, tagging, annotation, clickable
+text, sentiment selection): they store the same thing and differ in three settings.
+
+| Stage | What exists |
+|---|---|
+| Library | "Text Highlighter" under Text / Open End; arrives with a placeholder passage and Like / Dislike |
+| Programming | Settings: the passage (with a live count of words and sentences), a tap marks a word or a sentence, a comment per mark off / optional / required, the "nothing stands out" choice and its wording, each tag's direction (liked / disliked / neither). Tags are the question's options, up to eight |
+| Respondent | Each word is a control. Tap to mark, tap again to unmark, tap with another tag chosen to re-tag; with a mouse, press and drag across words. Enter / Space and ← → on a keyboard; each word announces its state. Comment boxes quote the words they are about. Clear all. Tested at phone width by touch |
+| Validation | Required means something marked or "nothing stands out"; minimum and maximum marks; a comment on every mark when comments are required. Display logic, piping into the question text and randomisation of tags work as for any question |
+| Storage | `{ h, marks: [{ s, e, tag?, note? }], none? }`: word positions in the passage (never characters or pixels), and a hash of the passage as shown |
+| Variables and export | `_N`, `_WORDS`, `_TEXT` (the marked words), `_NOTES` (words: comment), `_JSON`, `_STALE`, `_<tag>_N` per tag, `_S1`… a 0/1 per sentence (first 60). The dictionary and the data file are tested to name the same columns; every export format reads them from there |
+| Testing and preview | Renders in the preview; the simulated respondent gives a valid answer |
+| Cleaning | Marks outside the passage, with an unknown tag, or overlapping an earlier mark are dropped on read. New quality rule `highlight.everything` (nearly the whole passage marked) |
+| Statistics | New analysis "Highlighted text": per sentence and per word, the share of respondents who marked it, in all and per tag; net = liked minus disliked; the most highlighted words; the comments with their words |
+| Crosstabs | The sentence flags are ordinary coded variables; the marked words and the comments are text variables a theme analysis reads |
+| Reporting | New chart: the passage itself, each word shaded: green where liked more than disliked, red the other way, grey where as often both, deeper the more respondents marked it. Also bars by sentence |
+| Assistant | The type has a name the assistant's actions accept ("text highlighter", "text tagging", "text annotation"); the analysis returns its findings as insight sentences, which is what the assistant reads |
+
+**Two decisions worth knowing.**
+
+- **"Nothing stands out" is an answer.** Without it, somebody who read the passage and marked nothing looks the
+  same as somebody who skipped the question, and every percentage would be of people who marked something. With
+  it they are in the base. It is on by default and can be removed.
+- **An edited passage does not move old answers.** Each answer carries the hash of the text it was given against.
+  If the passage is changed after fieldwork starts, earlier answers are flagged (`_STALE`), left out of the
+  word-level results and counted in a warning, instead of landing on different words. The Studio says so beside
+  the passage.
+
+Files: engine `textHighlight.ts` (new: the cut into words and sentences, the hash, the answer's rules, the
+columns), `validate.ts`, `flatten.ts`, `variables.ts`, `questionTypes.ts`, `questionShape.ts`, `pipeCatalog.ts`,
+`surveyActions.ts`; schema `question.ts`, `variants.ts`, `quality.ts`; renderer `variants/highlight.tsx` (new),
+`styles/questions.css`; Studio `variantConfig/highlight.tsx` (new), `charts/Chart.tsx` (shaded passage),
+`AnalysisBuilder.tsx`, `lib/copilot/review.ts`; analytics `analyses/interaction.ts`, `dataset.ts`, `types.ts`,
+`recommend.ts`, `questionChart.ts`; quality `rules/interactive.ts`, `catalogue.ts`; templates `simulate.ts`;
+`scripts/text-highlighter-test.mjs` (new).
+
+**Not done / limits**
+
+- **Not run against a database or a deployed survey.** The respondent screen ran in the respondent app's preview
+  and the analysis in the workspace over an in-memory backend with the real engine.
+- **Touch was tested as taps in an emulated phone, not on a real phone.** Marking a run of words by dragging is
+  mouse-only by design (a finger drag scrolls); on touch each word is tapped. A real screen reader was not used;
+  the roles, labels and announcements are in place and were read from the page.
+- **Languages without spaces.** Chinese, Japanese and Thai are cut into words by the browser's own word
+  segmenter. The respondent's browser and the server must cut the same way for positions to agree; that was
+  tested on one Japanese sentence in Node only. Treat such passages as **Not Tested** until tried in the
+  browsers respondents use.
+- **Right-to-left text** (Arabic, Hebrew) was not tried.
+- **The passage is plain text.** Markup is removed; bold, images or links inside the passage are not shown.
+- **Free ranges inside a word, and overlapping marks, are not possible.** A word carries one tag.
+- **Import.** No import adapter maps a highlight question from Qualtrics or a Word file to this type.
+- **Report exports.** The shaded passage in PowerPoint, Word and PDF was not checked; as with the click map it is
+  expected to fall back to its tables there.
+- **The shaded passage wraps by estimated letter widths**, not measured ones, so that it is the same in the
+  browser and in an exported picture; long passages shrink to fit and may become small. Not tried beyond a short
+  passage.
+- **Co-highlighting** (which phrases are marked together) from the audit's list is not computed.
+- **Translation of the passage.** The passage is a setting, not a translated text field: in a multi-language
+  survey every language shows the same passage. This needs the localisation module to carry the passage per
+  language, with a hash per language, and is not done.
+- **The quality rule was tested on constructed answers**, as the others in 0397.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3426,3 +3495,4 @@ Templates: 196 pass. Engine: 3,051 pass. Studio: 1,371 pass.
 - 27 December, 0395: full run: schema 20, engine 3,197 (`vendorEdit.test.ts` 10 new, each walking respondents through start, answer, advance), import 249, renderer 24, Studio 1,557 (`nav/place.test.ts` 4 new), runtime 183; Studio type-checks; `pnpm audit:code` passes; public reference pages current; Studio and runtime production builds; browser, Studio on its production server and the respondent app's preview on its own: `nav-persistence-test.mjs` 8 (refresh, the view inside a tool, Back / Forward, direct addresses, an unknown address, no console errors), `vendors-test.mjs` 13 (three vendors made on the form, then 15 respondents through the real runner: completed, screened out, quota full, cleaned and encoded values, a missing id, an unknown identifier, no vendor; then one vendor removed), `exit-rules-test.mjs` 11, `vendor-setup-test.mjs` 10 (existing, unchanged), `quota-visual-test.mjs` 22, `quota-dashboard-test.mjs` 16. `dashboard-overview-test.mjs` stops at a pre-existing assertion about menubar order (not from this patch). Not run: the server-side opening of a real project (no database here); any deployed survey; a signed vendor exit.
 - 28 December, 0396: full run: schema 25 (five new: exactly the seventeen named, each still registered and resolving to itself, none offered anywhere, the list family gone and the form family's four cards, what was kept), engine 3,211 (`addressSearch.test.ts` 14 new), import 249, renderer 24, Studio 1,557, runtime 183; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages regenerated and current; Studio and runtime production builds; browser, Studio on its production server and the respondent app started with the test address provider: `library-review-test.mjs` 29 (the picker family by family; Custom Form and Numeric Matrix picked; a survey holding all seventeen withdrawn types loaded, opened, rendered and three of them answered; countries typed in the Studio; suggestions after a pause with one request per word, a PIN and a ZIP code, the country limit, keyboard, click, Esc, the repeat that asks nobody, phone width), `geo-test.mjs` passes (one selector updated for the two-line suggestion), `variants-g6-test.mjs`, `oct06-review-test.mjs` and `october-review-test.mjs` pass (the harness now builds a withdrawn type with the engine's own factory). Stopped at older checks: `picker-taxonomy-test.mjs`, `variants-g1-test.mjs`, `oct07-review-test.mjs` (see the limits above). Not run: any real address service; any deployed survey; any database.
 - 29 December, 0397: full run: schema 25, engine 3,217 (`clickAreas.test.ts` 6 new), import 249, quality 174 (`interactive.test.ts` 12 new: each rule on constructed answers, a careful respondent raising none, switches and strictness), analytics 1,110 (`interaction.test.ts` 11 new, ten respondents written out so each figure is counted by hand), renderer 24, Studio 1,557, runtime 183, templates 205; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages current; Studio production build; browser, Studio on its production server: `interactive-results-test.mjs` 13 (the three analyses through the real builder: the click map on a 2:1 image with its 12 clicks, 9 ringed first clicks and three areas in the right place, the area variable crossed with gender, the timeline as lines, the dendrogram with named cards, the similarity heat map), `click-areas-test.mjs` 5 (an area drawn by dragging, recoded, deleted; the variables it gives; the respondent sees none of it; that last check ran against the previous respondent-app build). Screenshots of the click map and the dendrogram looked at. Not run: any database; report exports of the new charts; the quality settings screen.
+- 29 December, 0398: full run: schema 25, engine 3,234 (`textHighlight.test.ts` 11 and `textHighlightWiring.test.ts` 6 new), import 249, quality 175 (one new), analytics 1,118 (`highlight.test.ts` 8 new, ten respondents written out), renderer 24, Studio 1,557, runtime 183, templates 205; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages regenerated and current; Studio and runtime production builds; browser, both apps on their production servers: `text-highlighter-test.mjs` 16 (the library, the Studio settings, press-and-drag, tags, re-tag and unmark, comments, keyboard, "nothing stands out", the required message, a 390-pixel touch screen, sentence mode, a plain highlighter, the answer flattened to its columns), `interactive-results-test.mjs` 16 (three new: the passage drawn with liked words green, disliked red and contested grey, the tables, bars by sentence), `click-areas-test.mjs` 5 (re-run against the new respondent-app build), `library-review-test.mjs` 29 (unchanged). Screenshots of the respondent screen on desktop and phone and of the shaded passage looked at; the first version of the shaded passage stretched narrow words and was re-laid. Not run: any database; a real phone; a screen reader; report exports of the new chart; a multi-language survey.

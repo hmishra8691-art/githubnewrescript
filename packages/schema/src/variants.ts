@@ -848,6 +848,29 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
   }),
 
   /* ----------------------------------------------------------------- TEXT */
+  /**
+   * TEXT HIGHLIGHTER (December 2026 audit, P0). The respondent marks the words or sentences of a passage that stand
+   * out, optionally with a tag and a comment. ONE type for what is elsewhere sold as five — highlighter, tagging,
+   * annotation, clickable text, sentiment selection — because they store the same thing (which words, which tag,
+   * what was said about them) and differ in three settings: the unit, the tags, the comment. Its own base type,
+   * because nothing else stores positions in a text; its answer, validation, variables, quality rule, analysis
+   * and report are all in place — the audit's rule that a type is offered only when every stage is.
+   */
+  stable(F.text, "highlighter", "Text Highlighter", "Mark the words or sentences of a passage that stand out — with like / dislike or your own tags, and a comment if you want one.", {
+    baseType: "text_highlight", renderer: "texthighlight", responseModel: "coordinates",
+    capabilities: ["options", "min_max_selections"], validations: ["required", "min_selections", "max_selections"],
+    optionsLabel: "Tags",
+    optionsHint: "What a highlight can mean. Leave empty for a plain highlighter. Each tag's code becomes part of a variable name.",
+    optionCount: { max: 8, reason: "a highlighter shows at most eight tags" },
+    defaults: {
+      settings: { passage: "Replace this with the text you want respondents to read and mark up. A concept description, a claim or a piece of ad copy works well. Two or three short paragraphs are plenty.", highlightUnit: "word", highlightNotes: "off" },
+      options: [
+        { code: "like", label: "Like", meta: { valence: 1 } },
+        { code: "dislike", label: "Dislike", meta: { valence: -1 } },
+      ],
+      instruction: "Choose Like or Dislike, then tap the words that make you feel that way.",
+    },
+  }),
   stable(F.text, "single_line", "Single-Line Text", "One-line open end.", {
     baseType: "open_text", responseModel: "text", validations: VAL_TEXT,
     capabilities: ["speech_input"],
@@ -2930,7 +2953,7 @@ export function variantsOf(family: string): QuestionVariantDef[] {
  * is coming, greyed out, without a placeholder ever being mistaken for a type.
  */
 /** the Open-End family's picker: Single-Line, Multiple-Line, Essay, Password — the other text variants stay registered for the surveys and actions that use them */
-export const OPEN_END_PICKER = ["text.single_line", "text.multi_line", "text.essay", "text.password"] as const;
+export const OPEN_END_PICKER = ["text.single_line", "text.multi_line", "text.essay", "text.password", "text.highlighter"] as const;
 
 export function pickerTypesOf(family: string): {
   types: { type: QuestionVariantDef; presets: QuestionVariantDef[] }[];
@@ -2998,7 +3021,7 @@ export function responseModelOf(baseType: string): ResponseModel {
     case "ranking": case "image_ranking": return "rank_order";
     case "allocation": return "allocation";
     case "conjoint_task": case "maxdiff_task": case "acbc_task": return "tasks";
-    case "hotspot": case "annotation": case "media_timeline": return "coordinates";
+    case "hotspot": case "annotation": case "media_timeline": case "text_highlight": return "coordinates";
     case "upload": return "media";
     case "geo": return "geo";
     case "video_interview": return "interview";

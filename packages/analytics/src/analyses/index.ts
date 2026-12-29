@@ -12,14 +12,14 @@ import { conjoint, maxdiff } from "./choice.js";
 import { hb, lca, sem } from "./advanced.js";
 import { iat, sequentialMonadic, shelf } from "./experimental.js";
 import { kano } from "./kano.js";
-import { cardSort, clickMap, reactionTimeline } from "./interaction.js";
+import { cardSort, clickMap, highlightedText, reactionTimeline } from "./interaction.js";
 import { correspondenceAnalysis, segmentationTree } from "./moreModels.js";
 
 export type AnalysisRunner = (def: AnalysisDefinition, ds: Dataset, totalCases: number) => AnalysisResult;
 
 export const RUNNERS: Record<AnalysisDefinition["kind"], AnalysisRunner> = {
   descriptive, topbox, crosstab, test: statisticalTest, correlation, regression, segmentation, cluster, factor, reliability, trend,
-  nps, csat, turf, gap, pricing, brand, ranking, allocation, text, quality, weighting, conjoint, maxdiff, hb, lca, sem, sequential_monadic: sequentialMonadic, iat, shelf, kano, click_map: clickMap, reaction_timeline: reactionTimeline, card_sort: cardSort, correspondence: correspondenceAnalysis, tree: segmentationTree,
+  nps, csat, turf, gap, pricing, brand, ranking, allocation, text, quality, weighting, conjoint, maxdiff, hb, lca, sem, sequential_monadic: sequentialMonadic, iat, shelf, kano, click_map: clickMap, reaction_timeline: reactionTimeline, card_sort: cardSort, text_highlight: highlightedText, correspondence: correspondenceAnalysis, tree: segmentationTree,
 };
 
 /**
