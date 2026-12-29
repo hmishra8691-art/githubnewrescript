@@ -4,7 +4,7 @@ import type { QRProps } from "../QuestionRenderer";
 import { StarRating, EmojiRating, Slider } from "../QuestionRenderer";
 import { registerVariantRenderer } from "./registry";
 import { MediaEmbed } from "../Media";
-import { resolveMediaUrl, videoList, watchFieldCode, answerKey, effectiveScale, type VideoClip } from "@rescript/engine";
+import { resolveMediaUrl, videoList, watchFieldCode, answerKey, effectiveScale, withoutDialSamples, dialSamplesOf, dialStepOf, recordDial, DIAL_MIN, DIAL_MAX, DIAL_START, type VideoClip } from "@rescript/engine";
 import { useMediaHold } from "../mediaGate";
 import { useOptions } from "./shared";
 import { uploadFile, liveSessionId, filesOf, commitFiles, fmtSize, tooBig } from "./upload";
@@ -348,7 +348,7 @@ interface Mark { t: number; code?: string | number; v?: number }
 
 function readMarks(v: unknown): Mark[] {
   if (!Array.isArray(v)) return [];
-  return v
+  return withoutDialSamples(v)
     .map((m) => {
       const o = m as { t?: unknown; code?: unknown; v?: unknown };
       const t = Number(o?.t);
@@ -438,11 +438,31 @@ function TimelineClip({ p, clip, index, count, options: all, ro, marks: allMarks
     if (ro) return;
     const t = round1(vref.current?.currentTime ?? at);
     const mark: Mark = { t, ...(code == null ? {} : { code }), ...(index > 0 ? { v: index } : {}) };
-    p.onChange(readMarks([...allMarks, mark]));
+    p.onChange([...dialEntries(), ...readMarks([...allMarks, mark])]);
+  };
+  /* the dial samples already in the answer stay in it when a reaction is added or removed */
+  const dialEntries = () => (Array.isArray(p.value) ? (p.value as unknown[]).filter((m) => (m as { d?: unknown })?.d != null) : []);
+
+  /* ---- DIAL MODE (engine dialRating.ts): the dial's position is recorded once per step of video time, while it plays */
+  const step = dialStepOf(p.q);
+  const mySamples = mode === "dial" ? dialSamplesOf(p.value).filter((s) => s.v === index) : [];
+  const [dial, setDial] = React.useState<number>(() => (mySamples.length ? mySamples[mySamples.length - 1].d : DIAL_START));
+  const dialRef = React.useRef(dial); dialRef.current = dial;
+  const valueRef = React.useRef(p.value); valueRef.current = p.value;
+  const lastKey = React.useRef("");
+  const sample = (el: HTMLVideoElement) => {
+    if (mode !== "dial" || ro || el.paused || el.seeking) return;
+    const slot = Math.floor(el.currentTime / step);
+    const key = `${slot}:${dialRef.current}`;
+    if (key === lastKey.current) return;
+    lastKey.current = key;
+    const next = recordDial(valueRef.current, el.currentTime, dialRef.current, index, step);
+    valueRef.current = next;
+    p.onChange(next);
   };
   const remove = (m: Mark) => {
     const i = allMarks.indexOf(m);
-    const next = allMarks.filter((_, j) => j !== i);
+    const next = [...dialEntries(), ...allMarks.filter((_, j) => j !== i)];
     p.onChange(next.length ? next : null);
   };
   const seek = (t: number) => { if (vref.current) vref.current.currentTime = t; };
@@ -455,9 +475,11 @@ function TimelineClip({ p, clip, index, count, options: all, ro, marks: allMarks
     <>
       {clip && <ClipHead clip={clip} index={index} count={count} />}
       <VideoPlayer clip={clip} settings={settings} vref={vref} autoplayDefault={active} testid={`media-player-${index}`} handlers={{
-        onLoadedMetadata: (el) => setDur(Number.isFinite(el.duration) ? el.duration : 0),
+        /* a clip that loads after all (a retry, a slow network) is not a broken clip */
+        onLoadedMetadata: (el) => { setDur(Number.isFinite(el.duration) ? el.duration : 0); setBroken(false); },
         onTimeUpdate: (el) => {
           setAt(el.currentTime);
+          sample(el);
           if (el.duration > 0 && el.currentTime >= el.duration - 0.25) onEnded();
         },
         onEnded: () => onEnded(),
@@ -465,7 +487,9 @@ function TimelineClip({ p, clip, index, count, options: all, ro, marks: allMarks
       }} />
       {broken && (
         <div className="rs-media-note" data-testid="media-broken">
-          This clip could not be played on your device — you can still leave reactions.
+          {mode === "dial"
+            ? "This clip could not be played on your device, so there is nothing to rate here — you can go on."
+            : "This clip could not be played on your device — you can still leave reactions."}
         </div>
       )}
 
@@ -487,7 +511,27 @@ function TimelineClip({ p, clip, index, count, options: all, ro, marks: allMarks
       </div>
       <div className="rs-tl-time">{mmss(at)} / {mmss(span)}</div>
 
-      <div className="rs-tl-bar">
+      {mode === "dial" && (
+        <div className="rs-dial" data-testid="dial">
+          <div className="rs-dial-row">
+            <span className="rs-dial-end">{p.q.settings.sliderLeftLabel || "Dislike"}</span>
+            <input type="range" min={DIAL_MIN} max={DIAL_MAX} step={1} value={dial} disabled={ro}
+              className="rs-dial-input" data-testid="dial-input"
+              aria-label={`How you feel about what is on screen right now, from ${p.q.settings.sliderLeftLabel || "dislike"} to ${p.q.settings.sliderRightLabel || "like"}`}
+              aria-valuetext={`${dial} out of 100`}
+              onChange={(e) => { setDial(Number(e.target.value)); dialRef.current = Number(e.target.value); if (vref.current) sample(vref.current); }} />
+            <span className="rs-dial-end">{p.q.settings.sliderRightLabel || "Like"}</span>
+          </div>
+          <div className="rs-geo-note" role="status" data-testid="dial-status">
+            {mySamples.length
+              ? `Recorded ${mySamples.length} moment${mySamples.length === 1 ? "" : "s"} of the video. Keep moving the dial as your feeling changes.`
+              : broken ? "The video could not be played, so nothing can be recorded here." : "Play the video and move the dial as it plays — left when you like it less, right when you like it more."}
+          </div>
+          <DialTrace samples={mySamples} span={span} />
+        </div>
+      )}
+
+      {mode !== "dial" && <div className="rs-tl-bar">
         {mode === "tap" || options.length === 0 ? (
           <button type="button" className="rs-btn rs-tl-react" disabled={ro}
             data-testid="timeline-react" onClick={() => add()}>
@@ -503,7 +547,7 @@ function TimelineClip({ p, clip, index, count, options: all, ro, marks: allMarks
             </button>
           ))
         )}
-      </div>
+      </div>}
 
       {mine.length > 0 && (
         <ul className="rs-tl-list" data-testid="timeline-list">
@@ -519,6 +563,18 @@ function TimelineClip({ p, clip, index, count, options: all, ro, marks: allMarks
         </ul>
       )}
     </>
+  );
+}
+
+/** The respondent's own trace so far — a small line under the dial, so they can see it is being recorded. */
+function DialTrace({ samples, span }: { samples: { t: number; d: number }[]; span: number }) {
+  if (samples.length < 2) return null;
+  const pts = samples.map((s) => `${((s.t / Math.max(span, 1)) * 100).toFixed(2)},${(30 - (s.d / 100) * 30).toFixed(2)}`).join(" ");
+  return (
+    <svg className="rs-dial-trace" viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="Your dial positions so far" data-testid="dial-trace">
+      <line x1="0" y1="15" x2="100" y2="15" className="rs-dial-mid" />
+      <polyline points={pts} fill="none" vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }
 

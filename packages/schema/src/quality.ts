@@ -271,6 +271,7 @@ export const QUALITY_RULE_PARAMS: Readonly<Record<string, readonly string[]>> = 
   "click.repeated_point": ["tolerance", "minClicks", "minQuestions"], "click.dead_centre": ["tolerance", "minQuestions"],
   "media.rapid_taps": ["burst"], "recording.empty": ["minKb"],
   "highlight.everything": ["share", "minWords"],
+  "media.flat_dial": ["minSamples"], "tree.gave_up_unopened": ["minQuestions"],
   "matrix.alternating": ["minRows"],
   "matrix.long_run": ["minRun"],
   "matrix.flip_flop": ["minRows", "minRate"],

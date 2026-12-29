@@ -163,6 +163,7 @@ export function timelineReactionsOf(value: unknown, duration?: number | null): T
   const out: TimelineReaction[] = [];
   for (const r of raw as Record<string, unknown>[]) {
     const t = num(r?.t);
+    if (r?.d != null) continue; // a dial sample, not a reaction (dialRating.ts)
     if (!Number.isFinite(t) || t < 0 || t > end) continue;
     out.push({ t, code: r?.code == null || r.code === "" ? "1" : String(r.code) });
   }
@@ -206,4 +207,4 @@ const SORT_VARIANTS = new Set(["card.sortable", "dragdrop.buckets", "image.categ
 export const isSortQuestion = (q: Pick<Question, "type" | "variant">): boolean => q.type === "matrix_single" && !!q.variant && SORT_VARIANTS.has(q.variant);
 /** does the survey have a question whose answer is a list of things done — clicks, reactions, highlights, marks, placements? */
 export const hasInteractionQuestions = (def: { questions: readonly Pick<Question, "type" | "variant">[] }): boolean =>
-  def.questions.some((q) => q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || isSortQuestion(q));
+  def.questions.some((q) => q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || q.type === "tree_test" || isSortQuestion(q));

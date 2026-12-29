@@ -1,15 +1,15 @@
 import type { SurveyDefinition } from "@rescript/schema";
 import {
   clickPointsOf, clickAreasOf, areaOfPoint, timelineReactionsOf, imageMarksOf,
-  passageTokens, highlightMarksOf, markText, OUTSIDE_AREA, isSortQuestion,
+  passageTokens, highlightMarksOf, markText, OUTSIDE_AREA, isSortQuestion, dialSamplesOf, treeOf, treeResult, treeLabelPath,
 } from "@rescript/engine";
 import type { ResponseStateLike } from "./csv.js";
 import { csvRow } from "./csvCell.js";
 
 /**
  * THE INTERACTION FILE (December 2026 audit, P1) — one row per thing a respondent DID in an interactive question:
- * a click on an image, a reaction to a video, a highlight in a text, a pin or a stroke on an image, a card put in a
- * pile. The wide data file has these as numbered columns (`H_1_X`, `H_2_X`, …) or as JSON; anybody analysing them
+ * a click on an image, a reaction to a video or a dial position during it, a highlight in a text, a pin or a
+ * stroke on an image, a card put in a pile, an item opened in a tree test. The wide data file has these as numbered columns (`H_1_X`, `H_2_X`, …) or as JSON; anybody analysing them
  * outside the platform wants them long, as the choice files for conjoint and MaxDiff already are.
  *
  * One layout for all five, so a single file can be filtered by KIND. A column that does not apply to a kind is
@@ -45,6 +45,15 @@ export function interactionRows(def: SurveyDefinition, states: ResponseStateLike
           const o = q.options.find((x) => String(x.code) === r.code);
           rows.push({ ...head, KIND: "reaction", SEQ: i + 1, SECONDS: Math.round(r.t * 10) / 10, CODE: r.code, LABEL: o ? strip(o.label) : "" });
         });
+        /* a dial trace: one row per recorded moment, the position in CODE (0–100), the clip in TEXT when not the first */
+        dialSamplesOf(value).forEach((d, i) => rows.push({ ...head, KIND: "dial", SEQ: i + 1, SECONDS: d.t, CODE: d.d, TEXT: d.v ? `clip ${d.v + 1}` : "" }));
+      } else if (q.type === "tree_test") {
+        /* a tree test: one row per item opened, in order, then one for where they stopped (or that they gave up) */
+        const tree = treeOf(q);
+        const r = treeResult(q, value, tree);
+        if (!r.answered || r.stale) continue;
+        r.path.forEach((id, i) => rows.push({ ...head, KIND: "tree_open", SEQ: i + 1, CODE: id, LABEL: tree.byId.has(id) ? treeLabelPath(tree, id) : "" }));
+        rows.push({ ...head, KIND: "tree_answer", SEQ: r.path.length + 1, SECONDS: r.seconds ?? "", CODE: r.chosen ?? "", LABEL: r.chosen ? treeLabelPath(tree, r.chosen) : "", TEXT: r.outcome ?? "" });
       } else if (q.type === "text_highlight") {
         const passage = passageTokens(q);
         const { marks } = highlightMarksOf(q, value, passage);

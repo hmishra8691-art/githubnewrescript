@@ -16,6 +16,91 @@ import { CORRECTION_WORDS, pairwiseComparisons, type CorrectionMethod } from "..
 import { bootstrapIndirect } from "../stats/bootstrap.js";
 import { mcdonaldOmega } from "../models/omega.js";
 import { REPORT_LOCALE } from "../format.js";
+import { manova } from "../stats/manova.js";
+
+/* ============================================================ MANOVA */
+
+/**
+ * ONE-WAY MANOVA (December 2026 audit, P2). variables = two or more numeric or rating outcomes; options.by = the
+ * grouping variable. Complete cases only (a respondent missing any outcome or the group is left out, and counted).
+ * The multivariate tests first, then a one-way ANOVA per outcome as the follow-up — with the Bonferroni level they
+ * are to be read at — and the group means. Unweighted tests, weighted means, as everywhere in this package.
+ */
+export function manovaAnalysis(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
+  const outcomes = [...new Set(def.variables)];
+  const by = String(opt(def, "by", "") ?? "");
+  const alpha = opt(def, "alpha", 0.05) as number;
+  if (outcomes.length < 2) return refused(def, ds, totalCases, "MANOVA needs at least two outcomes. With one outcome, use a one-way ANOVA (Statistical test).", ["table"]);
+  if (outcomes.length > 12) return refused(def, ds, totalCases, "MANOVA takes at most 12 outcomes — with more, reduce them first (Factor analysis).", ["table"]);
+  if (!by || !ds.byName.has(by)) return refused(def, ds, totalCases, "Choose the grouping variable (Groups) — the categories whose profiles are compared.", ["table"]);
+  if (outcomes.includes(by)) return refused(def, ds, totalCases, "The grouping variable cannot also be an outcome.", ["table"]);
+  const cats = categoriesOf(ds, by);
+  const cols = outcomes.map((o) => numericColumn(ds, o));
+  const gv = categoricalColumn(ds, by);
+  const w = weights(ds);
+  const rowsOf = cats.map(() => [] as number[][]);
+  const wOf = cats.map(() => [] as number[]);
+  let incomplete = 0;
+  for (let i = 0; i < ds.cases.length; i++) {
+    const c = gv[i];
+    const j = c == null || Array.isArray(c) ? -1 : cats.findIndex((x) => x.code === c);
+    const row = cols.map((col) => col[i]);
+    if (j < 0 || row.some((x) => x == null || !Number.isFinite(x))) { if (j >= 0 || row.some((x) => x != null)) incomplete++; continue; }
+    rowsOf[j].push(row as number[]); wOf[j].push(w?.[i] ?? 1);
+  }
+  const keep = cats.map((_, j) => j).filter((j) => rowsOf[j].length > 0);
+  const r = manova(keep.map((j) => rowsOf[j]));
+  if ("error" in r) return refused(def, ds, totalCases, r.error, ["table"]);
+  const labels = keep.map((j) => cats[j].label);
+  const names = outcomes.map((o) => labelOf(ds, o));
+  const multi: ResultTable = {
+    id: "manova_tests", title: `Multivariate tests — ${names.length} outcomes by ${labelOf(ds, by)}`,
+    columns: [{ key: "test", label: "Statistic" }, { key: "value", label: "Value", type: "number", decimals: 4 }, { key: "f", label: "F", type: "number", decimals: 3 }, { key: "df", label: "df" }, { key: "p", label: "p-value" }, { key: "eta", label: "Multivariate η²", type: "number", decimals: 3 }],
+    rows: r.statistics.map((s) => {
+      const sMin = Math.min(r.outcomes, r.dfHypothesis);
+      const eta = s.name === "Wilks' lambda" ? 1 - Math.pow(s.value, 1 / sMin) : s.name === "Pillai's trace" ? s.value / sMin : s.name === "Hotelling–Lawley trace" ? s.value / sMin / (1 + s.value / sMin) : s.value / (1 + s.value);
+      return { test: s.name, value: round(s.value, 4), f: round(s.f, 3), df: `${round(s.df1, 1)}, ${round(s.df2, 1)}`, p: `${s.bound ? "≥ " : ""}${fmtP(s.p)}`.replace("≥ <", "<"), eta: round(eta, 3) };
+    }),
+    base: { n: r.n },
+    notes: ["F values are the usual approximations (Rao's for Wilks' lambda); with two groups all four are exact and equal. Roy's largest root gives an upper bound on F, so its p is the smallest it could be. Pillai's trace is the one least disturbed by unequal group sizes and unequal covariances."],
+  };
+  const level = alpha / outcomes.length;
+  const follow = outcomes.map((o, k) => oneWayAnova(keep.map((j, gi) => ({ label: labels[gi], values: rowsOf[j].map((row) => row[k]) }))));
+  const followTable: ResultTable = {
+    id: "manova_followup", title: "Follow-up: one-way ANOVA per outcome",
+    columns: [{ key: "outcome", label: "Outcome" }, { key: "f", label: "F", type: "number", decimals: 3 }, { key: "df", label: "df" }, { key: "p", label: "p-value" }, { key: "eta", label: "η²", type: "number", decimals: 3 }, { key: "sig", label: `Significant at ${fmtNum(level, 4)}` }],
+    rows: follow.map((t, k) => ({ outcome: names[k], f: round(t.statistic, 3), df: Array.isArray(t.df) ? t.df.join(", ") : "", p: fmtP(t.p), eta: round(t.effectSize?.value ?? null, 3), sig: t.p != null && t.p < level ? "Yes" : "No" })),
+    base: { n: r.n },
+    notes: [`Read these only if the multivariate test is significant. Each is held to ${fmtNum(level, 4)} (${alpha} ÷ ${outcomes.length} outcomes, Bonferroni), on the same complete cases as the multivariate test.`],
+  };
+  const wmean = (j: number, k: number) => { let a = 0, b = 0; rowsOf[j].forEach((row, i) => { a += wOf[j][i] * row[k]; b += wOf[j][i]; }); return b ? a / b : null; };
+  const means: ResultTable = {
+    id: "manova_means", title: "Group means",
+    columns: [{ key: "group", label: labelOf(ds, by) }, { key: "n", label: "n", type: "count" }, ...names.map((nm, k) => ({ key: `m_${k}`, label: nm, type: "number" as const, decimals: 2 }))],
+    rows: keep.map((j, gi) => ({ group: labels[gi], n: rowsOf[j].length, ...Object.fromEntries(outcomes.map((_, k) => [`m_${k}`, round(wmean(j, k), 2)])) })),
+    base: { n: r.n },
+  };
+  const pillai = r.statistics[1];
+  const insights = [`Taken together, the ${names.length} outcomes ${pillai.p < alpha ? "differ" : "do not differ"} significantly between the ${labels.length} groups of ${labelOf(ds, by)} (Pillai's trace = ${fmtNum(pillai.value, 3)}, F(${fmtNum(pillai.df1, 0)}, ${fmtNum(pillai.df2, 0)}) = ${fmtNum(pillai.f, 2)}, p ${fmtP(pillai.p)}; n = ${r.n}).`];
+  if (pillai.p < alpha) {
+    const sig = follow.map((t, k) => ({ t, k })).filter((x) => x.t.p != null && x.t.p < level).sort((a, b) => (b.t.effectSize?.value ?? 0) - (a.t.effectSize?.value ?? 0));
+    insights.push(sig.length === 1 ? `On its own, only ${names[sig[0].k]} differs between the groups at the corrected level (η² = ${fmtNum(sig[0].t.effectSize?.value ?? 0, 3)}).`
+      : sig.length ? `On their own, ${sig.map((x) => names[x.k]).slice(0, 4).join(", ")} differ between the groups at the corrected level; the largest difference is on ${names[sig[0].k]} (η² = ${fmtNum(sig[0].t.effectSize?.value ?? 0, 3)}).`
+      : "No single outcome differs at the corrected level on its own — the difference lies in the combination.");
+  }
+  const warnings: string[] = [];
+  if (incomplete) warnings.push(`${incomplete} respondent(s) are missing the group or at least one outcome and are left out — MANOVA uses complete cases only.`);
+  if (r.unbalanced) warnings.push("The largest group is more than 1.5 times the smallest. Read Pillai's trace, which holds up best when group sizes and spreads are unequal.");
+  const small = keep.filter((j) => rowsOf[j].length < outcomes.length + 2).map((j) => cats[j].label);
+  if (small.length) warnings.push(`${small.join(", ")}: fewer cases than outcomes plus two — the result leans on the other groups for its error estimate.`);
+  if (ds.weighted) warnings.push("The tests are unweighted; the group means follow the weights.");
+  warnings.push("Equality of the groups' covariance matrices (Box's M) and multivariate normality are not tested here.");
+  return makeResult(def, ds, {
+    tables: [multi, followTable, means],
+    chart: { categories: names, series: keep.map((j, gi) => ({ name: labels[gi], values: outcomes.map((_, k) => round(wmean(j, k), 2)) })), valueFormat: "number" },
+    insights, warnings, recommendedCharts: ["bar_grouped", "line", "table"], variablesUsed: [...outcomes, by], totalCases, validN: r.n,
+  });
+}
 
 /** hierarchical clustering refuses above this many complete cases (it is O(n²) memory and time) — published in limits.ts */
 export const HIERARCHICAL_MAX_ROWS = 1_500;

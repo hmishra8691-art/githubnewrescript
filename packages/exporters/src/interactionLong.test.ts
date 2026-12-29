@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SurveyDefinition } from "@rescript/schema";
-import { passageTokens } from "@rescript/engine";
+import { passageTokens, parseTree } from "@rescript/engine";
 import { interactionRows, interactionLongCSV, INTERACTION_LONG_COLUMNS } from "./interactionLong.js";
 
 const def = SurveyDefinition.parse({
@@ -46,4 +46,26 @@ test("the CSV has the header, a line per row, and guards a cell that a spreadshe
   assert.match(csv, /SUM\(1\)/);
   assert.equal(interactionLongCSV(def, []).trimEnd(), INTERACTION_LONG_COLUMNS.join(","));
   assert.ok(interactionLongCSV(def, [], { bom: true }).startsWith("\uFEFF"));
+});
+
+test("a dial trace and a tree test are in the file too: a row per recorded moment, per item opened, and for the answer", () => {
+  const d2 = SurveyDefinition.parse({
+    meta: { id: "s", code: "S", title: "S", version: "1.0" },
+    questions: [
+      { id: "v", code: "V", variableName: "V", type: "media_timeline", text: "Dial", settings: { timelineMode: "dial" } },
+      { id: "t", code: "T", variableName: "T", type: "tree_test", text: "Where?", settings: { tree: "Shop\n  Shoes\nHelp\n  Returns", treeTargets: ["2.1"] } },
+    ],
+    flow: [{ type: "page", id: "p", questionIds: ["v", "t"] }, { type: "end", id: "e", status: "complete" }],
+  });
+  const th = parseTree("Shop\n  Shoes\nHelp\n  Returns").hash;
+  const rows = interactionRows(d2, [
+    state(1, { v: [{ t: 0, d: 50 }, { t: 1, d: 64 }, { t: 0, d: 20, v: 1 }], t: { h: th, path: ["1", "2", "2.1"], chosen: "2.1", t: 7.2 } }),
+    state(2, { t: { h: th, path: ["1"], chosen: null, gaveUp: true, t: 3 } }),
+    state(3, { t: { h: "0badc0de", path: ["1"], chosen: "1.1" } }),
+  ]);
+  assert.deepEqual(rows.map((r) => `${r.RESP_ID}/${r.QUESTION}/${r.KIND}/${r.SEQ}/${r.SECONDS}/${r.CODE}/${r.LABEL}/${r.TEXT}`), [
+    "R1/V/dial/1/0/50//", "R1/V/dial/2/1/64//", "R1/V/dial/3/0/20//clip 2",
+    "R1/T/tree_open/1//1/Shop/", "R1/T/tree_open/2//2/Help/", "R1/T/tree_open/3//2.1/Help > Returns/", "R1/T/tree_answer/4/7.2/2.1/Help > Returns/indirect_success",
+    "R2/T/tree_open/1//1/Shop/", "R2/T/tree_answer/2/3///gave_up",
+  ], "an answer against an earlier tree writes nothing");
 });

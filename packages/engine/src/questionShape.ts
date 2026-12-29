@@ -89,6 +89,8 @@ const SETTING_GROUPS = {
   /* Image Hotspot's areas of interest, and the Text Highlighter's passage and behaviour (clickAreas.ts, textHighlight.ts) */
   click_areas: ["areas", "clickTarget"],
   sort_mode: ["sortMode"],
+  tree: ["tree", "treeTargets", "treeGiveUp"],
+  dial: ["dialStepSeconds"],
   highlight: ["passage", "highlightUnit", "highlightNotes", "highlightNone"],
   date_window: ["minDate", "maxDate", "timeSlots", "disabledWeekdays", "minYear", "maxYear"],
   speech: ["speechInput", "speechLang"],
@@ -152,7 +154,7 @@ const SETTING_LABEL: Record<string, string> = {
   saveTranscript: "Save transcript",
   geoMode: "Map mode", mapCenter: "Map centre", mapZoom: "Map zoom",
   addressCountries: "Address countries",
-  areas: "Areas of interest", clickTarget: "First-click target", sortMode: "Card sort type", stimulusSeconds: "Seconds the stimulus is shown", passage: "Passage", highlightUnit: "Highlight unit", highlightNotes: "Comments on highlights", highlightNone: "“Nothing stands out” choice",
+  areas: "Areas of interest", clickTarget: "First-click target", sortMode: "Card sort type", tree: "Menu tree", treeTargets: "Right destinations", treeGiveUp: "Give-up choice", dialStepSeconds: "Dial recording step", bucketExact: "Buckets filled exactly", stimulusSeconds: "Seconds the stimulus is shown", passage: "Passage", highlightUnit: "Highlight unit", highlightNotes: "Comments on highlights", highlightNone: "“Nothing stands out” choice",
   allowGeolocation: "Use my location", radiusMinM: "Minimum radius",
   radiusMaxM: "Maximum radius", radiusDefaultM: "Default radius", mapTiles: "Map tiles",
   multiRegion: "Several regions",
@@ -253,7 +255,7 @@ export const SHAPES: Record<ResponseModel, ShapeSpec> = {
   coordinates: {
     label: "points on a stimulus",
     axes: ["options"],
-    groups: ["drawing", "timeline", "selection_count", "click_areas", "highlight"],
+    groups: ["drawing", "timeline", "selection_count", "click_areas", "highlight", "tree", "dial"],
   },
   geo: { label: "a place", axes: [], groups: ["geo"] },
   derived: { label: "a derived value", axes: ["options"], groups: ["derived", "placeholder"] },

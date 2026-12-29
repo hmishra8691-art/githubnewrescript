@@ -56,6 +56,7 @@ export const BUILTIN_QUESTION_TYPES = [
   // --- added with the 2026-09 variant batch; each owns a response model ---
   "annotation", // marks + strokes on a stimulus image (pins with comments, freehand)
   "media_timeline", // reactions at moments on a video/audio timeline
+  "tree_test", // a path through a menu tree to where the respondent would look for something (engine treeTest.ts)
   "text_highlight", // words or sentences of a passage marked, each with an optional tag and comment (engine textHighlight.ts)
   "upload", // a file the respondent supplied: {url, name, size, type}, or several
   "repeating_group", // respondent-driven repetition of a field set: array of records
@@ -1233,6 +1234,17 @@ const QuestionObject = z.object({
        */
       areas: z.array(z.object({ code: z.string(), label: z.string().default(""), x: z.number(), y: z.number(), w: z.number(), h: z.number() })).max(30).optional(),
       /**
+       * Tree test (`tree_test`; engine treeTest.ts). `tree` is the menu structure as indented lines; `treeTargets`
+       * the ids of the right destinations ("2.1"); `treeGiveUp` the label of the give-up choice (false = not offered).
+       */
+      tree: z.string().max(40000).optional(),
+      treeTargets: z.array(z.string()).max(50).optional(),
+      treeGiveUp: z.union([z.string().max(120), z.literal(false)]).optional(),
+      /** Video Hotspot / Annotation in DIAL mode: how often the dial's position is recorded, in seconds (default 1). */
+      dialStepSeconds: z.number().min(0.5).max(10).optional(),
+      /** Bucket sorts as a Q-SORT: every bucket must hold exactly its capacity. */
+      bucketExact: z.boolean().optional(),
+      /**
        * Card sort: "closed" (default — the researcher's piles), "open" (the respondent makes and names the piles) or
        * "hybrid" (the researcher's piles, and the respondent may add their own). Engine cardSort.ts.
        */
@@ -1433,7 +1445,7 @@ const QuestionObject = z.object({
       /** Respondent must reach the end of the media before answering. */
       requireComplete: z.boolean().optional(),
       /** Timeline reactions: the option set is offered at each tap. */
-      timelineMode: z.enum(["tap", "options"]).optional(),
+      timelineMode: z.enum(["tap", "options", "dial"]).optional(),
       /** Upload: accepted MIME/extension list, size cap and file count. */
       accept: z.string().optional(),
       maxSizeMb: z.number().optional(),

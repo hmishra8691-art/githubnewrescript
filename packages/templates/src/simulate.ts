@@ -15,7 +15,7 @@ import type { LoopContext, QuotaCounts, ListFillCounts, ValidationError, Runtime
 import {
   advance, answerKey, applyListFillDestinations, createResponseState, decideListFill, effectiveQuestion, listFillVariables,
   pendingListFills, resolvePiping, questionTextTemplate, runScripts, setAnswer, settleForcedAnswers, start, validatePage, visibleQuestions, designRowsFor,
-  normalizeAcbc, emptyAcbcAnswer, passageTokens, highlightTagsOf, submitByo, submitScreen, answerRule, chooseInTournament, recordDisplayOrders,
+  normalizeAcbc, emptyAcbcAnswer, passageTokens, highlightTagsOf, treeOf, treeTargetsOf, treeChain, submitByo, submitScreen, answerRule, chooseInTournament, recordDisplayOrders,
 } from "@rescript/engine";
 import type { AcbcConfig, AcbcAnswer } from "@rescript/engine";
 import type { Question, SurveyDefinition } from "@rescript/schema";
@@ -233,6 +233,8 @@ export function defaultAnswer(def: SurveyDefinition, q: Question, ctx: { state: 
     case "annotation": return { pins: [{ x: 10, y: 10, comment: "demo" }], strokes: [] };
     case "media_timeline": return [];
     /* a plausible answer: the first few words marked with the first tag — against the passage as it stands, so the hash matches; with no passage, "nothing stands out" */
+    /* a plausible answer: straight to the first right destination, or to the first leaf */
+    case "tree_test": { const t = treeOf(q); const dest = treeTargetsOf(q, t)[0] ?? t.nodes.find((n) => !n.children.length)?.id; return dest ? { h: t.hash, path: treeChain(t, dest), chosen: dest, t: 8 } : { h: t.hash, path: [], chosen: null, gaveUp: true }; }
     case "text_highlight": { const p = passageTokens(q); const tag = highlightTagsOf(q)[0]?.code; return p.tokens.length ? { h: p.hash, marks: [{ s: 0, e: Math.min(2, p.tokens.length - 1), ...(tag ? { tag } : {}) }] } : { h: p.hash, marks: [], none: true }; }
     case "upload": return null;
     default: return null;

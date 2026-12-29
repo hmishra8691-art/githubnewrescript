@@ -4,7 +4,7 @@ import { SurveyDefinition } from "@rescript/schema";
 import { assess } from "./engine.js";
 import { RULES } from "./catalogue.js";
 import { chosenPositions } from "./rules/interactive.js";
-import { passageTokens } from "@rescript/engine";
+import { passageTokens, parseTree } from "@rescript/engine";
 import type { ResponseRecord } from "./types.js";
 
 const items = (n: number) => Array.from({ length: n }, (_, i) => ({ code: String(i + 1), label: `Item ${i + 1}` }));
@@ -31,9 +31,11 @@ const def = (strictness = "standard") => SurveyDefinition.parse({
     { id: "h2", code: "H2", variableName: "H2", type: "hotspot", text: "Click", settings: { maxSelections: 1 } },
     { id: "v1", code: "V1", variableName: "V1", type: "media_timeline", text: "React", options: [{ code: "like", label: "Like" }] },
     { id: "hl", code: "HL", variableName: "HL", type: "text_highlight", variant: "text.highlighter", text: "Mark", settings: { passage: "Our new oat bar is baked fresh every morning. It has 40% less sugar! Would you try it?" }, options: [{ code: "like", label: "Like" }] },
+    { id: "dv", code: "DV", variableName: "DV", type: "media_timeline", text: "Dial", settings: { timelineMode: "dial" } },
+    { id: "tt", code: "TT", variableName: "TT", type: "tree_test", variant: "experimental.tree_test", text: "Where?", settings: { tree: "Shop\n  Shoes\nHelp\n  Returns", treeTargets: ["2.1"] } },
     { id: "rec", code: "REC", variableName: "REC", type: "upload", variant: "media.video_recording", text: "Tell us" },
   ],
-  flow: [{ type: "page", id: "p", questionIds: ["r1", "r2", "r3", "a1", "a2", "cbc", "md", "h1", "h2", "v1", "hl", "rec"] }, { type: "end", id: "e", status: "complete" }],
+  flow: [{ type: "page", id: "p", questionIds: ["r1", "r2", "r3", "a1", "a2", "cbc", "md", "h1", "h2", "v1", "hl", "dv", "tt", "rec"] }, { type: "end", id: "e", status: "complete" }],
 });
 
 const resp = (answers: Record<string, unknown>): ResponseRecord => ({ sessionId: "s-1234567890abcdef", status: "complete", answers, startedAt: "2026-12-01T10:00:00Z", completedAt: "2026-12-01T10:20:00Z" });
@@ -50,7 +52,7 @@ const CAREFUL = {
   v1: [{ t: 2, code: "like" }, { t: 9, code: "like" }, { t: 21, code: "like" }],
   rec: [{ url: "x", name: "a.webm", size: 900_000, transcript: { text: "I liked the colours a lot.", source: "provider" } }],
 };
-const NEW = ["ranking.display_order", "allocation.lazy", "choice.same_position", "choice.always_none", "click.repeated_point", "click.dead_centre", "media.rapid_taps", "recording.empty", "highlight.everything"];
+const NEW = ["ranking.display_order", "allocation.lazy", "choice.same_position", "choice.always_none", "click.repeated_point", "click.dead_centre", "media.rapid_taps", "recording.empty", "highlight.everything", "media.flat_dial", "tree.gave_up_unopened"];
 
 test("the nine rules are in the catalogue, each with a description and its parameters", () => {
   for (const id of NEW) { const r = RULES.find((x) => x.id === id); assert.ok(r, `${id} is not in the catalogue`); assert.ok(r!.description.length > 30); }
@@ -150,6 +152,25 @@ test("highlighter: nearly the whole passage marked; a few phrases, “nothing st
   assert.equal(find({ ...CAREFUL, hl: { h, marks: [{ s: 5, e: 6, tag: "like" }, { s: 11, e: 13, tag: "like" }] } }, "highlight.everything"), undefined);
   assert.equal(find({ ...CAREFUL, hl: { h, marks: [], none: true } }, "highlight.everything"), undefined);
   assert.equal(find({ ...CAREFUL, hl: { h: "0badc0de", marks: [{ s: 0, e: 17, tag: "like" }] } }, "highlight.everything"), undefined, "marks against an earlier text are not judged");
+});
+
+test("dial: a long trace that never moves counts; a short one, or one that moves, does not", () => {
+  const flat = Array.from({ length: 25 }, (_, t) => ({ t, d: 50 }));
+  assert.match(find({ ...CAREFUL, dv: flat }, "media.flat_dial")!.observed, /never moved over 25 recorded moments of DV/);
+  assert.equal(find({ ...CAREFUL, dv: flat.slice(0, 12) }, "media.flat_dial"), undefined, "too short to judge at the standard level");
+  assert.ok(find({ ...CAREFUL, dv: flat.slice(0, 12) }, "media.flat_dial", "very_strict"));
+  assert.equal(find({ ...CAREFUL, dv: flat.map((s, i) => (i === 20 ? { ...s, d: 51 } : s)) }, "media.flat_dial"), undefined);
+  /* reactions on a tap question are not a dial trace */
+  assert.equal(find({ ...CAREFUL, v1: Array.from({ length: 25 }, (_, t) => ({ t: t * 3, code: "like" })) }, "media.flat_dial"), undefined);
+});
+
+test("tree test: giving up without opening anything counts; giving up after looking, or answering, does not", () => {
+  const h = parseTree("Shop\n  Shoes\nHelp\n  Returns").hash;
+  assert.match(find({ ...CAREFUL, tt: { h, path: [], chosen: null, gaveUp: true } }, "tree.gave_up_unopened", "strict")!.observed, /without opening any item in TT/);
+  assert.equal(find({ ...CAREFUL, tt: { h, path: [], chosen: null, gaveUp: true } }, "tree.gave_up_unopened"), undefined, "one tree test is below the standard threshold of two");
+  assert.equal(find({ ...CAREFUL, tt: { h, path: ["1", "2"], chosen: null, gaveUp: true } }, "tree.gave_up_unopened", "strict"), undefined);
+  assert.equal(find({ ...CAREFUL, tt: { h, path: ["2"], chosen: "2.1" } }, "tree.gave_up_unopened", "strict"), undefined);
+  assert.equal(find({ ...CAREFUL, tt: { h: "0badc0de", path: [], chosen: null, gaveUp: true } }, "tree.gave_up_unopened", "strict"), undefined, "an answer against an earlier tree is not judged");
 });
 
 test("each rule can be switched off, and none runs when quality is off", () => {

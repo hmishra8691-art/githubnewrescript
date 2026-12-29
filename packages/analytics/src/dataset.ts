@@ -117,7 +117,7 @@ export interface Dataset {
 const SCALE_TYPES = new Set(["slider", "nps", "matrix_numeric"]);
 const NUMERIC_TYPES = new Set(["numeric", "numeric_list", "allocation", "slider", "nps", "calculated", "matrix_numeric"]);
 const TEXT_TYPES = new Set(["open_text", "long_text", "text_list", "matrix_text"]);
-const COMPLEX_TYPES = new Set(["conjoint_task", "maxdiff_task", "acbc_task", "hotspot", "annotation", "media_timeline", "text_highlight", "upload", "repeating_group", "custom_component", "custom_table"]);
+const COMPLEX_TYPES = new Set(["conjoint_task", "maxdiff_task", "acbc_task", "hotspot", "annotation", "media_timeline", "text_highlight", "tree_test", "upload", "repeating_group", "custom_component", "custom_table"]);
 
 function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
   if (v.responseType === "system") return "system";
@@ -132,13 +132,17 @@ function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
    * area are coded variables, and a video question's reaction counts are numbers: a crosstab, a test and a filter
    * read them like any other. Only the raw coordinates and the JSON stay "complex".
    */
-  if (t === "hotspot" || t === "media_timeline" || t === "annotation" || t === "text_highlight") {
+  if (t === "hotspot" || t === "media_timeline" || t === "annotation" || t === "text_highlight" || t === "tree_test") {
     if (v.valueCodes.length) return "categorical";
     if (v.dataType === "numeric" && !/_\d+_[XY]$/.test(v.name)) return "numeric";
     /* a highlighter's marked words and its comments are text a theme or sentiment analysis can read */
     if (t === "text_highlight" && v.dataType === "text" && !v.name.endsWith("_JSON")) return "text";
+    /* where a tree-test respondent ended up is a category to count, though it has no fixed list */
+    if (t === "tree_test" && v.name.endsWith("_CHOSEN")) return "categorical";
   }
   if (COMPLEX_TYPES.has(t)) return "complex";
+  /* a Q-SORT's pile is a score (−k … +k), whatever the end piles are called (engine bucketRules.ts) */
+  if (t === "matrix_single" && v.valueCodes.length >= 3 && (q?.settings as { bucketExact?: boolean } | undefined)?.bucketExact === true && v.valueCodes.every((c) => Number.isFinite(Number(c)))) return "scale";
   if (v.dataType === "date" || v.dataType === "time") return "date";
   if (v.valueCodes.length && (t === "single_select" || t === "dropdown" || t === "matrix_single" || t === "matrix_dropdown" || t === "image_select")) {
     // an ordered numeric code frame is a scale (Likert), a text code frame is nominal
@@ -238,7 +242,7 @@ export function variableMetadata(def: SurveyDefinition): VariableMeta[] {
     const isMulti = q.type === "multi_select" || q.type === "multi_dropdown" || (q.type === "image_select" && ((q.settings?.maxSelections ?? 1) as number) > 1);
     const isBattery = q.type === "ranking" || q.type === "image_ranking" || q.type === "allocation" || q.type.startsWith("matrix_") || q.type === "composite";
     /* an interactive question (clicks, video reactions) is picked by its own name for its own analysis */
-    const isInteractive = q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation";
+    const isInteractive = q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || q.type === "tree_test";
     if (!isMulti && !isBattery && !isInteractive) continue;
     heads.push({ at: first, meta: {
       name: q.variableName, label: `${q.code} — ${strip(q.text)}`, role: isMulti ? "multi" : "complex", questionId: q.id, questionCode: q.code, questionType: q.type,

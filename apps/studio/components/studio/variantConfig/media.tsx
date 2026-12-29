@@ -231,16 +231,46 @@ registerVariantSettings("videorating", (p) => {
   );
 });
 
+const TAP_INSTRUCTION = "While the clip plays, tap a reaction whenever you feel it.";
+const DIAL_INSTRUCTION = "Play the video and move the dial as it plays, to show how you feel about what is on screen at each moment.";
+
 registerVariantSettings("videotimeline", (p) => (
   <>
     <VideoListEditor {...p} multiple reactions />
     <label className="f"><span>Reaction mode</span>
       <select className="select" value={p.q.settings.timelineMode ?? "options"}
         data-testid="timeline-mode"
-        onChange={(e) => p.patchSettings({ timelineMode: e.target.value as "tap" | "options" })}>
+        onChange={(e) => {
+          const mode = e.target.value as "tap" | "options" | "dial";
+          p.patchSettings({ timelineMode: mode });
+          /* the instruction follows the mode while it is still one of the two the product wrote */
+          const now = p.q.instruction ?? "";
+          if (mode === "dial" && (!now || now === TAP_INSTRUCTION)) p.patch({ instruction: DIAL_INSTRUCTION });
+          else if (mode !== "dial" && now === DIAL_INSTRUCTION) p.patch({ instruction: TAP_INSTRUCTION });
+        }}>
         <option value="options">Options — one button per option, stored with the reaction</option>
         <option value="tap">Tap — a single “React now” button, time only</option>
+        <option value="dial">Dial — a 0–100 dial moved while the video plays, recorded through the clip</option>
       </select></label>
+    {p.q.settings.timelineMode === "dial" && (
+      <div data-testid="dial-settings">
+        <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+          <label className="f" style={{ flex: 1, minWidth: 130 }}><span>Left end of the dial</span>
+            <input className="input" value={p.q.settings.sliderLeftLabel ?? ""} placeholder="Dislike" data-testid="dial-min-label" onChange={(e) => p.patchSettings({ sliderLeftLabel: e.target.value || undefined })} /></label>
+          <label className="f" style={{ flex: 1, minWidth: 130 }}><span>Right end</span>
+            <input className="input" value={p.q.settings.sliderRightLabel ?? ""} placeholder="Like" data-testid="dial-max-label" onChange={(e) => p.patchSettings({ sliderRightLabel: e.target.value || undefined })} /></label>
+          <label className="f" style={{ width: 170 }}><span>Record every (seconds)</span>
+            <select className="select" value={String((p.q.settings as { dialStepSeconds?: number }).dialStepSeconds ?? 1)} data-testid="dial-step"
+              onChange={(e) => p.patchSettings({ dialStepSeconds: Number(e.target.value) === 1 ? undefined : Number(e.target.value) } as never)}>
+              <option value="0.5">0.5</option><option value="1">1</option><option value="2">2</option><option value="5">5</option>
+            </select></label>
+        </div>
+        <div className="muted" style={{ fontSize: 12.5 }}>
+          The dial starts in the middle (50). Its position is recorded only while the video is playing, so a video that
+          cannot be played on the respondent’s device — or one embedded from another site — records nothing. Options are not used in this mode.
+        </div>
+      </div>
+    )}
     {(p.q.settings.timelineMode ?? "options") === "options" && p.q.options.length === 0 && (
       <div className="chip warn" data-testid="timeline-no-options">
         Options mode needs options — add the reactions respondents may tap.

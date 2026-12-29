@@ -162,6 +162,9 @@ const TEMPLATE_STRUCTURE: Record<string, string> = {
   kano: "Kano block: for each feature, how you feel with it and how you feel without it",
   iat: "Implicit association block: timed sorting tasks",
   shelf_test: "Shelf block: a simulated shelf with a choice task",
+  q_sort: "Q-sort block: statements sorted into piles of fixed size, from most disagree to most agree",
+  sentence_completion: "Sentence completion block: sentences to finish in the respondent's own words",
+  word_association: "Word association block: the first words each name brings to mind",
 };
 
 function plural(n: number, w: string): string { return `${n} ${w}${n === 1 ? "" : "s"}`; }

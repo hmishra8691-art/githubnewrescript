@@ -14,6 +14,8 @@ import { designFor, designVersionFor, shuffleAlternatives } from "./designVersio
 import { isGeoAnswer, hasCoordinates, geoText, round6 } from "./geo.js";
 import { clickAreaColumns, clickAreasOf, clickDetailColumns } from "./clickAreas.js";
 import { highlightColumns } from "./textHighlight.js";
+import { treeColumns } from "./treeTest.js";
+import { dialColumns, isDialQuestion, withoutDialSamples } from "./dialRating.js";
 import { isAcbcAnswer } from "./acbc.js";
 import { withOptionUniverse } from "./optionUniverse.js";
 import { DUAL_SUFFIX, isDualKey } from "./conjointSuite.js";
@@ -451,14 +453,20 @@ function flattenQuestion(q: Question, value: unknown, varName: string, out: Flat
       out[`${varName}_JSON`] = pins.length || strokes.length ? JSON.stringify({ pins, strokes }) : "";
       break;
     }
+    case "tree_test": {
+      Object.assign(out, treeColumns(q, varName, value));
+      break;
+    }
     case "text_highlight": {
       Object.assign(out, highlightColumns(q, varName, value));
       break;
     }
     case "media_timeline": {
-      const arr = Array.isArray(value) ? (value as { t: number; code?: unknown }[]) : [];
+      const every = Array.isArray(value) ? (value as { t: number; code?: unknown }[]) : [];
+      const arr = withoutDialSamples(every);
       out[`${varName}_N`] = arr.length;
-      out[`${varName}_JSON`] = arr.length ? JSON.stringify(arr) : "";
+      out[`${varName}_JSON`] = every.length ? JSON.stringify(every) : "";
+      if (isDialQuestion(q)) Object.assign(out, dialColumns(q, varName, every));
       for (const o of q.options ?? []) {
         out[`${varName}_${o.code}_N`] = arr.filter((r) => String(r?.code) === String(o.code)).length;
       }

@@ -33,6 +33,7 @@ import "./experimental";
 import "./conversational";
 import "./geo";
 import "./highlight";
+import "./tree";
 import "./interview";
 import "./conjoint";
 import "./acbc";
