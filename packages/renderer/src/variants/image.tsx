@@ -4,6 +4,8 @@ import type { QRProps } from "../QuestionRenderer";
 import { registerVariantRenderer } from "./registry";
 import { SafeImage, MediaEmbed } from "../Media";
 import { activate } from "./shared";
+import { ownImageOf } from "@rescript/engine";
+import { playbackUrl } from "../lib/sessionUpload";
 
 /**
  * Draw-on-Image (`hotspot.draw`) — one renderer, `annotate`, over the
@@ -73,7 +75,9 @@ function readValue(v: unknown): Annotation {
 }
 
 export function Annotate(p: QRProps) {
-  const img = p.q.settings.imageUrl;
+  /* the picture: the researcher's, or — settings.imageFrom — the one this respondent uploaded at an earlier question */
+  const own = ownImageOf(p.def, p.q, p.state?.answers ?? {});
+  const img = own ? playbackUrl(own.url, p.state?.sessionId) : p.q.settings.imageUrl;
   const tools = (p.q.settings.tools?.length ? p.q.settings.tools : DEFAULT_TOOLS) as Tool[];
   const color = p.q.settings.penColor ?? "#e11d48";
   const width = p.q.settings.penWidth ?? 3;
@@ -135,6 +139,13 @@ export function Annotate(p: QRProps) {
   // answer changes — so going Back and forward again shows the same drawing
   React.useEffect(() => { paint(live.current); }, [paint, box.w, box.h]);
 
+  if (own && !img) {
+    return (
+      <div className="rs-geo-note" data-testid="annot-no-upload" role="status">
+        {own.source ? `There is no picture to mark up yet — this question uses the picture uploaded at ${own.source.code}.` : "The question this picture should come from is no longer in the survey."}
+      </div>
+    );
+  }
   if (!img) {
     return <div className="rs-error-msg">No stimulus image configured — set the image URL in the editor.</div>;
   }

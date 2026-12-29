@@ -16,7 +16,7 @@ import { CORRECTION_WORDS, pairwiseComparisons, type CorrectionMethod } from "..
 import { bootstrapIndirect } from "../stats/bootstrap.js";
 import { mcdonaldOmega } from "../models/omega.js";
 import { REPORT_LOCALE } from "../format.js";
-import { manova } from "../stats/manova.js";
+import { boxM, manova } from "../stats/manova.js";
 
 /* ============================================================ MANOVA */
 
@@ -94,9 +94,20 @@ export function manovaAnalysis(def: AnalysisDefinition, ds: Dataset, totalCases:
   const small = keep.filter((j) => rowsOf[j].length < outcomes.length + 2).map((j) => cats[j].label);
   if (small.length) warnings.push(`${small.join(", ")}: fewer cases than outcomes plus two — the result leans on the other groups for its error estimate.`);
   if (ds.weighted) warnings.push("The tests are unweighted; the group means follow the weights.");
-  warnings.push("Equality of the groups' covariance matrices (Box's M) and multivariate normality are not tested here.");
+  /* Box's M: the equal-covariance assumption, tested; read at .001 by convention because it over-reacts to large samples and non-normal data */
+  const box = boxM(keep.map((j) => rowsOf[j]));
+  const boxTable: ResultTable = {
+    id: "manova_box", title: "Equality of the groups' covariance matrices (Box's M)",
+    columns: [{ key: "m", label: "Box's M", type: "number", decimals: 3 }, { key: "chi2", label: "χ²", type: "number", decimals: 3 }, { key: "df", label: "df" }, { key: "p", label: "p-value" }, { key: "verdict", label: "Reading" }],
+    rows: "error" in box ? [{ m: null, chi2: null, df: "", p: "", verdict: `Not computed: ${box.error}` }]
+      : [{ m: round(box.m, 3), chi2: round(box.chi2, 3), df: String(box.df), p: fmtP(box.p), verdict: box.p < 0.001 ? "The covariance matrices differ — rely on Pillai's trace" : "No evidence that they differ" }],
+    base: { n: r.n },
+    notes: ["Box's chi-square approximation. The test is very sensitive to large samples and to data that are not normal, so it is read at .001, not .05. Multivariate normality itself is not tested."],
+  };
+  if (!("error" in box) && box.p < 0.001) warnings.push(`The groups' covariance matrices differ (Box's M = ${fmtNum(box.m, 2)}, p ${fmtP(box.p)}). Rely on Pillai's trace, which holds up best when they do.`);
+  if ("error" in box) warnings.push(`Equality of the groups' covariance matrices could not be tested. ${box.error}`);
   return makeResult(def, ds, {
-    tables: [multi, followTable, means],
+    tables: [multi, followTable, means, boxTable],
     chart: { categories: names, series: keep.map((j, gi) => ({ name: labels[gi], values: outcomes.map((_, k) => round(wmean(j, k), 2)) })), valueFormat: "number" },
     insights, warnings, recommendedCharts: ["bar_grouped", "line", "table"], variablesUsed: [...outcomes, by], totalCases, validN: r.n,
   });

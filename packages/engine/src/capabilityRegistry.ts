@@ -200,7 +200,7 @@ export const NATIVE_FEATURES: readonly NativeFeature[] = [
   { id: "fieldwork_plan", name: "Fieldwork plan (timeline, daily targets, quota pacing, risks)", need: /\bfieldwork\s+plan\b|\bplan\s+the\s+fieldwork\b|\bdaily\s+(?:completes|targets?)\b|\bfield\s+(?:days|schedule|timeline)\b|\bsoft\s+launch\b/i, actions: ["set_fieldwork_plan"],
     summary: "set_fieldwork_plan {plan: {completes, startDate, endDate, fieldDays, softLaunch, dailyTarget, loiMinutes, incidence, invitations, cpi, budget, currency, cost, markets, milestones, risks, basis}}: the plan of record in research.fieldwork. The engine writes it from a brief (\"Plan the fieldwork: …\"); a cost only from a CPI or a budget given — vendor pricing is Recruitment → Plan" },
   { id: "method_templates", name: "Research-method templates (pricing, price ladder, sequential monadic, shelf, brand funnel, ad test)", need: /\bvan westendorp\b|\bpsm\b|\bprice sensitivity\b|\bnewton[\s–-]+miller|\bgabor[\s–-]+granger\b|\bprice ladder\b|\bsequential monadic\b|\bshelf test\b|\bbrand funnel\b|\bad test\b|\bcopy test\b|\bq[\s-]?sort\b|\bsentence completion\b|\bword association\b|\bprojective\b/i, actions: ["add_method_template"],
-    summary: "add_method_template {template pricing_psm | price_ladder | sequential_monadic | iat | shelf_test | brand_funnel | ad_test | kano | q_sort | sentence_completion | word_association, product, currency, nms (default true), vwCurves proxy|textbook, prices (price_ladder, 3–20), start middle|lowest|highest|random, concepts (sequential_monadic, 2–8), targets / attributes [2] + targetWords / attributeWords [[2–8],[2–8]] (iat), imageUrl (shelf_test, required — ask) + products [2–12] + secondPick, brands [2–15] (brand_funnel, ad_test — advertised brand first), videoUrl (ad_test), statements [5–60] + piles (odd 5–13) + lowLabel / highLabel (q_sort — statements required, ask), stems [2–15] (sentence_completion — required), stimuli [2–12] (word_association — required), prefix, plan}: a programmed block (pages, questions, piping) before the end screens plus the analysis-plan items that read it; fixed variable names (prefix for a second copy); the same fragments as the starter templates" },
+    summary: "add_method_template {template pricing_psm | price_ladder | sequential_monadic | iat | shelf_test | brand_funnel | ad_test | q_sort | sentence_completion | word_association, product, currency, nms (default true), vwCurves proxy|textbook, prices (price_ladder, 3–20), start middle|lowest|highest|random, concepts (sequential_monadic, 2–8), targets / attributes [2] + targetWords / attributeWords [[2–8],[2–8]] (iat), imageUrl (shelf_test, required — ask) + products [2–12] + secondPick, brands [2–15] (brand_funnel, ad_test — advertised brand first), videoUrl (ad_test), statements (q_sort) / stems (sentence_completion) / stimuli (word_association) — required, ask, prefix, plan}: a programmed block (pages, questions, piping) before the end screens plus the analysis-plan items that read it; fixed variable names (prefix for a second copy); the same fragments as the starter templates" },
   { id: "variants", name: "Question variants and their settings", need: /\bvariant\b|\bslider\b|\bnps\b|\bhotspot\b|\bheat ?map\b|\bswipe\b|\bcard sort\w*|\bdrag\w*|\branking\b|\bmap\b|\bsignature\b|\bannotat\w*|\bstar rating\b|\bmatrix\b/i, actions: ["create_question", "update_question"],
     summary: "create_question / update_question with type = a variant id and settings = the keys that variant declares (see the variant catalogue)" },
   { id: "embedded", name: "Embedded data / hidden variables", need: /\bembedded\b|\bhidden (?:variable|question|field)\b|\burl param\w*|\bpanel id\b/i, actions: ["create_embedded", "update_embedded", "remove_embedded"],
@@ -346,6 +346,15 @@ const CAPABILITY_SETTINGS: Record<string, string[]> = {
   speech_input: ["speechInput", "speechLang"],
   geo_settings: ["geoMode", "mapZoom", "allowGeolocation", "radiusMinM", "radiusMaxM", "radiusDefaultM"],
 };
+/** settings that belong to ONE type and are not in its starting values (December 2026: the tree test, the dial, the Q-sort, open card sorts, first-click and timed stimulus) */
+const VARIANT_SETTINGS: Record<string, string[]> = {
+  "experimental.tree_test": ["treeGiveUp"],
+  "media.video_timeline": ["dialStepSeconds", "sliderLeftLabel", "sliderRightLabel"],
+  "dragdrop.buckets": ["bucketExact", "bucketMode", "bucketFull", "bucketMax", "bucketMin", "allowEmptyBuckets"],
+  "card.sortable": ["sortMode"],
+  "hotspot.click": ["clickTarget"],
+  "hotspot.draw": ["imageFrom"], "image.annotation": ["imageFrom"],
+};
 const FAMILY_SETTINGS: Record<string, string[]> = {
   text: ["placeholder"],
   numeric: ["decimalPlaces", "numberSign", "placeholder"],
@@ -409,6 +418,7 @@ export function settableSettings(variantId: string | null | undefined, baseType?
     for (const k of Object.keys((v.defaults as { settings?: Record<string, unknown> } | undefined)?.settings ?? {})) keys.add(k);
     for (const c of v.capabilities) for (const k of CAPABILITY_SETTINGS[c] ?? []) keys.add(k);
     for (const k of FAMILY_SETTINGS[v.family] ?? []) keys.add(k);
+    for (const k of VARIANT_SETTINGS[v.id] ?? []) keys.add(k);
   }
   for (const k of UNIVERSAL_SETTINGS) keys.add(k);
   return [...keys].filter((k) => !OWNED_ELSEWHERE.has(k) && questionSettingField(k));

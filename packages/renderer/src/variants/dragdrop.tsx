@@ -4,7 +4,7 @@ import type { QRProps } from "../QuestionRenderer";
 import { registerVariantRenderer } from "./registry";
 import { useOptions, useRows, activate, colsClass, usePointerDrag, dropTargetAt } from "./shared";
 import { anchor } from "../authoring";
-import { dropInto, bucketCapacity } from "@rescript/engine";
+import { dropInto, bucketCapacity, isQSort } from "@rescript/engine";
 
 /**
  * Drag & Drop family — three ways to answer with a pointer, each storing
@@ -93,6 +93,8 @@ export function BucketSort(p: QRProps & { images?: boolean }) {
   const [held, setHeld] = React.useState<string | null>(null);
   const [refusal, setRefusal] = React.useState<string | null>(null);
   const images = !!p.images;
+  /* a Q-sort's piles are one row, in order (bucketRules.isQSort) */
+  const qsort = !images && isQSort(p.q.settings);
   const showLabels = images ? p.q.settings.showItemLabels !== false : true;
 
   const assign = (rc: string, bucket: string | number | null) => {
@@ -181,7 +183,9 @@ export function BucketSort(p: QRProps & { images?: boolean }) {
 
       {refusal && <div className="rs-error-msg" role="alert" data-testid="bucket-refusal">{refusal}</div>}
 
-      <div className={`rs-dd-buckets ${colsClass(p, images ? 1 : 3)}`}>
+      {qsort && <div className="rs-dd-qsort-hint" data-testid="qsort-hint">Each pile takes exactly the number shown on it. {options.length > 5 ? "Scroll sideways to see every pile." : ""}</div>}
+      <div className={`rs-dd-buckets ${qsort ? "rs-dd-qsort" : colsClass(p, images ? 1 : 3)}`} data-testid={qsort ? "qsort-piles" : undefined}
+        style={qsort ? ({ ["--rs-qsort-piles" as string]: options.length } as React.CSSProperties) : undefined}>
         {options.map((o) => {
           const code = String(o.code);
           const mine = rows.filter((r) => String(vals[String(r.code)]) === code);

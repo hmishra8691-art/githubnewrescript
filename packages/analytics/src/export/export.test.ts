@@ -268,3 +268,42 @@ test("R-1: a dashboard with nothing to show says so in a sentence", async () => 
   await assert.rejects(buildXlsx({ report: empty as never, results, meta: {} }), ExportUnsupportedError);
   await assert.rejects(buildPptx({ report: { title: "x" } as never, results, meta: {} }), ExportUnsupportedError);
 });
+
+test("the interactive pictures leave in PowerPoint and PDF as their numbers, and say so (December 2026)", async () => {
+  const { SurveyDefinition } = await import("@rescript/schema");
+  const { buildDataset } = await import("../dataset.js");
+  const { buildPdf, checkPdf } = await import("./pdf.js");
+  const { pptxSubstitute } = await import("./pptx.js");
+  const idef = SurveyDefinition.parse({
+    meta: { id: "s", code: "S", title: "S", version: "1.0" },
+    questions: [
+      { id: "h", code: "H", variableName: "H", type: "hotspot", variant: "hotspot.click", text: "Click", settings: { maxSelections: 2, areas: [{ code: "cta", label: "Buy button", x: 60, y: 70, w: 30, h: 15 }, { code: "logo", label: "Logo", x: 5, y: 5, w: 10, h: 10 }] } },
+      { id: "p", code: "P", variableName: "P", type: "hotspot", variant: "hotspot.click", text: "Click anywhere", settings: { maxSelections: 2 } },
+      { id: "t", code: "T", variableName: "T", type: "tree_test", variant: "experimental.tree_test", text: "Where?", settings: { tree: "Shop\n  Shoes\nHelp\n  Returns", treeTargets: ["2.1"] } },
+    ],
+    flow: [{ type: "page", id: "pg", questionIds: ["h", "p", "t"] }, { type: "end", id: "e", status: "complete" }],
+  });
+  const { parseTree } = await import("@rescript/engine");
+  const th = parseTree("Shop\n  Shoes\nHelp\n  Returns").hash;
+  const irows = Array.from({ length: 6 }, (_, i) => ({ session_id: `s${i}`, status: "complete", is_test: false, calculated: {}, embedded: {}, flags: [], answers: { h: [{ x: i < 4 ? 70 : 10, y: i < 4 ? 75 : 10 }], p: [{ x: 20 + i, y: 30 }], t: { h: th, path: i < 3 ? ["2", "2.1"] : ["1"], chosen: i < 3 ? "2.1" : "1.1", t: 5 } } })) as never;
+  const ids = buildDataset(idef, irows, { spec: { environment: "LIVE", dataset: "all" } });
+  const run = (kind: string, v: string) => runAnalysis({ name: kind, kind, dataset: { environment: "LIVE", dataset: "all" }, variables: [v] } as never, ids);
+  const res = { c1: run("click_map", "H"), c2: run("click_map", "P"), t1: run("tree_test", "T") };
+  assert.deepEqual(pptxSubstitute("click_map"), { as: "bars", label: "click-map" });
+  assert.deepEqual(pptxSubstitute("text_map"), { as: "bars", label: "highlighted-text" });
+  const report: ReportDefinition = { title: "Interactive", mode: "snapshot", blocks: [
+    { id: "b1", type: "chart", title: "Clicks by area", analysisId: "c1", chart: { type: "click_map", options: {} } },
+    { id: "b2", type: "chart", title: "Clicks, no areas drawn", analysisId: "c2", chart: { type: "click_map", options: {} } },
+    { id: "b3", type: "chart", title: "Tree test", analysisId: "t1", chart: { type: "bar_horizontal", options: {} } },
+    { id: "b4", type: "table", title: "Tree paths", analysisId: "t1", tableId: "tree_paths" },
+  ] } as never;
+  const deck = await buildPptx({ report, results: res as never, meta: { survey: "Synthetic" } });
+  const slides = [...unzip(deck).entries()].filter(([k]) => /^ppt\/slides\/slide\d+\.xml$/.test(k)).map(([, v]) => v).join("\n");
+  assert.match(slides, /Shown as bars — PowerPoint has no click-map chart; the chart is on the dashboard\./);
+  assert.match(slides, /Buy button/, "the areas of interest are on the slide");
+  assert.match(slides, /Direct success/, "the tree test's outcomes are on its slide");
+  assert.match(slides, /Help → Returns ⇒ Returns|Help &#x2192; Returns/, "and its paths table");
+  const pdf = await buildPdf({ report, results: res as never, meta: { survey: "Synthetic" } } as never);
+  assert.deepEqual(checkPdf(pdf), { ok: true, problems: [] });
+  assert.ok(pdf.length > 3000);
+});

@@ -138,9 +138,13 @@ function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
     /* a highlighter's marked words and its comments are text a theme or sentiment analysis can read */
     if (t === "text_highlight" && v.dataType === "text" && !v.name.endsWith("_JSON")) return "text";
     /* where a tree-test respondent ended up is a category to count, though it has no fixed list */
-    if (t === "tree_test" && v.name.endsWith("_CHOSEN")) return "categorical";
+    if (t === "tree_test" && (v.name.endsWith("_CHOSEN") || v.name.endsWith("_CHOSEN_ID"))) return "categorical";
+    /* the path is text to read, not a second "question" in the lists that offer a question to analyse */
+    if (t === "tree_test" && v.dataType === "text") return "text";
   }
   if (COMPLEX_TYPES.has(t)) return "complex";
+  /* an open card sort's pile as a category (engine flatten: VAR_<card>_PILE) — its values come from the data */
+  if (t === "matrix_single" && v.dataType === "text" && v.name.endsWith("_PILE")) return "categorical";
   /* a Q-SORT's pile is a score (−k … +k), whatever the end piles are called (engine bucketRules.ts) */
   if (t === "matrix_single" && v.valueCodes.length >= 3 && (q?.settings as { bucketExact?: boolean } | undefined)?.bucketExact === true && v.valueCodes.every((c) => Number.isFinite(Number(c)))) return "scale";
   if (v.dataType === "date" || v.dataType === "time") return "date";

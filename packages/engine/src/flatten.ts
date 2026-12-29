@@ -15,6 +15,7 @@ import { isGeoAnswer, hasCoordinates, geoText, round6 } from "./geo.js";
 import { clickAreaColumns, clickAreasOf, clickDetailColumns } from "./clickAreas.js";
 import { highlightColumns } from "./textHighlight.js";
 import { treeColumns } from "./treeTest.js";
+import { sortModeOf, placementOf } from "./cardSort.js";
 import { dialColumns, isDialQuestion, withoutDialSamples } from "./dialRating.js";
 import { isAcbcAnswer } from "./acbc.js";
 import { withOptionUniverse } from "./optionUniverse.js";
@@ -369,6 +370,13 @@ function flattenQuestion(q: Question, value: unknown, varName: string, out: Flat
       if (value && typeof value === "object" && !Array.isArray(value)) {
         for (const [row, v] of Object.entries(value as Record<string, unknown>)) {
           out[rowColumn(varName, row, opts.naming)] = v;
+        }
+        /* an open or hybrid sort: the pile again, as a category (variables.ts declares the same columns) */
+        if (q.type === "matrix_single" && sortModeOf(q) !== "closed") {
+          for (const row of q.rows ?? []) {
+            const x = placementOf(q, (value as Record<string, unknown>)[String(row.code)]);
+            out[`${rowColumn(varName, row.code, opts.naming)}_PILE`] = !x ? "" : !x.own ? x.label : x.key.startsWith("own:#") || x.key === "own:" ? "" : x.key.slice(4);
+          }
         }
       } else {
         out[varName] = value;

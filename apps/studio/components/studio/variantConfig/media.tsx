@@ -20,6 +20,41 @@ import { CountInput } from "../CountInput";
  * + Add Video"). Stored as `settings.videos`; `mediaUrl` is kept equal to the
  * first clip so everything that read the single URL before still finds it.
  */
+/**
+ * A CLIP'S LENGTH (December 2026). The timeline and dial analyses need to know where the video ends; without it they
+ * took the last reaction anybody made as the end. The Studio reads the length from the file itself — a hidden player
+ * loads only the file's header — and stores it on the clip. It can be typed where the file cannot be read from here
+ * (another site's player, a host that refuses the request).
+ */
+function ClipLength({ url, value, index, onChange }: { url: string; value: number | undefined; index: number; onChange(d: number | undefined): void }) {
+  const kind = resolveMediaUrl(url).kind;
+  const [state, setState] = React.useState<"idle" | "read" | "failed">("idle");
+  /* what the file says, when a length is already stored and differs: offered, never written over what was typed */
+  const [found, setFound] = React.useState<number | null>(null);
+  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  React.useEffect(() => { setState("idle"); setFound(null); }, [url]);
+  const direct = !!url && kind !== "embed";
+  return (
+    <div className="row" style={{ gap: 8, alignItems: "center", marginTop: 4 }} data-testid={`video-length-${index}`}>
+      <label className="row" style={{ gap: 6, fontSize: 13, alignItems: "center" }}>Length (seconds)
+        <input className="input small" style={{ width: 90 }} type="number" min={1} step="0.1" value={value ?? ""} data-testid={`video-duration-${index}`}
+          onChange={(e) => { const n = Number(e.target.value); onChange(e.target.value !== "" && Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : undefined); }} /></label>
+      <span className="muted" style={{ fontSize: 12.5 }} data-testid={`video-length-note-${index}`}>
+        {value ? `${mmss(value)}${state === "read" ? " — read from the file" : ""}` : !url ? "" : !direct ? "Type the length: it cannot be read from another site’s player." : state === "failed" ? "The length could not be read from the file — type it." : "Reading the length from the file…"}
+      </span>
+      {found != null && value != null && Math.abs(found - value) > 0.5 && (
+        <button type="button" className="btn small" data-testid={`video-length-use-${index}`} onClick={() => { onChange(found); setFound(null); }}>The file is {mmss(found)} — use it</button>
+      )}
+      {direct && (
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <video key={url} src={url} preload="metadata" muted style={{ display: "none" }} data-testid={`video-probe-${index}`}
+          onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) { setState("read"); const r = Math.round(d * 10) / 10; if (value == null) onChange(r); else if (Math.abs(r - value) > 0.5) setFound(r); } else setState("failed"); }}
+          onError={() => setState("failed")} />
+      )}
+    </div>
+  );
+}
+
 function VideoListEditor({ q, patch, multiple, reactions, onCount }: VariantSettingsProps & {
   multiple: boolean;
   /** Video Hotspot: which reactions each clip offers */
@@ -70,7 +105,14 @@ function VideoListEditor({ q, patch, multiple, reactions, onCount }: VariantSett
           </div>
           <MediaUrlInput label="Upload video / video URL" testId={`video-url-${i}`} accept={["video", "audio"]}
             placeholder="https://…/clip.mp4" value={c.url || undefined}
-            onChange={(v) => set(i, { url: v ?? "" })} />
+            /* another file is another length: the stored one is dropped, and read again from the new file */
+            onChange={(v) => set(i, { url: v ?? "", ...((v ?? "") !== c.url ? { duration: undefined } : {}) })} />
+          <ClipLength url={c.url} value={c.duration} index={i} onChange={(d) => set(i, { duration: d })} />
+          {resolveMediaUrl(c.url).kind === "embed" && q.settings.timelineMode === "dial" && (
+            <div className="chip warn" data-testid={`dial-embed-warn-${i}`} style={{ whiteSpace: "normal" }}>
+              Dial mode cannot record on this clip. It plays in another site’s player (YouTube, Vimeo), which does not tell this page where playback is, so no dial position would be stored. Upload the video file, or link to it directly (.mp4, .webm).
+            </div>
+          )}
           {resolveMediaUrl(c.url).kind === "embed" && (
             <div className="chip warn" data-testid={`media-embed-warn-${i}`}>
               Embedded players (YouTube, Vimeo, Drive) cannot report playback position — autoplay, the

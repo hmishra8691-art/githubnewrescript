@@ -111,3 +111,54 @@ test("the dictionary and the data file agree on the tree test's columns", () => 
   assert.deepEqual(columnsOf(open, orow), questionVariables(open).map((x) => x.name).sort());
   assert.ok(!("T1_SUCCESS" in orow));
 });
+
+/* ------------------------------------------------------------ Intelligent Mode: the same tree, built by action */
+import { applySurveyActions, coerceSurveyActions } from "./surveyActions.js";
+
+const emptyDef = () => SurveyDefinition.parse({ meta: { id: "s", code: "S", title: "x" }, questions: [], flow: [{ type: "end", id: "e", status: "complete" }] });
+const act1 = (def: SurveyDefinition, a: Record<string, unknown>) => { const c = coerceSurveyActions([a]); assert.deepEqual(c.rejected, []); return applySurveyActions(def, c.actions); };
+
+test("an action builds a tree test from a nested list and destinations named by their path", () => {
+  const r = act1(emptyDef(), { op: "create_question", type: "tree test", code: "T1", text: "Where would you send an item back?", settings: { tree: ["Shop", ["Clothing", "Shoes"], "Help", ["Returns", "Contact us"]], treeTargets: ["Help > Returns"], treeGiveUp: "Not sure" } });
+  assert.ok(r.results[0].ok, JSON.stringify(r.results[0]));
+  const q = r.def.questions[0];
+  assert.equal(q.type, "tree_test");
+  assert.deepEqual(q.settings, { ...q.settings, tree: "Shop\n  Clothing\n  Shoes\nHelp\n  Returns\n  Contact us", treeTargets: ["2.1"], treeGiveUp: "Not sure" });
+  assert.match(r.results[0].description ?? "", /tree test/);
+});
+
+test("a tree longer than a short setting is kept whole (it used to be dropped and the starting tree kept)", () => {
+  const long = Array.from({ length: 40 }, (_, i) => `Section ${i + 1}\n  Page ${i + 1}a\n  Page ${i + 1}b`).join("\n");
+  assert.ok(long.length > 200);
+  const r = act1(emptyDef(), { op: "create_question", type: "tree_test", code: "T1", text: "Where?", settings: { tree: long, treeTargets: ["Section 7 > Page 7b"] } });
+  assert.equal(parseTree((r.def.questions[0].settings as { tree?: string }).tree).nodes.length, 120);
+  assert.deepEqual((r.def.questions[0].settings as { treeTargets?: string[] }).treeTargets, ["7.2"]);
+  /* the same reader lets a highlighter's passage through */
+  const passage = "Our new oat bar is baked fresh every morning. ".repeat(12);
+  const h = act1(emptyDef(), { op: "create_question", type: "text.highlighter", code: "H1", text: "Mark", settings: { passage } });
+  assert.equal((h.def.questions[0].settings as { passage?: string }).passage, passage);
+});
+
+test("editing the tree by action keeps the ticked destinations on their places; an unknown place is refused by name", () => {
+  const made = act1(emptyDef(), { op: "create_question", type: "tree_test", code: "T1", text: "Where?", settings: { tree: "Shop\n  Shoes\nHelp\n  Returns", treeTargets: ["2.1"] } });
+  const moved = act1(made.def, { op: "update_question", target: "T1", settings: { tree: "Offers\nShop\n  Shoes\nHelp\n  Returns\n  Contact" } });
+  assert.deepEqual((moved.def.questions[0].settings as { treeTargets?: string[] }).treeTargets, ["3.1"]);
+  assert.match(moved.results[0].description ?? "", /tree \(6 items\).*right destinations “Help > Returns”/);
+  const bad = act1(made.def, { op: "update_question", target: "T1", settings: { treeTargets: ["Nowhere"] } });
+  assert.equal(bad.results[0].ok, false);
+  assert.match(String((bad.results[0] as { error?: string }).error), /“Nowhere” is not a place in the tree/);
+  assert.deepEqual((bad.def.questions[0].settings as { treeTargets?: string[] }).treeTargets, ["2.1"], "a refused edit changes nothing");
+  const off = act1(made.def, { op: "update_question", target: "T1", settings: { treeGiveUp: false } });
+  assert.equal((off.def.questions[0].settings as { treeGiveUp?: unknown }).treeGiveUp, false);
+});
+
+test("the dial, the Q-sort rule and the open card sort are settable by action", () => {
+  const v = act1(emptyDef(), { op: "create_question", type: "media.video_timeline", code: "V1", text: "Rate the ad", settings: { timelineMode: "dial", dialStepSeconds: 2, sliderLeftLabel: "Dull", sliderRightLabel: "Gripping" } });
+  assert.ok(v.results[0].ok, JSON.stringify(v.results[0]));
+  assert.ok(isDialQuestion(v.def.questions[0])); assert.equal(dialStepOf(v.def.questions[0]), 2);
+  const b = act1(emptyDef(), { op: "create_question", type: "dragdrop.buckets", code: "B1", text: "Sort", rows: ["One", "Two", "Three"], options: ["Disagree", "Neutral", "Agree"], settings: { bucketExact: true } });
+  assert.ok(b.results[0].ok, JSON.stringify(b.results[0]));
+  assert.equal((b.def.questions[0].settings as { bucketExact?: boolean }).bucketExact, true);
+  const c = act1(emptyDef(), { op: "create_question", type: "card.sortable", code: "C1", text: "Sort", rows: ["Apples", "Kale"], options: ["Fruit", "Veg"], settings: { sortMode: "open" } });
+  assert.ok(c.results[0].ok, JSON.stringify(c.results[0]));
+});

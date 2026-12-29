@@ -75,6 +75,8 @@ const PPTX_SUBSTITUTE: Partial<Record<ChartType, PptxSubstitute>> = {
   heatmap: { as: "a table", label: "heat-map" }, heatmap_correlation: { as: "a table", label: "correlation heat-map" }, correlogram: { as: "a table", label: "correlogram" },
   word_cloud: { as: "a table", label: "word-cloud" }, treemap: { as: "a table", label: "treemap" }, sunburst: { as: "a table", label: "sunburst" }, dendrogram: { as: "a table", label: "dendrogram" },
   network: { as: "a table", label: "network" }, sankey: { as: "a table", label: "flow" }, chord: { as: "a table", label: "chord" }, parallel_coordinates: { as: "a table", label: "parallel-coordinates" },
+  /* the interactive pictures (December 2026): what PowerPoint gets is their numbers as bars — by area of interest, by sentence — and the slide says so */
+  click_map: { as: "bars", label: "click-map" }, text_map: { as: "bars", label: "highlighted-text" },
   marimekko: { as: "a table", label: "Marimekko" }, kpi_card: { as: "a table", label: "KPI card" }, gauge: { as: "a table", label: "gauge" },
 };
 

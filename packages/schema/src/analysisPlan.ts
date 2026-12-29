@@ -30,7 +30,7 @@ export type MeasurementLevel = (typeof MEASUREMENT_LEVELS)[number];
 /** what can be run — each one maps to an `@rescript/analytics` analysis kind */
 export const ANALYSIS_METHODS = [
   "frequencies", "mean", "median", "top_box", "nps", "crosstab",
-  "chi_square", "t_test", "anova", "mann_whitney", "kruskal_wallis",
+  "chi_square", "t_test", "anova", "manova", "mann_whitney", "kruskal_wallis",
   "correlation", "regression", "logistic_regression", "factor", "reliability", "cluster",
   "conjoint_utilities", "maxdiff_scores", "turf", "driver_analysis", "text_themes",
   "ranking_scores", "allocation_shares", "pricing", "brand_funnel",

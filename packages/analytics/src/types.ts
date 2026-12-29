@@ -61,7 +61,7 @@ export type AnalysisKind =
   /* M7 (2026-12-03): a map of a crosstab, and a CHAID-style segmentation tree */
   | "correspondence" | "tree"
   /* December 2026 audit, P0: results for the interactive question types that analytics could not read */
-  | "click_map" | "reaction_timeline" | "card_sort" | "text_highlight" | "image_marks" | "tree_test" | "manova";
+  | "click_map" | "reaction_timeline" | "card_sort" | "text_highlight" | "image_marks" | "tree_test" | "manova" | "q_method";
 
 export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string; description: string }[] = [
   { kind: "descriptive", label: "Descriptive", group: "Basics", description: "Frequencies, means, medians, spread, percentiles and confidence intervals" },
@@ -85,6 +85,7 @@ export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string;
   { kind: "reaction_timeline", label: "Reaction timeline", group: "Interactive", description: "When respondents reacted to a video: reactions over time and the peak moment per reaction" },
   { kind: "card_sort", label: "Card sort", group: "Interactive", description: "Which cards go together: cards by pile, the similarity matrix, a dendrogram and a suggested grouping" },
   { kind: "manova", label: "MANOVA", group: "Statistics", description: "Whether groups differ on several outcomes taken together: Wilks' lambda, Pillai's trace, Hotelling–Lawley, Roy, then an ANOVA per outcome" },
+  { kind: "q_method", label: "Q-method (viewpoints)", group: "Segments", description: "The viewpoints in a Q-sort: people who sorted the statements alike, each viewpoint's statement scores, and the statements that set them apart" },
   { kind: "tree_test", label: "Tree test", group: "Interactive", description: "Whether respondents found the right place in a menu tree: success, directness, time, first click and where they ended up" },
   { kind: "image_marks", label: "Image marks", group: "Interactive", description: "The pins, strokes and comments respondents put on an image: by area of interest, with every mark drawn on the picture" },
   { kind: "text_highlight", label: "Highlighted text", group: "Interactive", description: "Which words and sentences of a passage respondents marked: share per word and sentence, by tag, net liked minus disliked, and the comments" },
@@ -203,7 +204,7 @@ export interface ChartData {
   clickmap?: {
     imageUrl?: string;
     points: { x: number; y: number; first?: boolean }[];
-    areas: { code: string; label: string; x: number; y: number; w: number; h: number; pct: number | null }[];
+    areas: { code: string; label: string; x: number; y: number; w: number; h: number; shape?: "ellipse"; pct: number | null }[];
     grid: number[][]; respondents: number; clicks: number; sampled?: boolean;
     /** freehand strokes (Draw-on-Image), each a line of points in percentages; and what a point is called there ("pin") */
     strokes?: { x: number; y: number }[][]; noun?: string;

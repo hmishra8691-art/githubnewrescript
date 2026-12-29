@@ -1,5 +1,5 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
-import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens, isDialQuestion, dialSamplesOf, treeResult } from "@rescript/engine";
+import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens, isDialQuestion, dialSamplesOf, treeResult, storedDesignVersion } from "@rescript/engine";
 import type { FlagDraft, RuleContext } from "../types.js";
 
 /**
@@ -100,7 +100,7 @@ const designRows = (def: SurveyDefinition, q: Question): Row[] => {
 const versionsOf = (rows: Row[]) => new Set(rows.map((r) => String(r.version ?? "1")));
 
 /** the position (1-based, as shown) chosen in each answered task, or null when it cannot be known */
-export function chosenPositions(def: SurveyDefinition, q: Question, answer: unknown): { positions: number[]; none: number; tasks: number } | null {
+export function chosenPositions(def: SurveyDefinition, q: Question, answer: unknown, calculated?: Record<string, unknown> | null): { positions: number[]; none: number; tasks: number } | null {
   if (!answer || typeof answer !== "object" || Array.isArray(answer)) return null;
   const a = answer as Record<string, unknown>;
   const rows = designRows(def, q);
@@ -117,12 +117,22 @@ export function chosenPositions(def: SurveyDefinition, q: Question, answer: unkn
     return { positions, none, tasks };
   }
   if (q.type === "maxdiff_task") {
-    /* which item sat where depends on the version shown; with several versions and none recorded here, position is unknown */
-    if (!rows.length || versionsOf(rows).size !== 1) return null;
+    /*
+     * Which item sat where depends on the version shown. With several versions the one this respondent was given is
+     * read from the response (`<VAR>_VERSION`, stored when the design balances its versions exactly — the default
+     * since a design is picked); where the response does not carry it, position is unknown and the rule does not guess.
+     */
+    if (!rows.length) return null;
+    let mine = rows;
+    if (versionsOf(rows).size !== 1) {
+      const version = storedDesignVersion(q, calculated);
+      if (!version || !versionsOf(rows).has(version)) return null;
+      mine = rows.filter((r) => String(r.version ?? "1") === version);
+    }
     for (const [task, v] of Object.entries(a)) {
       const best = (v as { best?: unknown })?.best;
       if (best == null || best === "") continue;
-      const shown = rows.filter((r) => String(r.task) === task);
+      const shown = mine.filter((r) => String(r.task) === task);
       const at = shown.findIndex((r) => String(r.item_index) === String(best));
       if (at < 0) continue;
       tasks++; positions.push(at + 1);
@@ -135,7 +145,7 @@ export function chosenPositions(def: SurveyDefinition, q: Question, answer: unkn
 function choiceRules(ctx: RuleContext, out: FlagDraft[]) {
   for (const q of ctx.def.questions) {
     if (q.type !== "conjoint_task" && q.type !== "maxdiff_task") continue;
-    const got = chosenPositions(ctx.def, q, answered(ctx, q));
+    const got = chosenPositions(ctx.def, q, answered(ctx, q), ctx.response.calculated);
     if (!got) continue;
     const pid = "choice.same_position";
     if (ctx.enabled(pid) && ctx.applies(pid, q.id) && got.positions.length >= ctx.param<number>(pid, "minTasks")) {

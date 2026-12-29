@@ -148,3 +148,31 @@ test("hybrid sort: the researcher's piles and the respondents' own sit side by s
   // Kale: respondent 3's pile "9" does not exist, so they did not place it → base 2: Healthy 50, Leaves 50
   assert.deepEqual(piles.rows[2], { card: "Kale", n: 2, p_0: 50, p_1: 0, p_2: 0, p_3: 50, other: 0 });
 });
+
+test("open sort: piles merged by hand are counted as one, into a pile of the respondents' or one of the researcher's", async () => {
+  const { parseCategoryMerges } = await import("./interaction.js");
+  assert.deepEqual(parseCategoryMerges("Fruit = Sweet, Yellow\nnot a merge\n Greens=Vegetables ;  "), [{ into: "Fruit", from: ["Sweet", "Yellow"] }, { into: "Greens", from: ["Vegetables"] }]);
+  const dso = buildDataset(sortDef("open"), openRows, { spec });
+  const r = runAnalysis({ ...D("card_sort", ["C"]), options: { merge: "Fruit = sweet, Yellow\nGreens = vegetable, Leaves" } }, dso);
+  const cats = table(r, "card_categories").rows;
+  /* Fruit: respondents 1–4 already, and 5 through "Sweet"; Greens: 1, 3, 4 and 2 through "Vegetables" */
+  assert.deepEqual(cats.map((c) => [c.category, c.n, c.pct]), [["Fruit", 5, 100], ["Greens", 4, 80]]);
+  assert.ok(r.warnings.some((w) => /Merged by hand: sweet, Yellow → Fruit; vegetable, Leaves → Greens/.test(w)));
+  assert.ok(r.warnings.some((w) => /No respondent made a pile called “Leaves”/.test(w)), "a name nobody used is said, not ignored");
+  /* into one of the researcher's own piles (hybrid): the pile's own column gains them */
+  const hy = buildDataset(sortDef("hybrid"), [row(1, { c: { a: 1, b: "own:Good for you", k: 1, s: 1 } }), row(2, { c: { a: 1, b: 1, k: 1, s: "own:good for you" } }), row(3, { c: { a: 2, b: 2, k: 1, s: 1 } })], { spec });
+  const before = runAnalysis(D("card_sort", ["C"]), hy), after = runAnalysis({ ...D("card_sort", ["C"]), options: { merge: "Healthy = Good for you" } }, hy);
+  const healthy = (r2: ReturnType<typeof runAnalysis>, card: string) => table(r2, "cards_by_pile").rows.find((x) => x.card === card)!.p_0;
+  assert.equal(healthy(before, "Bananas"), 33.3); assert.equal(healthy(after, "Bananas"), 66.7);
+  assert.equal(after.tables.find((t) => t.id === "card_categories"), undefined, "nothing is left that respondents made");
+});
+
+test("open sort: each card's pile is also a coded variable — spellings folded — that a crosstab can read", () => {
+  const dso = buildDataset(sortDef("hybrid"), [...openRows, row(6, { c: { a: 1, b: 2, k: "own:Greens", s: "own:#1" } })], { spec });
+  assert.equal(dso.byName.get("C_a_PILE")?.role, "categorical");
+  assert.deepEqual(dso.cases.map((c) => c.vars.C_a_PILE), ["fruit", "fruit", "fruit", "fruit", "sweet", "Healthy"]);
+  assert.deepEqual(dso.cases.map((c) => c.vars.C_s_PILE), ["green", "vegetable", "green", "green", "", ""], "an unnamed pile is no category");
+  const r = runAnalysis(D("descriptive", ["C_a_PILE"]), dso);
+  const freq = Object.fromEntries(r.tables[0].rows.map((x) => [x.label, x.count]));
+  assert.deepEqual(freq, { Healthy: 1, Missing: 0, fruit: 4, sweet: 1 });
+});

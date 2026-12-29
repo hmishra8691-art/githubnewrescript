@@ -78,3 +78,33 @@ test("word_association: three words per stimulus, the first required, themes in 
   const again = applySurveyActions(r.def, c.actions);
   assert.ok(!again.results[0].ok && /already has ASSOC_1/.test(String((again.results[0] as { error?: string }).error ?? JSON.stringify(again.results[0]))));
 });
+
+/* ------------------------------------------------------------ the same methods from the Builder's Study design library */
+import { STUDY_METHODOLOGIES, recommendMethodology } from "./studyMethodology.js";
+import { parseTree, treeLabelPath, treeTextFromPaths } from "./treeTest.js";
+
+test("Study design builds a tree test from paths, with the right destination found by its name", () => {
+  const m = STUDY_METHODOLOGIES.find((x) => x.id === "tree_test")!;
+  const r = applySurveyActions(base(), m.build({ items: ["Shop > Clothing", "Shop > Shoes", "Help > Delivery", "Help > Returns", "About us"], product: "how to send an item back", brands: ["Help > Returns"] }));
+  assert.ok(r.results.every((x) => x.ok), JSON.stringify(r.results));
+  const q = r.def.questions[0];
+  assert.equal(q.type, "tree_test"); assert.equal(q.text, "Where would you look to find how to send an item back?");
+  const t = parseTree((q.settings as { tree?: string }).tree);
+  assert.deepEqual(t.roots.map((id) => t.byId.get(id)!.label), ["Shop", "Help", "About us"]);
+  assert.deepEqual((q.settings as { treeTargets?: string[] }).treeTargets!.map((id) => treeLabelPath(t, id)), ["Help > Returns"]);
+  assert.equal(treeTextFromPaths(["A", "  B"]), "A\n  B", "lines already indented are taken as they are");
+  assert.equal(treeTextFromPaths(["help > Returns", "Help > Contact"]), "help\n  Returns\n  Contact", "a parent named twice is one parent");
+  assert.equal(recommendMethodology("We want to run a tree test of the new help menu")?.recommended.id, "tree_test");
+});
+
+test("Study design builds the Q-sort and the two projective blocks through the same templates Intelligent Mode uses", () => {
+  const items = ["One thing", "Another thing", "A third", "A fourth", "A fifth", "A sixth"];
+  const viaStudy = (id: string) => applySurveyActions(base(), STUDY_METHODOLOGIES.find((x) => x.id === id)!.build({ items }));
+  const q = viaStudy("q_sort");
+  assert.ok(q.results.every((x) => x.ok), JSON.stringify(q.results));
+  const viaAction = act([{ op: "add_method_template", template: "q_sort", statements: items }]);
+  assert.deepEqual(q.def.questions.map((x) => [x.code, x.rows!.map((r) => r.label), x.options.map((o) => o.meta)]), viaAction.def.questions.map((x) => [x.code, x.rows!.map((r) => r.label), x.options.map((o) => o.meta)]));
+  assert.deepEqual(viaStudy("sentence_completion").def.questions.map((x) => x.variableName), items.map((_, i) => `COMPLETE_${i + 1}`));
+  assert.deepEqual(viaStudy("word_association").def.questions.map((x) => x.variableName), items.map((_, i) => `ASSOC_${i + 1}`));
+  assert.equal(recommendMethodology("a Q-sort of attitudes to remote work")?.recommended.id, "q_sort");
+});

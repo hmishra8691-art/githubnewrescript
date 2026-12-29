@@ -1232,7 +1232,7 @@ const QuestionObject = z.object({
        * the clicks are stored in. They read the stored clicks (engine clickAreas.ts): a 0/1 variable per area and
        * the area of the first click. They can be changed after fieldwork; the clicks themselves never change.
        */
-      areas: z.array(z.object({ code: z.string(), label: z.string().default(""), x: z.number(), y: z.number(), w: z.number(), h: z.number() })).max(30).optional(),
+      areas: z.array(z.object({ code: z.string(), label: z.string().default(""), x: z.number(), y: z.number(), w: z.number(), h: z.number(), /** "ellipse": the oval inside that box (a face, a logo, a button); absent = the box itself */ shape: z.enum(["rect", "ellipse"]).optional() })).max(30).optional(),
       /**
        * Tree test (`tree_test`; engine treeTest.ts). `tree` is the menu structure as indented lines; `treeTargets`
        * the ids of the right destinations ("2.1"); `treeGiveUp` the label of the give-up choice (false = not offered).
@@ -1240,6 +1240,8 @@ const QuestionObject = z.object({
       tree: z.string().max(40000).optional(),
       treeTargets: z.array(z.string()).max(50).optional(),
       treeGiveUp: z.union([z.string().max(120), z.literal(false)]).optional(),
+      /** set only on a TRANSLATED copy of the question (engine localization): the hash of the tree as written, so an answer in any language is recognised */
+      treeSourceHash: z.string().max(64).optional(),
       /** Video Hotspot / Annotation in DIAL mode: how often the dial's position is recorded, in seconds (default 1). */
       dialStepSeconds: z.number().min(0.5).max(10).optional(),
       /** Bucket sorts as a Q-SORT: every bucket must hold exactly its capacity. */
@@ -1457,6 +1459,11 @@ const QuestionObject = z.object({
       tools: z.array(z.enum(["pin", "pen", "highlight"])).optional(),
       /** Pen colour and width for drawing variants. */
       penColor: z.string().optional(),
+      /**
+       * Draw-on-Image over the RESPONDENT'S OWN PICTURE (December 2026): the id of an upload question earlier in the
+       * survey. The first image that respondent uploaded there is the picture they mark up, in place of `imageUrl`.
+       */
+      imageFrom: z.string().max(80).optional(),
       penWidth: z.number().optional(),
       /**
        * AQ-08 — CASCADING DROPDOWN (single_select.cascading_dropdown): the PARENT list. The child list is the
@@ -1651,6 +1658,8 @@ const QuestionObject = z.object({
         description: z.string().optional(),
         /** Video Hotspot: the reactions offered on THIS clip (option codes); absent = all of them */
         reactions: z.array(z.union([z.string(), z.number()])).optional(),
+        /** the clip's length in seconds — read from the file by the Studio, or typed; the timeline and dial analyses end here */
+        duration: z.number().positive().max(86400).optional(),
       })).optional(),
       playerControls: z.boolean().optional(),
       allowFullscreen: z.boolean().optional(),

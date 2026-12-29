@@ -211,7 +211,7 @@ export interface FactorResult {
  * Raw (un-normalised) varimax, as before: Kaiser row normalisation is a
  * different estimator and is not what this code targeted.
  */
-function varimax(L: Matrix, maxSweeps = 100): Matrix {
+export function varimax(L: Matrix, maxSweeps = 100): Matrix {
   const p = L.length, k = L[0]?.length ?? 0;
   if (k < 2 || p < 2) return L.map((row) => row.slice());
   const A = L.map((row) => row.slice());

@@ -28,7 +28,7 @@ export interface PlannedAnalysis {
 
 const METHOD_KIND: Record<AnalysisMethod, AnalysisKind> = {
   frequencies: "descriptive", mean: "descriptive", median: "descriptive", top_box: "topbox", nps: "nps", crosstab: "crosstab",
-  chi_square: "test", t_test: "test", anova: "test", mann_whitney: "test", kruskal_wallis: "test",
+  chi_square: "test", t_test: "test", anova: "test", manova: "manova", mann_whitney: "test", kruskal_wallis: "test",
   correlation: "correlation", regression: "regression", logistic_regression: "regression", factor: "factor", reliability: "reliability", cluster: "cluster",
   conjoint_utilities: "conjoint", maxdiff_scores: "maxdiff", turf: "turf", driver_analysis: "regression", text_themes: "text",
   ranking_scores: "ranking", allocation_shares: "allocation", pricing: "pricing", brand_funnel: "brand", sequential_monadic: "sequential_monadic", iat_dscore: "iat", shelf_share: "shelf", kano: "kano",
@@ -108,6 +108,8 @@ export function testDefinition(planned: PlannedTest, dataset: DatasetSpec, def?:
       return { ...base, name, kind, variables: [t.outcome!, ...xs], options: { ...base.options, model: t.method === "logistic_regression" ? "logistic" : "linear", ...(t.moderator && xs.length >= 2 ? { moderation: true, interactions: [[xs[0], t.moderator]] } : {}) } };
     }
     case "correlation": return { ...base, name, kind, variables: [...(t.outcome ? [t.outcome] : []), ...t.variables], options: { ...base.options, method: "pearson" } };
+    /* MANOVA: the outcomes are its variables, the plan's grouping variable its `by` */
+    case "manova": return { ...base, name, kind, variables: [...new Set([...(t.outcome ? [t.outcome] : []), ...t.variables])].filter((v) => v !== t.groupBy), options: { ...base.options, ...(t.groupBy ? { by: t.groupBy } : {}) } };
     case "topbox": return { ...base, name, kind, variables: [...(t.outcome ? [t.outcome] : []), ...t.variables], options: { ...base.options, primaryBox: 2 } };
     /* advanced models: HB reads the one exercise question; latent class its indicators; SEM its syntax (the variables are what the syntax observes, for the trace) */
     case "hb": return { ...base, name, kind, variables: [...new Set([...(t.outcome ? [t.outcome] : []), ...t.variables])] };
