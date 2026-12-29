@@ -84,7 +84,8 @@ test("item calls use the context and their own passages, not the brief: smaller,
   assert.equal(sysNew.length, 3, "system prompt, research context, guides");
   assert.ok(sysNew[1].startsWith("RESEARCH CONTEXT v1"), "the context is a cached block");
   assert.ok(!varNew.includes("RESEARCH CONTEXT v1"), "and not in the variable text");
-  assert.ok(varNew.length < varOld.length * 0.4, `variable text ${varNew.length} vs ${varOld.length}`);
+  /* 2026-12-29: the type catalogue both prompts carry grew by the tree test and the settings an action may now set (bucketExact, sortMode, imageFrom …), ≈ 290 characters on each side — the layered call is still two fifths of the old one (was < 0.4) */
+  assert.ok(varNew.length < varOld.length * 0.41, `variable text ${varNew.length} vs ${varOld.length}`);
   assert.ok(item.length < old.length, `whole call ${item.length} vs ${old.length}`);
 });
 

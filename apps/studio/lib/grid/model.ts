@@ -1,7 +1,7 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
 import { resolveVariant, variantRegistry, variantForLegacyType, isEmptyConditionTree } from "@rescript/schema";
 import {
-  listBlocks, conditionSummary, stripHtmlText, objectKey, questionsInFlowOrder,
+  listBlocks, conditionSummary, stripHtmlText, objectKey, questionsInFlowOrder, treeOf, treeTargetsOf,
   type ObjectKey, type ObjectStatusMap, type DependencyIndex, type StatusLevel,
 } from "@rescript/engine";
 
@@ -73,6 +73,11 @@ function variantOf(q: Question) {
 }
 
 function optionsText(q: Question): { text: string; count: number } {
+  /* a tree test's "options" are its menu: how big it is and how many right destinations are ticked */
+  if (q.type === "tree_test") {
+    const tree = treeOf(q), right = treeTargetsOf(q, tree).length;
+    return { text: `Tree · ${tree.nodes.length} item${tree.nodes.length === 1 ? "" : "s"} · ${right} right destination${right === 1 ? "" : "s"}`, count: tree.nodes.length };
+  }
   const opts = q.options ?? [];
   const rows = q.rows ?? [];
   const cols = q.columns ?? [];

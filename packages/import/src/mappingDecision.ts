@@ -37,7 +37,7 @@ export const QSF_TYPE_GUIDANCE: Record<string, { decision: MappingClass; note: s
   /* 2026-12-10: a captcha is the survey's own verification question, in the same place (qsf.ts, engine verification.ts) */
   Captcha: { decision: "components", note: "A captcha becomes a verification question in the same place: the respondent types a word shown as a picture and cannot continue until it matches. It is the survey's own check, not reCAPTCHA." },
   DD: { decision: "needs_runtime", note: "A Qualtrics drill-down (multi-level linked lists). Rescript's dependent-list variant (single.cascade) has two levels; rebuild it there, or as one dropdown per level with option logic." },
-  HL: { decision: "unsupported", note: "A Qualtrics text highlighter (respondents mark words in a passage). Rescript has no text-highlighting question; a placeholder keeps the position." },
+  HL: { decision: "unsupported", note: "A Qualtrics text highlighter (respondents mark words in a passage). It is not converted automatically: rebuild it as a Text Highlighter question (Text / Open End) with the same passage and categories; a placeholder keeps the position." },
   GAP: { decision: "components", note: "A Qualtrics gap analysis: two rating columns per row. Rebuilt as a mixed grid would keep both columns; check the column scales." },
   HeatMap: { decision: "components", note: "Imported as a hotspot question; Qualtrics heat-map clicks become hotspot coordinates. Redraw the image regions in Studio." },
   HotSpot: { decision: "components", note: "Imported as a hotspot question. The QSF does not carry the region shapes in a form Rescript can reuse; redraw the regions." },

@@ -194,7 +194,7 @@ const PLAN_METHOD_EXTRA: Partial<Record<AnalysisMethod, { validation: string[]; 
 
 const METHOD_NAMES: Record<AnalysisMethod, string> = {
   frequencies: "Frequencies", mean: "Mean", median: "Median", top_box: "Top / bottom box", nps: "NPS", crosstab: "Crosstab / banner",
-  chi_square: "Chi-square test", t_test: "t-test (two groups)", anova: "One-way ANOVA", mann_whitney: "Mann–Whitney", kruskal_wallis: "Kruskal–Wallis",
+  chi_square: "Chi-square test", t_test: "t-test (two groups)", anova: "One-way ANOVA", manova: "MANOVA (several outcomes together)", mann_whitney: "Mann–Whitney", kruskal_wallis: "Kruskal–Wallis",
   correlation: "Correlation", regression: "Linear regression (moderation, mediation with bootstrapped indirect effects)", logistic_regression: "Logistic regression", factor: "Factor analysis / PCA", reliability: "Reliability (Cronbach's α, McDonald's ω)", cluster: "Cluster analysis",
   conjoint_utilities: "Conjoint utilities", maxdiff_scores: "MaxDiff scores", turf: "TURF", driver_analysis: "Driver analysis", text_themes: "Text themes / sentiment",
   ranking_scores: "Ranking scores", allocation_shares: "Allocation shares", pricing: "Pricing (Van Westendorp / Gabor–Granger)", sequential_monadic: "Sequential monadic (within-respondent + order effect)", iat_dscore: "IAT D-score (Greenwald et al. 2003)", shelf_share: "Shelf test (share of choice, time to find)", kano: "Kano model (must-be, performance, attractive; Better / Worse)", brand_funnel: "Brand funnel",
@@ -204,7 +204,7 @@ const METHOD_NAMES: Record<AnalysisMethod, string> = {
 /** the chart each plan method is shown with (`@rescript/analytics` chart ids — checked against its catalogue) */
 export const METHOD_CHART: Record<AnalysisMethod, string> = {
   frequencies: "bar_horizontal", mean: "mean_ci", median: "box_plot", top_box: "bar_stacked_100", nps: "gauge", crosstab: "bar_stacked_100",
-  chi_square: "bar_grouped", t_test: "mean_ci", anova: "mean_ci", mann_whitney: "box_plot", kruskal_wallis: "box_plot",
+  chi_square: "bar_grouped", t_test: "mean_ci", anova: "mean_ci", manova: "bar_grouped", mann_whitney: "box_plot", kruskal_wallis: "box_plot",
   correlation: "scatter_trendline", regression: "coefficient_plot", logistic_regression: "coefficient_plot", factor: "heatmap", reliability: "bar_horizontal", cluster: "segment_size",
   conjoint_utilities: "attribute_importance", maxdiff_scores: "maxdiff_utility", turf: "bar_horizontal", driver_analysis: "coefficient_plot", text_themes: "word_cloud",
   ranking_scores: "ranking_bar", allocation_shares: "bar_horizontal", pricing: "price_sensitivity", sequential_monadic: "bar_vertical", iat_dscore: "bar_horizontal", shelf_share: "bar_horizontal", kano: "bar_horizontal", brand_funnel: "funnel_brand",

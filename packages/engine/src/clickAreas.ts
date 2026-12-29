@@ -18,7 +18,7 @@ import type { Question } from "@rescript/schema";
  * Where areas overlap, a click belongs to the SMALLEST one containing it — a logo inside a header is the logo.
  */
 
-export interface ClickArea { code: string; label: string; x: number; y: number; w: number; h: number }
+export interface ClickArea { code: string; label: string; x: number; y: number; w: number; h: number; /** the oval inside the box; absent = the box */ shape?: "ellipse" }
 /**
  * A click. Beside where it fell: `t` seconds from the image first being shown to the click (the browser's clock),
  * `tag` what the respondent said the click means when the question offers tags (its options), and `k` set when
@@ -45,7 +45,7 @@ export function clickAreasOf(q: Pick<Question, "settings">): ClickArea[] {
     if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) continue;
     if (out.some((o) => o.code === code)) continue;
     const cx = clamp(x), cy = clamp(y);
-    out.push({ code, label: String(a?.label ?? "").trim() || code, x: cx, y: cy, w: clamp(Math.min(w, 100 - cx)), h: clamp(Math.min(h, 100 - cy)) });
+    out.push({ code, label: String(a?.label ?? "").trim() || code, x: cx, y: cy, w: clamp(Math.min(w, 100 - cx)), h: clamp(Math.min(h, 100 - cy)), ...(a?.shape === "ellipse" ? { shape: "ellipse" as const } : {}) });
     if (out.length >= MAX_CLICK_AREAS) break;
   }
   return out.filter((a) => a.w > 0 && a.h > 0);
@@ -66,11 +66,20 @@ export function clickPointsOf(value: unknown): ClickPoint[] {
 }
 
 /** the area a point falls in — the smallest containing one — or null */
+/** is the point inside the area — its box, or for an ellipse the oval that fills the box */
+export function inArea(a: ClickArea, p: { x: number; y: number }): boolean {
+  if (p.x < a.x || p.x > a.x + a.w || p.y < a.y || p.y > a.y + a.h) return false;
+  if (a.shape !== "ellipse") return true;
+  const dx = (p.x - (a.x + a.w / 2)) / (a.w / 2), dy = (p.y - (a.y + a.h / 2)) / (a.h / 2);
+  return dx * dx + dy * dy <= 1 + 1e-9;
+}
+const areaSize = (a: ClickArea) => a.w * a.h * (a.shape === "ellipse" ? Math.PI / 4 : 1);
+
 export function areaOfPoint(areas: readonly ClickArea[], p: ClickPoint): ClickArea | null {
   let best: ClickArea | null = null;
   for (const a of areas) {
-    if (p.x < a.x || p.x > a.x + a.w || p.y < a.y || p.y > a.y + a.h) continue;
-    if (!best || a.w * a.h < best.w * best.h) best = a;
+    if (!inArea(a, p)) continue;
+    if (!best || areaSize(a) < areaSize(best)) best = a;
   }
   return best;
 }
@@ -208,3 +217,35 @@ export const isSortQuestion = (q: Pick<Question, "type" | "variant">): boolean =
 /** does the survey have a question whose answer is a list of things done — clicks, reactions, highlights, marks, placements? */
 export const hasInteractionQuestions = (def: { questions: readonly Pick<Question, "type" | "variant">[] }): boolean =>
   def.questions.some((q) => q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || q.type === "tree_test" || isSortQuestion(q));
+
+/* ------------------------------------------------------------ marking up a respondent's own picture */
+
+/**
+ * DRAW-ON-IMAGE OVER THE RESPONDENT'S OWN UPLOAD (`settings.imageFrom` = the id of an upload question).
+ * `ownImageOf` finds the picture in what that respondent has answered: the first uploaded file that is an image.
+ * `{ source }` is the upload question when the setting names one — so the screen can say "upload a picture at Q5
+ * first" — and `url` the picture, when there is one yet.
+ */
+export function ownImageOf(def: { questions: readonly Pick<Question, "id" | "code" | "type">[] }, q: Pick<Question, "settings">, answers: Record<string, unknown>): { source: Pick<Question, "id" | "code" | "type"> | null; url: string | null; name: string | null } | null {
+  const from = (q.settings as { imageFrom?: unknown }).imageFrom;
+  if (typeof from !== "string" || !from) return null;
+  const source = def.questions.find((x) => x.id === from || x.code === from) ?? null;
+  if (!source) return { source: null, url: null, name: null };
+  const value = answers[source.id];
+  const files = (Array.isArray(value) ? value : value ? [value] : []) as { url?: unknown; name?: unknown; type?: unknown }[];
+  const isImage = (f: { url?: unknown; name?: unknown; type?: unknown }) => (typeof f.type === "string" && f.type.startsWith("image/")) || (typeof f.name === "string" && /\.(png|jpe?g|gif|webp|avif|bmp|heic|heif)$/i.test(f.name)) || (typeof f.url === "string" && /^data:image\//.test(f.url));
+  const hit = files.find((f) => f && typeof f.url === "string" && f.url && isImage(f));
+  return { source, url: hit ? String(hit.url) : null, name: hit && typeof hit.name === "string" ? hit.name : null };
+}
+
+/** what is wrong with the set-up: the question named must be an upload question that comes BEFORE this one */
+export function lintOwnImage(def: { questions: readonly Pick<Question, "id" | "code" | "type">[] }, q: Pick<Question, "id" | "code" | "settings">, order: readonly string[]): string[] {
+  const from = (q.settings as { imageFrom?: unknown }).imageFrom;
+  if (typeof from !== "string" || !from) return [];
+  const source = def.questions.find((x) => x.id === from || x.code === from);
+  if (!source) return [`${q.code}: the upload question its picture comes from no longer exists — pick another, or set a fixed image`];
+  if (source.type !== "upload") return [`${q.code}: ${source.code} is not an upload question, so it has no picture to mark up`];
+  const a = order.indexOf(source.id), b = order.indexOf(q.id);
+  if (a >= 0 && b >= 0 && a > b) return [`${q.code}: ${source.code} comes after it, so there is no picture yet when the respondent gets here — move ${source.code} earlier`];
+  return [];
+}

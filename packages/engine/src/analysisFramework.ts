@@ -900,6 +900,13 @@ export function requiredBase(def: SurveyDefinition, item: PlanItem, opts: { plan
           const g = (t.groupBy ? cats(t.groupBy) : null) ?? 3;
           return { minimum: ANOVA_PER_GROUP * g, note: `${ANOVA_PER_GROUP} per group × ${g} groups${t.groupBy ? ` of ${C(t.groupBy)}` : ""}`, rule: `at least ${ANOVA_PER_GROUP} per group (rule of thumb for a one-way comparison of several means)` };
         }
+        case "manova": {
+          /* per group: more cases than outcomes for the group's own covariance matrix, and the one-way rule of thumb */
+          const g = (t.groupBy ? cats(t.groupBy) : null) ?? 3;
+          const p = Math.max(2, new Set([...(t.outcome ? [t.outcome] : []), ...t.variables].filter((v) => v !== t.groupBy)).size);
+          const per = Math.max(ANOVA_PER_GROUP, p + 10);
+          return { minimum: per * g, note: `${per} per group × ${g} groups${t.groupBy ? ` of ${C(t.groupBy)}` : ""}, for ${p} outcomes`, rule: `at least ${ANOVA_PER_GROUP} per group, and at least ten more cases than outcomes in each group so that the group's own covariance matrix can be estimated` };
+        }
         case "chi_square": {
           const a = t.outcome ? cats(t.outcome) ?? 2 : 2, b = (t.variables[0] ?? t.groupBy) ? cats(t.variables[0] ?? t.groupBy!) ?? 2 : 2;
           return { minimum: CELL_EXPECTED * a * b, note: `${CELL_EXPECTED} per cell × ${a} × ${b}`, rule: `an expected count of at least ${CELL_EXPECTED} in every cell (Cochran 1954), about ${CELL_EXPECTED} × rows × columns when answers spread evenly` };
@@ -1226,6 +1233,11 @@ export function explainPlanItem(def: SurveyDefinition, item: PlanItem, plan: Ana
           why = `${O} is ${L(out)} and ${grp?.code} is ${L(grp)}, so the comparison of means across ${grp?.categories ?? "several"} groups is ${t.method === "anova" ? "a one-way ANOVA (a t-test compares only two)" : "a Kruskal–Wallis test (ANOVA's rank-based twin, with no assumption of equal intervals)"}.`;
           output = `a table of means by group (n, mean, SD, 95% CI) with the ${t.method === "anova" ? "F statistic, p-value and η²" : "H statistic and p-value"}; a bar chart of the group means`;
           lead = `${t.method === "anova" ? "An ANOVA" : "A Kruskal–Wallis test"} is recommended because ${O} measures ${out ? what(out) : "the outcome"} and ${grp?.code} splits the sample into ${grp?.categories ?? "several"} groups.`;
+          break;
+        case "manova":
+          why = `${[O, predList].filter(Boolean).join(", ")} are measured on the same respondents and ${grp?.code ?? "the grouping variable"} is ${L(grp)}; a MANOVA tests whether the groups differ on the outcomes taken together, where a separate ANOVA for each would inflate the chance of a false difference.`;
+          output = "Wilks' lambda, Pillai's trace, the Hotelling–Lawley trace and Roy's largest root with their F tests; a one-way ANOVA per outcome at the Bonferroni level; Box's M; a table and chart of the group means";
+          lead = `A MANOVA is recommended because several related outcomes are compared across the groups of ${grp?.code ?? "one variable"} at once.`;
           break;
         case "mann_whitney":
           why = `${O} is ${L(out)} and ${grp?.code} has two groups; the Mann–Whitney test compares them by ranks, without treating the scale's points as equally spaced.`;

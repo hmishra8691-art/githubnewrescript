@@ -266,6 +266,12 @@ export function AreaSettings({ q, patchSettings, noTarget }: VariantSettingsProp
                 write(areas.map((a) => (a.code === current.code ? { ...a, code } : a)));
                 setActive(code);
               }} /></label>
+          <label className="f" style={{ width: 130 }}><span>Shape</span>
+            <select className="select" data-testid="area-shape" value={(current as { shape?: string }).shape === "ellipse" ? "ellipse" : "rect"}
+              onChange={(e) => write(areas.map((a) => (a.code === current.code ? { ...a, shape: e.target.value === "ellipse" ? "ellipse" : undefined } : a)) as never)}>
+              <option value="rect">Rectangle</option>
+              <option value="ellipse">Oval</option>
+            </select></label>
           <button type="button" className="btn small" data-testid="area-delete"
             onClick={() => { const next = areas.filter((a) => a.code !== current.code); write(next); setActive(next[0]?.code ?? ""); }}>
             Delete area
@@ -290,7 +296,7 @@ export function AreaSettings({ q, patchSettings, noTarget }: VariantSettingsProp
             <img src={q.settings.imageUrl} alt="stimulus" draggable={false} style={{ display: "block", width: "100%", height: "auto" }} />
             {areas.map((a) => (
               <div key={a.code} data-testid={`area-box-${a.code}`}
-                style={{ position: "absolute", left: `${a.x}%`, top: `${a.y}%`, width: `${a.w}%`, height: `${a.h}%`, border: `2px ${a.code === active ? "solid" : "dashed"} var(--accent)`, background: "var(--c-warning-bg)", opacity: a.code === active ? 0.75 : 0.45, borderRadius: 4, pointerEvents: "none", fontSize: 11.5, lineHeight: 1.2, padding: 2, color: "var(--c-warning-fg)" }}>
+                style={{ position: "absolute", left: `${a.x}%`, top: `${a.y}%`, width: `${a.w}%`, height: `${a.h}%`, border: `2px ${a.code === active ? "solid" : "dashed"} var(--accent)`, background: "var(--c-warning-bg)", opacity: a.code === active ? 0.75 : 0.45, borderRadius: (a as { shape?: string }).shape === "ellipse" ? "50%" : 4, pointerEvents: "none", fontSize: 11.5, lineHeight: 1.2, padding: 2, color: "var(--c-warning-fg)" }}>
                 {a.label || a.code}
               </div>
             ))}

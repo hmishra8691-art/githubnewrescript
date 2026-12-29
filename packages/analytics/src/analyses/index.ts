@@ -6,6 +6,7 @@ import type { AnalysisDefinition, AnalysisResult } from "../types.js";
 import { filterDataset, type Dataset } from "../dataset.js";
 import { applyLayer, type LayerFilter, type LayerVariable } from "../analysisLayer.js";
 import { allocation, crosstab, descriptive, ranking, topbox } from "./basics.js";
+import { qMethodAnalysis } from "./qsort.js";
 import { cluster, correlation, factor, quality, regression, reliability, segmentation, statisticalTest, weighting, manovaAnalysis } from "./statistics.js";
 import { brand, csat, gap, nps, pricing, text, trend, turf } from "./business.js";
 import { conjoint, maxdiff } from "./choice.js";
@@ -19,7 +20,7 @@ export type AnalysisRunner = (def: AnalysisDefinition, ds: Dataset, totalCases: 
 
 export const RUNNERS: Record<AnalysisDefinition["kind"], AnalysisRunner> = {
   descriptive, topbox, crosstab, test: statisticalTest, correlation, regression, segmentation, cluster, factor, reliability, trend,
-  nps, csat, turf, gap, pricing, brand, ranking, allocation, text, quality, weighting, conjoint, maxdiff, hb, lca, sem, sequential_monadic: sequentialMonadic, iat, shelf, kano, click_map: clickMap, reaction_timeline: reactionTimeline, card_sort: cardSort, text_highlight: highlightedText, image_marks: imageMarks, tree_test: treeTest, manova: manovaAnalysis, correspondence: correspondenceAnalysis, tree: segmentationTree,
+  nps, csat, turf, gap, pricing, brand, ranking, allocation, text, quality, weighting, conjoint, maxdiff, hb, lca, sem, sequential_monadic: sequentialMonadic, iat, shelf, kano, click_map: clickMap, reaction_timeline: reactionTimeline, card_sort: cardSort, text_highlight: highlightedText, image_marks: imageMarks, tree_test: treeTest, manova: manovaAnalysis, q_method: qMethodAnalysis, correspondence: correspondenceAnalysis, tree: segmentationTree,
 };
 
 /**

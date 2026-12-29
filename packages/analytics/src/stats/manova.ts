@@ -1,4 +1,4 @@
-import { fCdf } from "./distributions.js";
+import { chiSquareP, fCdf } from "./distributions.js";
 import { inverse, multiply, symmetricEigen, transpose, zeros, type Matrix } from "./matrix.js";
 
 /**
@@ -91,4 +91,40 @@ export function manova(groups: number[][][]): ManovaResult | { error: string } {
     groupN: sizes, means, grandMeans: grand,
     unbalanced: Math.max(...sizes) > 1.5 * Math.min(...sizes),
   };
+}
+
+/**
+ * BOX'S M — are the groups' covariance matrices equal (the assumption a MANOVA rests on)?
+ * M = (N − g)·ln|S_pooled| − Σ (nᵢ − 1)·ln|Sᵢ|, with Box's chi-square approximation:
+ * χ² = M·(1 − c), c = (2p² + 3p − 1) / (6(p + 1)(g − 1)) · (Σ 1/(nᵢ − 1) − 1/(N − g)), df = p(p + 1)(g − 1)/2.
+ * Needs every group to have more cases than outcomes (else that group's matrix is singular). It is sensitive to
+ * non-normal data and to large samples, so it is conventionally read at .001.
+ */
+export interface BoxMResult { m: number; chi2: number; df: number; p: number }
+export function boxM(groups: number[][][]): BoxMResult | { error: string } {
+  const gs = groups.filter((g) => g.length > 0);
+  const g = gs.length, p = gs[0]?.[0]?.length ?? 0;
+  if (g < 2 || p < 1) return { error: "Box's M needs at least two groups." };
+  const small = gs.filter((x) => x.length <= p).length;
+  if (small) return { error: `Box's M needs more cases than outcomes in every group; ${small} group${small === 1 ? " has" : "s have"} ${p} or fewer.` };
+  const N = gs.reduce((t, x) => t + x.length, 0);
+  const pooled = zeros(p, p);
+  let sumLog = 0, sumInv = 0;
+  const logDet = (S: Matrix): number | null => { const e = symmetricEigen(S).values; const top = Math.max(...e.map(Math.abs)); return e.some((x) => x <= top * 1e-12) ? null : e.reduce((t, x) => t + Math.log(x), 0); };
+  for (const x of gs) {
+    const mean = Array.from({ length: p }, (_, j) => x.reduce((t, r) => t + r[j], 0) / x.length);
+    const S = zeros(p, p);
+    for (const r of x) for (let a = 0; a < p; a++) for (let b = 0; b < p; b++) S[a][b] += (r[a] - mean[a]) * (r[b] - mean[b]);
+    for (let a = 0; a < p; a++) for (let b = 0; b < p; b++) { pooled[a][b] += S[a][b]; S[a][b] /= x.length - 1; }
+    const ld = logDet(S);
+    if (ld == null) return { error: "One group's outcomes are linear combinations of each other, so its covariance matrix has no determinant." };
+    sumLog += (x.length - 1) * ld; sumInv += 1 / (x.length - 1);
+  }
+  for (let a = 0; a < p; a++) for (let b = 0; b < p; b++) pooled[a][b] /= N - g;
+  const ldp = logDet(pooled);
+  if (ldp == null) return { error: "The outcomes are linear combinations of each other." };
+  const m = (N - g) * ldp - sumLog;
+  const c = ((2 * p * p + 3 * p - 1) / (6 * (p + 1) * (g - 1))) * (sumInv - 1 / (N - g));
+  const chi2 = m * (1 - c), df = (p * (p + 1) * (g - 1)) / 2;
+  return { m, chi2, df, p: chiSquareP(chi2, df) };
 }

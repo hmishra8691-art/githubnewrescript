@@ -2,7 +2,8 @@
 import React from "react";
 import type { Question } from "@rescript/schema";
 import { variantRegistry, resolveVariant } from "@rescript/schema";
-import { listBlocks, moveQuestionTo, nextCode, shapeHasAxis } from "@rescript/engine";
+import { listBlocks, moveQuestionTo, nextCode, shapeHasAxis, treeTargetsOf } from "@rescript/engine";
+import { TreeBuilder } from "../studio/TreeBuilder";
 import { useStudio, uid } from "../studio/store";
 import { VariableNameInput } from "../studio/VariableNameInput";
 import { useTypeSwitch } from "../studio/VariantPicker";
@@ -178,7 +179,42 @@ export function hasEditableOptions(q: Question): boolean {
  * option groups, per-option logic) send you to Studio instead of being
  * flattened here.
  */
-export function OptionsCellEditor({ q, onDone, onOpenInStudio }: { q: Question; onDone(): void; onOpenInStudio(): void }) {
+/**
+ * A tree test's menu, in the cell: the same tree builder the question editor has (TreeBuilder.tsx), over a draft
+ * that is written to the question in one undo step on Done.
+ */
+function TreeCellEditor({ q, onDone, onOpenInStudio }: { q: Question; onDone(): void; onOpenInStudio(): void }) {
+  const s = useStudio();
+  const [draft, setDraft] = React.useState(() => ({ tree: String((q.settings as { tree?: string }).tree ?? ""), treeTargets: treeTargetsOf(q) }));
+  const commit = () => {
+    s.labelNextEdit(`edit ${q.code} tree`);
+    s.update((d) => {
+      const i = d.questions.findIndex((x) => x.id === q.id);
+      if (i >= 0) d.questions[i] = { ...d.questions[i], settings: { ...d.questions[i].settings, tree: draft.tree, treeTargets: draft.treeTargets } as Question["settings"] };
+    });
+    onDone();
+  };
+  return (
+    <div className="sg-popover sg-options" data-testid="grid-tree-editor" style={{ width: 560, maxWidth: "90vw" }} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") onDone(); }}>
+      <div className="sg-options-head"><span>Menu tree of {q.code}</span></div>
+      <TreeBuilder text={draft.tree} targets={draft.treeTargets} onChange={setDraft} maxHeight={300} />
+      <div className="row" style={{ gap: 6, marginTop: 8 }}>
+        <span className="grow" />
+        <button className="btn small" data-testid="grid-options-open-studio" onClick={onOpenInStudio} title="The give-up choice and everything else — in Studio">More in Studio</button>
+        <button className="btn small" onClick={onDone}>Cancel</button>
+        <button className="btn small primary" data-testid="grid-tree-done" onClick={commit}>Done</button>
+      </div>
+    </div>
+  );
+}
+
+export function OptionsCellEditor(p: { q: Question; onDone(): void; onOpenInStudio(): void }) {
+  /* a tree test has a tree where other questions have options */
+  if (p.q.type === "tree_test") return <TreeCellEditor {...p} />;
+  return <FlatOptionsCellEditor {...p} />;
+}
+
+function FlatOptionsCellEditor({ q, onDone, onOpenInStudio }: { q: Question; onDone(): void; onOpenInStudio(): void }) {
   const s = useStudio();
   type Draft = { id?: string; code: string; label: string; extra: Record<string, unknown> };
   const [rows, setRows] = React.useState<Draft[]>(() => (q.options ?? []).map((o) => { const { id, code, label, ...extra } = o as unknown as Record<string, unknown> & { id?: string; code: string | number; label?: string }; return { id, code: String(code), label: String(label ?? ""), extra }; }));

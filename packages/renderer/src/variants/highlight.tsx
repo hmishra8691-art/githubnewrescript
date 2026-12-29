@@ -77,7 +77,7 @@ export function TextHighlighter(p: QRProps) {
           ))}
         </div>
       )}
-      <p className={`rs-hl-text ${isNone ? "is-none" : ""}`} data-testid="rs-hl-text"
+      <p className={`rs-hl-text ${isNone ? "is-none" : ""}`} data-testid="rs-hl-text" dir="auto"
         onPointerUp={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; }}>
         {passage.lead}
         {passage.tokens.map((t) => {
