@@ -272,6 +272,7 @@ export const QUALITY_RULE_PARAMS: Readonly<Record<string, readonly string[]>> = 
   "media.rapid_taps": ["burst"], "recording.empty": ["minKb"],
   "highlight.everything": ["share", "minWords"],
   "media.flat_dial": ["minSamples"], "tree.gave_up_unopened": ["minQuestions"],
+  "proto.gave_up_unclicked": ["minQuestions"], "site.finished_instantly": ["minSeconds"], "journey.flat": ["minStages"],
   "matrix.alternating": ["minRows"],
   "matrix.long_run": ["minRun"],
   "matrix.flip_flop": ["minRows", "minRate"],

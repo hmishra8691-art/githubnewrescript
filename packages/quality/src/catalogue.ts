@@ -324,6 +324,24 @@ export const RULES: RuleDef[] = [
     params: [p("minQuestions", "Counts from this many tree tests", lvl(3, 2, 1, 1), "questions")],
   },
   {
+    id: "proto.gave_up_unclicked", category: "interaction", title: "Prototype test given up without trying",
+    description: "A prototype test was given up before a single click had been made anywhere on the design.",
+    defaultSeverity: "low", riskPoints: 6, qualityPenalty: 10, enabledIn: ALL,
+    params: [p("minQuestions", "Counts from this many prototype tests", lvl(2, 2, 1, 1), "questions")],
+  },
+  {
+    id: "site.finished_instantly", category: "interaction", title: "Website task finished in no time",
+    description: "A website task was reported as finished although the respondent was away from the survey for only a few seconds.",
+    defaultSeverity: "medium", riskPoints: 10, qualityPenalty: 15, enabledIn: ALL,
+    params: [p("minSeconds", "Away from the survey for less than this", lvl(3, 5, 8, 10), "seconds")],
+  },
+  {
+    id: "journey.flat", category: "pattern", title: "Journey scored the same at every stage",
+    description: "In a journey map with many stages, every stage scored was given exactly the same score.",
+    defaultSeverity: "low", riskPoints: 5, qualityPenalty: 8, enabledIn: ALL,
+    params: [p("minStages", "Only journeys with at least this many stages scored", lvl(7, 6, 5, 4), "stages")],
+  },
+  {
     id: "pattern.low_entropy", category: "pattern", title: "Low response entropy",
     description: "Across all closed questions the same option position is chosen far more than chance.",
     defaultSeverity: "medium", riskPoints: 12, qualityPenalty: 18, enabledIn: ALL,

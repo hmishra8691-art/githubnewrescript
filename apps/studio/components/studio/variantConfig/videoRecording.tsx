@@ -1,19 +1,26 @@
 "use client";
 import React from "react";
 import { lintVideoRecording, videoRecordingConfig, VIDEO_RECORDING_MAX_SECONDS, VIDEO_RECORDING_MAX_MB } from "@rescript/engine";
-import { registerVariantSettings } from "./registry";
+import { registerVariantSettings, type VariantSettingsProps } from "./registry";
 
 /**
  * S5a (MM2-09): the Video Recording question's editor — duration limit, retakes, size cap, the consent text the
  * camera waits for, and the file-upload fallback. Storage: a respondent file (≤ 50 MB, WebM / MP4 / MOV, about
  * 7.5 MB per recorded minute).
  */
-registerVariantSettings("videorecording", ({ q, patchSettings }) => {
+const RecordingSettings = ({ q, patchSettings }: VariantSettingsProps) => {
   const cfg = videoRecordingConfig(q);
   const problems = lintVideoRecording(q).map((m) => m.replace(/^[^:]+:\s*/, ""));
   const num = (v: string, lo: number, hi: number) => (v.trim() === "" ? undefined : Math.max(lo, Math.min(hi, Math.round(Number(v)) || lo)));
   return (
     <div className="card" style={{ padding: 10 }} data-testid="vrec-editor">
+      {(q.settings as { recordSource?: string }).recordSource === "screen" && (
+        <div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }} data-testid="vrec-screen-note">
+          This records the respondent’s <strong>screen</strong>: their browser asks which tab, window or screen to share, and their microphone is asked for separately (without it the recording is silent).
+          Phones and tablets cannot share their screen — those respondents are offered the upload instead, so keep it allowed or screen out mobile devices.
+          Give the task in the question text; for a task on another website, the respondent shares that tab or their whole screen.
+        </div>
+      )}
       <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 10px", alignItems: "center" }}>
         <span className="flabel">Maximum length (seconds)</span>
         <input className="input" type="number" min={5} max={VIDEO_RECORDING_MAX_SECONDS} style={{ width: 100 }} data-testid="vrec-max-seconds"
@@ -39,4 +46,6 @@ registerVariantSettings("videorecording", ({ q, patchSettings }) => {
       {problems.length > 0 && <ul className="muted" data-testid="vrec-problems" style={{ fontSize: 12.5, color: "var(--warn, #b45309)", margin: "6px 0 0 16px" }}>{problems.map((m) => <li key={m}>{m}</li>)}</ul>}
     </div>
   );
-});
+};
+registerVariantSettings("videorecording", (p) => <RecordingSettings {...p} />);
+registerVariantSettings("screenrecording", (p) => <RecordingSettings {...p} />);

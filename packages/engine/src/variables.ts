@@ -16,6 +16,8 @@ import { sortModeOf } from "./cardSort.js";
 const PILE_NOTE = "A listed pile is its label; a pile the respondent made is its name with capitals, accents, punctuation and a plural s folded away; an unnamed pile is blank.";
 import { treeOf, treeTargetsOf, TREE_OUTCOME_LABELS } from "./treeTest.js";
 import { isDialQuestion } from "./dialRating.js";
+import { journeyHalf, journeyStagesOf, journeyTouchpointsOf, journeyScoreLabel, journeySkipAllowed, journeyNotesOf } from "./journeyMap.js";
+import { prototypeOf, PROTO_OUTCOME_LABELS, siteAsksUrl, siteSuccessOf } from "./prototypeTest.js";
 import {
   directChildLoops, directQuestionIdsInLoop, loopNodes, loopVariableNames, maxLoopIterations,
   possibleLoopItems, type LoopFlowNode,
@@ -566,6 +568,55 @@ export function questionVariables(
       push({ name: `${q.variableName}_STROKES`, label: `${q.code} — number of strokes`, dataType: "numeric" });
       push({ name: `${q.variableName}_JSON`, label: `${q.code} — marks (JSON)`, dataType: "text",
         notes: "Pins as {x,y,comment} percentages and strokes as point lists." });
+      break;
+    }
+    case "journey_map": {
+      /* the columns `journeyColumns` writes, in its order (journeyMap.ts) */
+      const half = journeyHalf(q), stages = journeyStagesOf(q), tps = journeyTouchpointsOf(q);
+      const codes = Array.from({ length: half * 2 + 1 }, (_, i) => i - half);
+      const yn = { valueCodes: [0, 1], valueLabels: { 0: "No", 1: "Yes" } };
+      for (const st of stages) {
+        push({ name: `${q.variableName}_${st.code}`, label: `${q.code} — ${st.label}: how it felt`, dataType: "numeric", valueCodes: codes, valueLabels: Object.fromEntries(codes.map((c) => [c, journeyScoreLabel(c, half)])), rowCode: st.code });
+        if (journeySkipAllowed(q)) push({ name: `${q.variableName}_${st.code}_NA`, label: `${q.code} — ${st.label}: did not go through this stage`, dataType: "numeric", ...yn });
+        for (const t of tps) push({ name: `${q.variableName}_${st.code}_TP_${t.code}`, label: `${q.code} — ${st.label}: used ${t.label}`, dataType: "numeric", ...yn });
+        if (journeyNotesOf(q) !== "off") push({ name: `${q.variableName}_${st.code}_NOTE`, label: `${q.code} — ${st.label}: what happened`, dataType: "text" });
+      }
+      push({ name: `${q.variableName}_MEAN`, label: `${q.code} — mean over the stages scored`, dataType: "numeric" });
+      const stageLabels = { valueCodes: stages.map((s) => s.code), valueLabels: Object.fromEntries(stages.map((s) => [s.code, s.label])) };
+      push({ name: `${q.variableName}_LOW`, label: `${q.code} — the lowest stage`, dataType: "text", ...stageLabels });
+      push({ name: `${q.variableName}_HIGH`, label: `${q.code} — the highest stage`, dataType: "text", ...stageLabels });
+      break;
+    }
+    case "prototype_test": {
+      const p = prototypeOf(q);
+      const hasGoals = p.goals.length > 0;
+      const yn = (yes: string, no: string) => ({ valueCodes: [0, 1], valueLabels: { 0: no, 1: yes } });
+      push({ name: `${q.variableName}_STALE`, label: `${q.code} — answered against an earlier prototype`, dataType: "numeric", ...yn("Earlier prototype", "Current prototype") });
+      push({ name: `${q.variableName}_OUTCOME`, label: `${q.code} — outcome`, dataType: "text", valueCodes: Object.keys(PROTO_OUTCOME_LABELS), valueLabels: { ...PROTO_OUTCOME_LABELS } });
+      if (hasGoals) {
+        push({ name: `${q.variableName}_SUCCESS`, label: `${q.code} — reached a goal screen`, dataType: "numeric", ...yn("Success", "Stopped elsewhere or gave up") });
+        push({ name: `${q.variableName}_DIRECT`, label: `${q.code} — by the shortest way, with no misclick`, dataType: "numeric", ...yn("Direct", "Not direct") });
+      }
+      push({ name: `${q.variableName}_LAST`, label: `${q.code} — the screen they ended on`, dataType: "text", valueCodes: p.screens.map((x) => x.name), valueLabels: {} });
+      push({ name: `${q.variableName}_FIRST`, label: `${q.code} — where the first click on the start screen led`, dataType: "text", valueCodes: [...p.screens.map((x) => x.name), "(misclick)"], valueLabels: {} });
+      push({ name: `${q.variableName}_SCREENS`, label: `${q.code} — screens seen, counting returns`, dataType: "numeric" });
+      push({ name: `${q.variableName}_CLICKS`, label: `${q.code} — clicks`, dataType: "numeric" });
+      push({ name: `${q.variableName}_MISCLICKS`, label: `${q.code} — clicks that hit no link`, dataType: "numeric" });
+      push({ name: `${q.variableName}_SECONDS`, label: `${q.code} — seconds to finish`, dataType: "numeric" });
+      push({ name: `${q.variableName}_PATH`, label: `${q.code} — screens in order (codes)`, dataType: "text" });
+      push({ name: `${q.variableName}_MISSES`, label: `${q.code} — misclicks by screen (code:count)`, dataType: "text" });
+      break;
+    }
+    case "site_task": {
+      push({ name: `${q.variableName}_OUTCOME`, label: `${q.code} — what the respondent said`, dataType: "text", valueCodes: ["done", "gave_up"], valueLabels: { done: "Said they finished", gave_up: "Gave up" } });
+      push({ name: `${q.variableName}_DONE`, label: `${q.code} — said they finished (self-reported)`, dataType: "numeric", valueCodes: [0, 1], valueLabels: { 0: "No", 1: "Yes" } });
+      push({ name: `${q.variableName}_OPENED`, label: `${q.code} — times the website was opened`, dataType: "numeric" });
+      push({ name: `${q.variableName}_AWAY_SECONDS`, label: `${q.code} — seconds away from the survey after opening the site`, dataType: "numeric" });
+      push({ name: `${q.variableName}_SECONDS`, label: `${q.code} — seconds on the question`, dataType: "numeric" });
+      if (siteAsksUrl(q)) {
+        push({ name: `${q.variableName}_URL`, label: `${q.code} — the address they ended on (pasted)`, dataType: "text" });
+        if (siteSuccessOf(q)) push({ name: `${q.variableName}_URL_OK`, label: `${q.code} — the pasted address shows the task was completed`, dataType: "numeric", valueCodes: [0, 1], valueLabels: { 0: "No", 1: "Yes" } });
+      }
       break;
     }
     case "tree_test": {

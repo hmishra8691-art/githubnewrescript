@@ -2,7 +2,7 @@
 import React from "react";
 import type { QRProps } from "../QuestionRenderer";
 import { registerVariantRenderer } from "./registry";
-import { videoRecordingConfig, pickRecorderMime, transcribesVideo, answerKey } from "@rescript/engine";
+import { videoRecordingConfig, pickRecorderMime, transcribesVideo, answerKey, isScreenRecording } from "@rescript/engine";
 import { uploadBlobForSession } from "../lib/sessionUpload";
 import { answerVideoRule } from "@rescript/media";
 import { uploadFile, liveSessionId, filesOf, commitFiles, fmtSize, type UploadedFile } from "./upload";
@@ -113,7 +113,32 @@ export function VideoRecording(p: QRProps) {
     }
   };
 
+  /* SCREEN RECORDING: the screen the respondent chooses to share, with their microphone when they allow it */
+  const screen = isScreenRecording(p.q);
+  const openScreen = async () => {
+    setNote(null);
+    const md = navigator.mediaDevices as MediaDevices & { getDisplayMedia?: (c: unknown) => Promise<MediaStream> };
+    if (typeof MediaRecorder === "undefined" || !md?.getDisplayMedia) {
+      setFallback(true);
+      setNote("This browser cannot record the screen (phones and tablets cannot share theirs) — please upload a screen recording instead, or use a computer.");
+      return;
+    }
+    let shared: MediaStream;
+    try { shared = await md.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false }); }
+    catch { setNote("Nothing was shared, so nothing is being recorded. Press the button again and choose a tab, a window or your screen."); return; }
+    /* the voice is asked for separately; a refusal leaves a silent recording, and says so */
+    let voice: MediaStream | null = null;
+    try { voice = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { setNote("Your microphone is off, so this recording will have no sound. You can still record your screen."); }
+    const s = new MediaStream([...shared.getVideoTracks(), ...(voice ? voice.getAudioTracks() : [])]);
+    /* "Stop sharing" in the browser's own bar ends the recording, like the Stop button */
+    shared.getVideoTracks()[0]?.addEventListener("ended", () => { try { if (rec.current?.state === "recording") rec.current.stop(); else { release(); setPhase("idle"); } } catch { /* gone */ } });
+    stream.current = s;
+    setPhase("preview");
+  };
+
   const openCamera = async () => {
+    if (screen) return openScreen();
     setNote(null);
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setFallback(true);
@@ -201,7 +226,7 @@ export function VideoRecording(p: QRProps) {
         <>
           {(phase === "preview" || phase === "recording") && (
             // eslint-disable-next-line jsx-a11y/media-has-caption
-            <video ref={preview} className="rs-vrec-preview" muted playsInline autoPlay data-testid="vrec-preview" aria-label="Camera preview" />
+            <video ref={preview} className={`rs-vrec-preview ${screen ? "screen" : ""}`} muted playsInline autoPlay data-testid="vrec-preview" aria-label={screen ? "What you are sharing" : "Camera preview"} />
           )}
           <div className="rs-up-actions">
             {phase === "recording" ? (
@@ -211,18 +236,18 @@ export function VideoRecording(p: QRProps) {
             ) : !fallback ? (
               <button type="button" className="rs-btn rs-rec-start" data-testid="vrec-camera" disabled={ro || !agreed || phase === "saving"}
                 aria-describedby={cfg.consentText && !agreed ? `${p.q.id}-vrec-why` : undefined}
-                onClick={() => void openCamera()}>{phase === "saving" ? "Saving…" : "🎥 Turn on the camera"}</button>
+                onClick={() => void openCamera()}>{phase === "saving" ? "Saving…" : screen ? "🖥 Choose what to share" : "🎥 Turn on the camera"}</button>
             ) : null}
             {cfg.allowUpload && (
               <>
                 <span className="rs-rec-or">or</span>
                 <button type="button" className="rs-btn secondary" disabled={ro || !agreed || phase === "recording" || phase === "saving"}
-                  data-testid="vrec-upload" onClick={() => fileRef.current?.click()}>Upload a video file</button>
+                  data-testid="vrec-upload" onClick={() => fileRef.current?.click()}>{screen ? "Upload a screen recording" : "Upload a video file"}</button>
               </>
             )}
           </div>
-          {cfg.consentText && !agreed && <div id={`${p.q.id}-vrec-why`} className="rs-media-note">Tick the consent box above to turn on the camera.</div>}
-          <input ref={fileRef} className="rs-up-input" type="file" accept="video/webm,video/mp4,video/quicktime" capture="user"
+          {cfg.consentText && !agreed && <div id={`${p.q.id}-vrec-why`} className="rs-media-note">{screen ? "Tick the consent box above to start sharing your screen." : "Tick the consent box above to turn on the camera."}</div>}
+          <input ref={fileRef} className="rs-up-input" type="file" accept="video/webm,video/mp4,video/quicktime" {...(screen ? {} : { capture: "user" as const })}
             disabled={ro} data-testid="vrec-input"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void store(f, f.name || "video"); }} />
         </>
@@ -237,3 +262,5 @@ export function VideoRecording(p: QRProps) {
 }
 
 registerVariantRenderer("videorecording", VideoRecording);
+/* the same recorder with the screen as its picture (settings.recordSource === "screen") */
+registerVariantRenderer("screenrecording", VideoRecording);

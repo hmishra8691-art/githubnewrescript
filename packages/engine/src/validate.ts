@@ -24,6 +24,8 @@ import { isEmptyAnswer } from "./answers.js";
 import { highlightMarksOf, highlightNoneLabelOf, highlightNotesOf } from "./textHighlight.js";
 import { sortModeOf, sortProblems } from "./cardSort.js";
 import { treeResult, treeGiveUpLabelOf } from "./treeTest.js";
+import { journeyProblems } from "./journeyMap.js";
+import { protoResult, protoGiveUpLabelOf, siteProblems } from "./prototypeTest.js";
 import { withoutDialSamples, isDialQuestion } from "./dialRating.js";
 import { dontKnowEnabled, dontKnowKey } from "./dontKnow.js";
 import { escapeHtml, sanitizeHtml } from "./html.js";
@@ -562,7 +564,7 @@ export function validateQuestion(
    * (open text, numeric, date), so requiredness on those is untouched.
    */
   /* a Text Highlighter decides for itself what an answer is (marks, or "nothing stands out") and says how to give one — further down */
-  if (q.required && q.type !== "text_highlight" && q.type !== "tree_test" && isEmpty(value) && !hasNoAnswerableItems(q, ctx)) {
+  if (q.required && q.type !== "text_highlight" && q.type !== "tree_test" && q.type !== "journey_map" && q.type !== "prototype_test" && q.type !== "site_task" && isEmpty(value) && !hasNoAnswerableItems(q, ctx)) {
     push(uiText(ctx.ui, "required"));
   }
 
@@ -1055,6 +1057,10 @@ export function validateQuestion(
     }
   }
 
+  /* the P3 tasks (journeyMap.ts, prototypeTest.ts): each says in its own words what is still missing */
+  if (q.type === "journey_map") for (const m of journeyProblems(q, value)) push(m);
+  if (q.type === "prototype_test" && q.required && !protoResult(q, value).answered) push(protoGiveUpLabelOf(q) ? `Please try the task in the design — or choose “${protoGiveUpLabelOf(q)}”.` : "Please try the task in the design.");
+  if (q.type === "site_task") for (const m of siteProblems(q, value)) push(m);
   /* a TREE TEST is answered by choosing a place in the tree, or by giving up (treeTest.ts) */
   if (q.type === "tree_test" && q.required && !treeResult(q, value).answered) push(treeGiveUpLabelOf(q) ? `Please choose where you would look, or “${treeGiveUpLabelOf(q)}”.` : "Please choose where you would look.");
 

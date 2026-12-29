@@ -90,6 +90,9 @@ const SETTING_GROUPS = {
   click_areas: ["areas", "clickTarget"],
   sort_mode: ["sortMode"],
   tree: ["tree", "treeTargets", "treeGiveUp"],
+  journey: ["journeyScale", "journeyNotes", "journeySkip"],
+  prototype: ["screens", "protoStart", "protoGoals", "protoGiveUp"],
+  site_task: ["siteUrl", "siteAskUrl", "siteSuccess", "protoGiveUp"],
   dial: ["dialStepSeconds"],
   highlight: ["passage", "highlightUnit", "highlightNotes", "highlightNone"],
   date_window: ["minDate", "maxDate", "timeSlots", "disabledWeekdays", "minYear", "maxYear"],
@@ -154,7 +157,7 @@ const SETTING_LABEL: Record<string, string> = {
   saveTranscript: "Save transcript",
   geoMode: "Map mode", mapCenter: "Map centre", mapZoom: "Map zoom",
   addressCountries: "Address countries",
-  areas: "Areas of interest", clickTarget: "First-click target", sortMode: "Card sort type", tree: "Menu tree", treeTargets: "Right destinations", treeGiveUp: "Give-up choice", dialStepSeconds: "Dial recording step", bucketExact: "Buckets filled exactly", stimulusSeconds: "Seconds the stimulus is shown", passage: "Passage", highlightUnit: "Highlight unit", highlightNotes: "Comments on highlights", highlightNone: "“Nothing stands out” choice",
+  areas: "Areas of interest", clickTarget: "First-click target", sortMode: "Card sort type", tree: "Menu tree", treeTargets: "Right destinations", treeGiveUp: "Give-up choice", journeyScale: "Journey scale", journeyNotes: "Comment per stage", journeySkip: "Stage may be skipped", screens: "Prototype screens", protoStart: "Start screen", protoGoals: "Goal screens", protoGiveUp: "Give-up choice", siteUrl: "Website address", siteAskUrl: "Ask for the final address", siteSuccess: "Success address", recordSource: "Recording source", dialStepSeconds: "Dial recording step", bucketExact: "Buckets filled exactly", stimulusSeconds: "Seconds the stimulus is shown", passage: "Passage", highlightUnit: "Highlight unit", highlightNotes: "Comments on highlights", highlightNone: "“Nothing stands out” choice",
   allowGeolocation: "Use my location", radiusMinM: "Minimum radius",
   radiusMaxM: "Maximum radius", radiusDefaultM: "Default radius", mapTiles: "Map tiles",
   multiRegion: "Several regions",
@@ -228,7 +231,7 @@ export const SHAPES: Record<ResponseModel, ShapeSpec> = {
      */
     axes: ["options", "rows", "columns"],
     groups: ["selection_count", "other_specify", "numeric_bounds", "scale_labels",
-             "option_order", "slider_layout", "layout_columns", "row_sum", "swipe", "sort_mode"],
+             "option_order", "slider_layout", "layout_columns", "row_sum", "swipe", "sort_mode", "journey"],
   },
   cells: {
     label: "a value per cell",
@@ -255,7 +258,7 @@ export const SHAPES: Record<ResponseModel, ShapeSpec> = {
   coordinates: {
     label: "points on a stimulus",
     axes: ["options"],
-    groups: ["drawing", "timeline", "selection_count", "click_areas", "highlight", "tree", "dial"],
+    groups: ["drawing", "timeline", "selection_count", "click_areas", "highlight", "tree", "dial", "prototype", "site_task"],
   },
   geo: { label: "a place", axes: [], groups: ["geo"] },
   derived: { label: "a derived value", axes: ["options"], groups: ["derived", "placeholder"] },

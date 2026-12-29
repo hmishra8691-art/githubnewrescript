@@ -142,6 +142,8 @@ export * from "./textHighlight.js";
 export * from "./cardSort.js";
 export * from "./treeTest.js";
 export * from "./dialRating.js";
+export * from "./journeyMap.js";
+export * from "./prototypeTest.js";
 export * from "./acbc.js";
 export * from "./aiConversation.js";
 export * from "./localization.js";

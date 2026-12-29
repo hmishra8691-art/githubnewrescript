@@ -89,6 +89,7 @@ export function VariantSettings({ q, v, patch, patchSettings }: VariantSettingsP
 import "./variantConfig/text";
 import "./variantConfig/highlight";
 import "./variantConfig/tree";
+import "./variantConfig/tasks";
 import "./variantConfig/numeric";
 import "./variantConfig/list";
 import "./variantConfig/matrix";

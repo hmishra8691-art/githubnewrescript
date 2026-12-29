@@ -1,7 +1,7 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
 import { resolveVariant, variantRegistry, variantForLegacyType, isEmptyConditionTree } from "@rescript/schema";
 import {
-  listBlocks, conditionSummary, stripHtmlText, objectKey, questionsInFlowOrder, treeOf, treeTargetsOf,
+  listBlocks, conditionSummary, stripHtmlText, objectKey, questionsInFlowOrder, treeOf, treeTargetsOf, prototypeOf, siteUrlOf,
   type ObjectKey, type ObjectStatusMap, type DependencyIndex, type StatusLevel,
 } from "@rescript/engine";
 
@@ -78,6 +78,12 @@ function optionsText(q: Question): { text: string; count: number } {
     const tree = treeOf(q), right = treeTargetsOf(q, tree).length;
     return { text: `Tree · ${tree.nodes.length} item${tree.nodes.length === 1 ? "" : "s"} · ${right} right destination${right === 1 ? "" : "s"}`, count: tree.nodes.length };
   }
+  /* a prototype's "options" are its screens; a website task's, the site */
+  if (q.type === "prototype_test") {
+    const p = prototypeOf(q), links = p.screens.reduce((t, x) => t + x.links.length, 0);
+    return { text: `Prototype · ${p.screens.length} screen${p.screens.length === 1 ? "" : "s"} · ${links} link${links === 1 ? "" : "s"} · ${p.goals.length} goal${p.goals.length === 1 ? "" : "s"}`, count: p.screens.length };
+  }
+  if (q.type === "site_task") { let host = ""; try { host = new URL(siteUrlOf(q)).host; } catch { /* not set */ } return { text: host ? `Website · ${host}` : "Website · no address yet", count: host ? 1 : 0 }; }
   const opts = q.options ?? [];
   const rows = q.rows ?? [];
   const cols = q.columns ?? [];

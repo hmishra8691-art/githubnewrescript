@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SurveyDefinition } from "@rescript/schema";
-import { passageTokens, parseTree } from "@rescript/engine";
+import { passageTokens, parseTree, prototypeOf } from "@rescript/engine";
 import { interactionRows, interactionLongCSV, INTERACTION_LONG_COLUMNS } from "./interactionLong.js";
 
 const def = SurveyDefinition.parse({
@@ -68,4 +68,24 @@ test("a dial trace and a tree test are in the file too: a row per recorded momen
     "R1/T/tree_open/1//1/Shop/", "R1/T/tree_open/2//2/Help/", "R1/T/tree_open/3//2.1/Help > Returns/", "R1/T/tree_answer/4/7.2/2.1/Help > Returns/indirect_success",
     "R2/T/tree_open/1//1/Shop/", "R2/T/tree_answer/2/3///gave_up",
   ], "an answer against an earlier tree writes nothing");
+});
+
+test("a prototype test is in the file: a row per click with where it was and where it led, then how it ended", () => {
+  const d3 = SurveyDefinition.parse({
+    meta: { id: "s", code: "S", title: "S", version: "1.0" },
+    questions: [{ id: "p", code: "P", variableName: "P", type: "prototype_test", text: "Order", settings: { protoGoals: ["b"], screens: [
+      { code: "a", name: "Home", imageUrl: "https://cdn.test/a.png", links: [{ x: 10, y: 10, w: 20, h: 10, to: "b" }] }, { code: "b", name: "Paid", imageUrl: "https://cdn.test/b.png", links: [] }] } }],
+    flow: [{ type: "page", id: "pg", questionIds: ["p"] }, { type: "end", id: "e", status: "complete" }],
+  });
+  const ph = prototypeOf(d3.questions[0]).hash;
+  const rows = interactionRows(d3, [
+    state(1, { p: { h: ph, path: ["a", "b"], clicks: [{ s: "a", x: 80.04, y: 70 }, { s: "a", x: 15, y: 12, to: "b" }], done: true, t: 6.4 } }),
+    state(2, { p: { h: ph, path: ["a"], clicks: [], gaveUp: true, t: 2 } }),
+    state(3, { p: { h: "0badc0de", path: ["a"], clicks: [], done: true } }),
+    state(4, { p: { h: ph, path: ["a"], clicks: [{ s: "a", x: 1, y: 1 }] } }),
+  ]);
+  assert.deepEqual(rows.map((r) => `${r.RESP_ID}/${r.KIND}/${r.SEQ}/${r.X ?? ""},${r.Y ?? ""}/${r.SECONDS ?? ""}/${r.CODE}/${r.LABEL}/${r.TEXT}`), [
+    "R1/proto_click/1/80,70//a//misclick", "R1/proto_click/2/15,12//a/Paid/", "R1/proto_end/3/,/6.4/b/Paid/indirect_success",
+    "R2/proto_end/1/,/2/a/Home/gave_up",
+  ], "an answer against an earlier prototype, and an attempt never finished, write nothing");
 });

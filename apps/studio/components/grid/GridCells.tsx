@@ -2,7 +2,7 @@
 import React from "react";
 import type { Question } from "@rescript/schema";
 import { variantRegistry, resolveVariant } from "@rescript/schema";
-import { listBlocks, moveQuestionTo, nextCode, shapeHasAxis, treeTargetsOf } from "@rescript/engine";
+import { listBlocks, moveQuestionTo, nextCode, shapeHasAxis, treeTargetsOf, prototypeOf } from "@rescript/engine";
 import { TreeBuilder } from "../studio/TreeBuilder";
 import { useStudio, uid } from "../studio/store";
 import { VariableNameInput } from "../studio/VariableNameInput";
@@ -208,9 +208,47 @@ function TreeCellEditor({ q, onDone, onOpenInStudio }: { q: Question; onDone(): 
   );
 }
 
+/**
+ * A prototype test's screens and a website task's address, from the grid. The address is edited here; a prototype's
+ * links are drawn on its pictures, which needs the Studio's settings panel — the screens are listed and the button leads there.
+ */
+function TaskCellEditor({ q, onDone, onOpenInStudio }: { q: Question; onDone(): void; onOpenInStudio(): void }) {
+  const s = useStudio();
+  const [url, setUrl] = React.useState(String((q.settings as { siteUrl?: string }).siteUrl ?? ""));
+  const proto = q.type === "prototype_test" ? prototypeOf(q) : null;
+  const commit = () => {
+    s.labelNextEdit(`edit ${q.code} website address`);
+    s.update((d) => { const i = d.questions.findIndex((x) => x.id === q.id); if (i >= 0) d.questions[i] = { ...d.questions[i], settings: { ...d.questions[i].settings, siteUrl: url.trim() || undefined } as Question["settings"] }; });
+    onDone();
+  };
+  return (
+    <div className="sg-popover sg-options" data-testid="grid-task-editor" style={{ width: 440, maxWidth: "90vw" }} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") onDone(); }}>
+      <div className="sg-options-head"><span>{proto ? `Prototype of ${q.code}` : `Website of ${q.code}`}</span></div>
+      {proto ? (
+        <>
+          <ul style={{ margin: "0 0 0 16px", padding: 0, fontSize: 13 }} data-testid="grid-proto-screens">
+            {proto.screens.map((x) => <li key={x.code}>{x.name} — {x.links.length} link{x.links.length === 1 ? "" : "s"}{x.code === proto.start ? " · start" : proto.goals.includes(x.code) ? " · goal" : ""}{x.imageUrl ? "" : " · no picture yet"}</li>)}
+          </ul>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>Links are drawn on each screen’s picture, so screens and links are edited in Studio.</div>
+        </>
+      ) : (
+        <label className="f"><span>Website address (https://…)</span>
+          <input className="input" type="url" autoFocus value={url} placeholder="https://www.example.com/" data-testid="grid-site-url" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} /></label>
+      )}
+      <div className="row" style={{ gap: 6, marginTop: 8 }}>
+        <span className="grow" />
+        <button className="btn small" data-testid="grid-options-open-studio" onClick={onOpenInStudio}>{proto ? "Edit in Studio" : "More in Studio"}</button>
+        <button className="btn small" onClick={onDone}>{proto ? "Close" : "Cancel"}</button>
+        {!proto && <button className="btn small primary" data-testid="grid-site-done" onClick={commit}>Done</button>}
+      </div>
+    </div>
+  );
+}
+
 export function OptionsCellEditor(p: { q: Question; onDone(): void; onOpenInStudio(): void }) {
   /* a tree test has a tree where other questions have options */
   if (p.q.type === "tree_test") return <TreeCellEditor {...p} />;
+  if (p.q.type === "prototype_test" || p.q.type === "site_task") return <TaskCellEditor {...p} />;
   return <FlatOptionsCellEditor {...p} />;
 }
 

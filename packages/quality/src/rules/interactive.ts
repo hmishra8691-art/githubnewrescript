@@ -1,5 +1,5 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
-import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens, isDialQuestion, dialSamplesOf, treeResult, storedDesignVersion } from "@rescript/engine";
+import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens, isDialQuestion, dialSamplesOf, treeResult, storedDesignVersion, protoResult, siteAnswerOf, journeyAnswerOf, journeyStagesOf } from "@rescript/engine";
 import type { FlagDraft, RuleContext } from "../types.js";
 
 /**
@@ -20,6 +20,9 @@ import type { FlagDraft, RuleContext } from "../types.js";
  *   highlight.everything    nearly the whole passage of a Text Highlighter marked
  *   media.flat_dial         a video watched through with the dial never moved (December 2026, P2)
  *   tree.gave_up_unopened   a tree test given up without opening a single item (December 2026, P2)
+ *   proto.gave_up_unclicked a prototype test given up without a click (December 2026, P3)
+ *   site.finished_instantly a website task reported finished after next to no time away (P3)
+ *   journey.flat            a long journey map with the same score at every stage (P3)
  *
  * Grids of sorting gestures (card sorts, swipe decks, buckets) are `matrix_single` questions and are already read
  * by the straight-lining rules; they need nothing new.
@@ -250,7 +253,7 @@ function reactionRule(ctx: RuleContext, out: FlagDraft[]) {
 
 /* ------------------------------------------------------------ recordings */
 
-const isRecording = (q: Question) => q.type === "upload" && (q.variant === "media.video_recording" || q.variant === "media.audio_recording");
+const isRecording = (q: Question) => q.type === "upload" && (q.variant === "media.video_recording" || q.variant === "media.screen_recording" || q.variant === "media.audio_recording");
 
 function recordingRule(ctx: RuleContext, out: FlagDraft[]) {
   const id = "recording.empty";
@@ -347,6 +350,54 @@ function treeRule(ctx: RuleContext, out: FlagDraft[]) {
   });
 }
 
+/* ------------------------------------------------------------ prototype test, website task, journey map (P3) */
+
+function taskRules(ctx: RuleContext, out: FlagDraft[]) {
+  /* a prototype given up before a single click anywhere on it */
+  const pid = "proto.gave_up_unclicked";
+  if (ctx.enabled(pid)) {
+    const hit = ctx.def.questions.filter((q) => { if (q.type !== "prototype_test" || !ctx.applies(pid, q.id)) return false; const r = protoResult(q, answered(ctx, q)); return r.answered && !r.stale && r.outcome === "gave_up" && r.clicks === 0; });
+    if (hit.length >= ctx.param<number>(pid, "minQuestions")) out.push({
+      ruleId: pid,
+      observed: `gave up without clicking anywhere in ${hit.map((q) => q.code).join(", ")}`,
+      expected: "at least one click on the design before giving up",
+      explanation: "Giving up before trying anything is skipping the task, not being stuck in the design.",
+      questionIds: hit.map((q) => q.id),
+    });
+  }
+  /* a website task reported finished after next to no time away from the survey */
+  const sid = "site.finished_instantly";
+  if (ctx.enabled(sid)) {
+    const min = ctx.param<number>(sid, "minSeconds");
+    const hit = ctx.def.questions.map((q) => ({ q, a: q.type === "site_task" && ctx.applies(sid, q.id) ? siteAnswerOf(answered(ctx, q)) : null })).filter((x) => x.a && x.a.outcome === "done" && x.a.away < min);
+    if (hit.length) out.push({
+      ruleId: sid,
+      observed: hit.map((h) => `said the task of ${h.q.code} was finished after ${Math.round(h.a!.away)} second(s) away from the survey`).join("; "),
+      expected: `at least ${min} seconds on the website`,
+      explanation: "The website was open for too short a time to have done the task there; the report that it was finished cannot be relied on.",
+      questionIds: hit.map((h) => h.q.id),
+    });
+  }
+  /* a journey whose every stage has the same score */
+  const jid = "journey.flat";
+  if (ctx.enabled(jid)) {
+    const min = ctx.param<number>(jid, "minStages");
+    const hit = ctx.def.questions.filter((q) => {
+      if (q.type !== "journey_map" || !ctx.applies(jid, q.id)) return false;
+      const a = journeyAnswerOf(q, answered(ctx, q));
+      const scores = journeyStagesOf(q).map((st) => a[st.code]?.s).filter((x): x is number => x != null);
+      return scores.length >= min && scores.every((x) => x === scores[0]);
+    });
+    if (hit.length) out.push({
+      ruleId: jid,
+      observed: `every stage of ${hit.map((q) => q.code).join(", ")} was given the same score`,
+      expected: "some difference between the stages of a journey",
+      explanation: "A long journey scored identically at every stage is more often a column of clicks than an experience with no ups or downs. It is a weak sign on its own.",
+      questionIds: hit.map((q) => q.id),
+    });
+  }
+}
+
 export function interactiveRules(ctx: RuleContext): FlagDraft[] {
   const out: FlagDraft[] = [];
   rankingRule(ctx, out);
@@ -358,5 +409,6 @@ export function interactiveRules(ctx: RuleContext): FlagDraft[] {
   highlightRule(ctx, out);
   dialRule(ctx, out);
   treeRule(ctx, out);
+  taskRules(ctx, out);
   return out;
 }

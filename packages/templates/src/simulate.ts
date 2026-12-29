@@ -15,7 +15,7 @@ import type { LoopContext, QuotaCounts, ListFillCounts, ValidationError, Runtime
 import {
   advance, answerKey, applyListFillDestinations, createResponseState, decideListFill, effectiveQuestion, listFillVariables,
   pendingListFills, resolvePiping, questionTextTemplate, runScripts, setAnswer, settleForcedAnswers, start, validatePage, visibleQuestions, designRowsFor,
-  normalizeAcbc, emptyAcbcAnswer, passageTokens, highlightTagsOf, treeOf, treeTargetsOf, treeChain, submitByo, submitScreen, answerRule, chooseInTournament, recordDisplayOrders,
+  normalizeAcbc, emptyAcbcAnswer, passageTokens, highlightTagsOf, treeOf, treeTargetsOf, treeChain, journeyStagesOf, prototypeOf, siteAsksUrl, siteUrlOf, siteSuccessOf, submitByo, submitScreen, answerRule, chooseInTournament, recordDisplayOrders,
 } from "@rescript/engine";
 import type { AcbcConfig, AcbcAnswer } from "@rescript/engine";
 import type { Question, SurveyDefinition } from "@rescript/schema";
@@ -234,6 +234,21 @@ export function defaultAnswer(def: SurveyDefinition, q: Question, ctx: { state: 
     case "media_timeline": return [];
     /* a plausible answer: the first few words marked with the first tag — against the passage as it stands, so the hash matches; with no passage, "nothing stands out" */
     /* a plausible answer: straight to the first right destination, or to the first leaf */
+    /* plausible answers to the P3 tasks: a journey that dips in the middle, the shortest way through a prototype, a finished website task */
+    case "journey_map": { const st = journeyStagesOf(q); return Object.fromEntries(st.map((x, i) => [x.code, i === Math.floor(st.length / 2) ? { s: -1, note: "It took longer than I expected." } : { s: 1 }])); }
+    case "prototype_test": {
+      const p = prototypeOf(q);
+      if (!p.start) return { h: p.hash, path: [], clicks: [], gaveUp: true };
+      /* breadth-first to the nearest goal; with none, one step and done */
+      const prev = new Map<string, string | null>([[p.start, null]]); let frontier = [p.start], hit: string | null = null;
+      while (frontier.length && !hit) { const next: string[] = []; for (const c of frontier) { if (p.goals.includes(c)) { hit = c; break; } for (const l of p.byCode.get(c)!.links) if (!prev.has(l.to)) { prev.set(l.to, c); next.push(l.to); } } frontier = next; }
+      const end = hit ?? p.byCode.get(p.start)!.links[0]?.to ?? p.start;
+      const path: string[] = []; for (let c: string | null = end; c; c = prev.get(c) ?? null) path.unshift(c);
+      if (path[0] !== p.start) path.unshift(p.start);
+      const clicks = path.slice(0, -1).map((c, i) => { const l = p.byCode.get(c)!.links.find((x) => x.to === path[i + 1])!; return { s: c, x: l.x + l.w / 2, y: l.y + l.h / 2, to: l.to }; });
+      return { h: p.hash, path, clicks, done: true, t: 12 };
+    }
+    case "site_task": return { opened: 1, away: 35, outcome: "done", t: 48, ...(siteAsksUrl(q) ? { url: `${siteUrlOf(q) || "https://example.org"}/${siteSuccessOf(q).replace(/^\//, "")}` } : {}) };
     case "tree_test": { const t = treeOf(q); const dest = treeTargetsOf(q, t)[0] ?? t.nodes.find((n) => !n.children.length)?.id; return dest ? { h: t.hash, path: treeChain(t, dest), chosen: dest, t: 8 } : { h: t.hash, path: [], chosen: null, gaveUp: true }; }
     case "text_highlight": { const p = passageTokens(q); const tag = highlightTagsOf(q)[0]?.code; return p.tokens.length ? { h: p.hash, marks: [{ s: 0, e: Math.min(2, p.tokens.length - 1), ...(tag ? { tag } : {}) }] } : { h: p.hash, marks: [], none: true }; }
     case "upload": return null;

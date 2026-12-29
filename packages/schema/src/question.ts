@@ -56,6 +56,9 @@ export const BUILTIN_QUESTION_TYPES = [
   // --- added with the 2026-09 variant batch; each owns a response model ---
   "annotation", // marks + strokes on a stimulus image (pins with comments, freehand)
   "media_timeline", // reactions at moments on a video/audio timeline
+  "journey_map", // how an experience felt, stage by stage (engine journeyMap.ts)
+  "prototype_test", // a click-through of linked screens (engine prototypeTest.ts)
+  "site_task", // a task on a live website, opened in its own tab (engine prototypeTest.ts)
   "tree_test", // a path through a menu tree to where the respondent would look for something (engine treeTest.ts)
   "text_highlight", // words or sentences of a passage marked, each with an optional tag and comment (engine textHighlight.ts)
   "upload", // a file the respondent supplied: {url, name, size, type}, or several
@@ -1240,6 +1243,25 @@ const QuestionObject = z.object({
       tree: z.string().max(40000).optional(),
       treeTargets: z.array(z.string()).max(50).optional(),
       treeGiveUp: z.union([z.string().max(120), z.literal(false)]).optional(),
+      /** Journey Map (`journey_map`; engine journeyMap.ts): 5 or 7 points centred on neutral; a comment per stage; whether a stage may be marked "did not go through" */
+      journeyScale: z.union([z.literal(5), z.literal(7)]).optional(),
+      journeyNotes: z.enum(["off", "optional", "required", "low"]).optional(),
+      journeySkip: z.boolean().optional(),
+      /** Prototype Test (`prototype_test`; engine prototypeTest.ts): the screens with the links that work on each, where the task starts and which screens complete it */
+      screens: z.array(z.object({
+        code: z.string().max(24), name: z.string().max(80).default(""), imageUrl: z.string().max(2000).default(""),
+        links: z.array(z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number(), to: z.string().max(24) })).max(20).default([]),
+      })).max(40).optional(),
+      protoStart: z.string().max(24).optional(),
+      protoGoals: z.array(z.string().max(24)).max(40).optional(),
+      /** the give-up choice of a Prototype Test or a Website Task: its wording; false = not offered */
+      protoGiveUp: z.union([z.string().max(120), z.literal(false)]).optional(),
+      /** Website Task (`site_task`): the site (https), whether the respondent is asked for the address they ended on, and the piece of an address that means success */
+      siteUrl: z.string().max(2000).optional(),
+      siteAskUrl: z.boolean().optional(),
+      siteSuccess: z.string().max(200).optional(),
+      /** a recorded answer's source: the camera (default) or the respondent's SCREEN (Screen Recording) */
+      recordSource: z.enum(["camera", "screen"]).optional(),
       /** set only on a TRANSLATED copy of the question (engine localization): the hash of the tree as written, so an answer in any language is recognised */
       treeSourceHash: z.string().max(64).optional(),
       /** Video Hotspot / Annotation in DIAL mode: how often the dial's position is recorded, in seconds (default 1). */
