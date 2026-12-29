@@ -1,6 +1,6 @@
 import {
-  clickAreasOf, areaOfPoint, clickGrid, timelineReactionsOf, type ClickArea, type ClickPoint,
-  passageTokens, highlightTagsOf, markText, type HighlightMark,
+  clickAreasOf, areaOfPoint, clickGrid, timelineReactionsOf, clickTagsOf, clickTargetOf, imageMarksOf, type ClickArea, type ClickPoint,
+  passageTokens, highlightTagsOf, markText, type HighlightMark, sortModeOf, placementOf,
 } from "@rescript/engine";
 import type { AnalysisDefinition, AnalysisResult, ChartData } from "../types.js";
 import type { Dataset } from "../dataset.js";
@@ -37,7 +37,8 @@ export function caseClicks(vars: Record<string, unknown>, varName: string, max =
     const x = numOf(vars[`${varName}_${i}_X`]), y = numOf(vars[`${varName}_${i}_Y`]);
     if (x == null || y == null) continue;
     if (x < 0 || x > 100 || y < 0 || y > 100) continue;
-    out.push({ x, y });
+    const t = numOf(vars[`${varName}_${i}_T`]), tag = vars[`${varName}_${i}_TAG`];
+    out.push({ x, y, ...(t != null ? { t } : {}), ...(tag != null && tag !== "" ? { tag: String(tag) } : {}) });
   }
   return out;
 }
@@ -83,6 +84,28 @@ export function clickMap(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     return { area: label, n: s.resp, pct: W ? round((s.respW / W) * 100, 1) : null, clicks: s.clicks, clickShare: total ? round((s.clicks / total) * 100, 1) : null, first: W ? round((s.firstW / W) * 100, 1) : null };
   };
   const rows = [...areas.map((a) => row(a.code, a.label)), ...(areas.length ? [row("outside", "Outside every area")] : [])];
+  /* FIRST-CLICK TEST: with a target area named, the share whose first click fell in it, and how long the first click took */
+  const target = clickTargetOf(q);
+  const median = (xs: number[]) => { if (!xs.length) return null; const o = [...xs].sort((a, b) => a - b); const m = Math.floor(o.length / 2); return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
+  const firstT = base.map((i) => perCase[i][0].t).filter((t): t is number => t != null);
+  const hitIdx = target ? base.filter((i) => areaOfPoint(areas, perCase[i][0])?.code === target.code) : [];
+  const hitW = hitIdx.reduce((t, i) => t + w(i), 0);
+  const firstRows = target || firstT.length ? [{
+    measure: target ? `First click on “${target.label}”` : "First click",
+    n: base.length, hit: target ? (W ? round((hitW / W) * 100, 1) : null) : null,
+    medianAll: round(median(firstT), 1),
+    medianHit: target ? round(median(hitIdx.map((i) => perCase[i][0].t).filter((t): t is number => t != null)), 1) : null,
+    medianMiss: target ? round(median(base.filter((i) => !hitIdx.includes(i)).map((i) => perCase[i][0].t).filter((t): t is number => t != null)), 1) : null,
+    timed: firstT.length,
+  }] : [];
+  /* TAGGED CLICKS: what respondents said each click means, by area */
+  const tags = clickTagsOf(q);
+  const tagRows = tags.length ? [...areas.map((a) => ({ code: a.code, label: a.label })), { code: "outside", label: areas.length ? "Outside every area" : "Whole image" }].map((a) => {
+    const here = base.flatMap((i) => perCase[i].map((p) => ({ i, p }))).filter(({ p }) => (areaOfPoint(areas, p)?.code ?? "outside") === a.code);
+    const r: Record<string, string | number | null> = { area: a.label, clicks: here.length };
+    tags.forEach((t, ti) => { r[`t_${ti}`] = here.filter(({ p }) => p.tag === t.code).length; r[`r_${ti}`] = W ? round((base.filter((i) => here.some((h) => h.i === i && h.p.tag === t.code)).reduce((s2, i) => s2 + w(i), 0) / W) * 100, 1) : null; });
+    return r;
+  }).filter((r) => (r.clicks as number) > 0 || areas.length > 0) : [];
   const size = Number(opt(def, "grid", 20)) || 20;
   const grid = clickGrid(all, size);
   /* a study with tens of thousands of clicks draws a sample of the dots; the grid and the table always count them all */
@@ -99,17 +122,27 @@ export function clickMap(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
   if (ranked[0]) insights.push(`“${ranked[0].area}” drew the most respondents: ${fmtPct(ranked[0].pct, 1)} clicked there (n = ${base.length}); ${fmtPct(row("outside", "").pct, 1)} clicked outside every area.`);
   const firstTop = [...ranked].sort((a, b) => (b.first ?? 0) - (a.first ?? 0))[0];
   if (firstTop && firstTop.area !== ranked[0]?.area) insights.push(`First clicks went most often to “${firstTop.area}” (${fmtPct(firstTop.first, 1)}).`);
+  if (target && firstRows[0]) insights.push(`First-click test: ${fmtPct(firstRows[0].hit, 1)} clicked “${target.label}” first${firstRows[0].medianAll != null ? `; the median first click took ${fmtNum(firstRows[0].medianAll, 1)} s` : ""}.`);
   if (!areas.length) insights.push(`${total} clicks from ${base.length} respondents. Draw areas of interest on the image in the question's settings to get a table by area and variables for crosstabs.`);
   /* the low-base caution is added once, by makeResult, from the answered base */
   const warnings: string[] = [];
   if (step > 1) warnings.push(`The picture shows every ${step}${step === 2 ? "nd" : step === 3 ? "rd" : "th"} click (${shown.length} of ${total}); the table and the density grid count all of them.`);
   return makeResult(def, ds, {
-    tables: areas.length ? [{
+    tables: [...(firstRows.length ? [{
+      id: "first_click", title: target ? "First-click test" : "Time to first click",
+      columns: [{ key: "measure", label: "" }, { key: "n", label: "Respondents (n)", type: "count" as const }, ...(target ? [{ key: "hit", label: "Success %", type: "pct" as const, decimals: 1 }] : []), { key: "medianAll", label: "Median seconds to first click", type: "number" as const, decimals: 1 }, ...(target ? [{ key: "medianHit", label: "…when right", type: "number" as const, decimals: 1 }, { key: "medianMiss", label: "…when wrong", type: "number" as const, decimals: 1 }] : []), { key: "timed", label: "Timed (n)", type: "count" as const }],
+      rows: firstRows, base: { n: base.length },
+      notes: ["Seconds run from the image first being shown to the click, on the respondent's own device. Answers collected before click times were recorded have none and are not in the medians (“Timed”)."],
+    }] : []), ...(tagRows.length ? [{
+      id: "click_tags", title: "What the clicks mean, by area",
+      columns: [{ key: "area", label: "Area" }, { key: "clicks", label: "Clicks", type: "count" as const }, ...tags.flatMap((t, ti) => [{ key: `t_${ti}`, label: `${t.label} (clicks)`, type: "count" as const }, { key: `r_${ti}`, label: `${t.label} (respondents %)`, type: "pct" as const, decimals: 1 }])],
+      rows: tagRows, base: { n: base.length },
+    }] : []), ...(areas.length ? [{
       id: "click_areas", title: "Clicks by area of interest",
-      columns: [{ key: "area", label: "Area" }, { key: "n", label: "Respondents (n)", type: "count" }, { key: "pct", label: "Respondents %", type: "pct", decimals: 1 }, { key: "clicks", label: "Clicks", type: "count" }, { key: "clickShare", label: "Share of clicks %", type: "pct", decimals: 1 }, { key: "first", label: "First click %", type: "pct", decimals: 1 }],
+      columns: [{ key: "area", label: "Area" }, { key: "n", label: "Respondents (n)", type: "count" as const }, { key: "pct", label: "Respondents %", type: "pct" as const, decimals: 1 }, { key: "clicks", label: "Clicks", type: "count" as const }, { key: "clickShare", label: "Share of clicks %", type: "pct" as const, decimals: 1 }, { key: "first", label: "First click %", type: "pct" as const, decimals: 1 }],
       rows, base: { n: base.length },
       notes: ["A respondent counts once per area however many times they clicked in it. Where areas overlap, a click belongs to the smallest area containing it. Respondent shares are of those who clicked at least once."],
-    }] : [],
+    }] : [])],
     chart: { categories: rows.map((r) => r.area), series: rows.length ? [{ name: "Respondents %", values: rows.map((r) => r.pct) }, { name: "First click %", values: rows.map((r) => r.first) }] : [], valueFormat: "pct", clickmap },
     insights, warnings, recommendedCharts: areas.length ? ["click_map", "bar_horizontal", "table"] : ["click_map"],
     variablesUsed: [v], totalCases, validN: base.length,
@@ -259,24 +292,54 @@ const MAX_CARDS = 120;
 export function cardSort(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
   const v = def.variables[0];
   const q = questionOf(ds, v);
-  if (!v || !q || !(q.rows?.length) || !(q.options?.length) || !(q.type === "matrix_single" || q.type === "matrix_dropdown"))
-    return refused(def, ds, totalCases, "The card sort analysis needs a question that sorts items into named piles (one pile per item).", ["table"]);
-  const cardVars = ds.variables.filter((m) => m.questionId === q.id && !m.derived && m.name !== q.variableName && (m.categories?.length ?? 0) > 0 && m.optionCode == null);
-  if (cardVars.length < 3) return refused(def, ds, totalCases, "A card sort needs at least three cards to group.", ["table"]);
-  if (cardVars.length > MAX_CARDS) return refused(def, ds, totalCases, `This sort has ${cardVars.length} cards; the grouping is computed for up to ${MAX_CARDS}.`, ["table"]);
+  const mode = q ? sortModeOf(q) : "closed";
+  if (!v || !q || !(q.rows?.length) || !(q.type === "matrix_single" || q.type === "matrix_dropdown") || (mode === "closed" && !(q.options?.length)))
+    return refused(def, ds, totalCases, "The card sort analysis needs a question that sorts items into piles (one pile per item).", ["table"]);
   const strip = (s: string) => s.replace(/<[^>]+>/g, "").trim();
-  const cards = cardVars.map((m) => { const row = q.rows.find((r) => m.name.endsWith(`_${r.code}`)); return { name: m.name, label: strip(row?.label ?? m.label) }; });
-  const piles = q.options.map((o) => ({ code: String(o.code), label: strip(o.label) }));
-  const placed = ds.cases.map((c) => cards.map((k) => { const x = (c.vars as Record<string, unknown>)[k.name]; return x == null || x === "" ? null : String(x); }));
+  const cards = q.rows.map((r) => ({ name: ds.variables.find((m) => m.questionId === q.id && !m.derived && m.name !== q.variableName && m.optionCode == null && m.name.endsWith(`_${r.code}`))?.name ?? "", label: strip(r.label) })).filter((c) => c.name);
+  if (cards.length < 3) return refused(def, ds, totalCases, "A card sort needs at least three cards to group.", ["table"]);
+  if (cards.length > MAX_CARDS) return refused(def, ds, totalCases, `This sort has ${cards.length} cards; the grouping is computed for up to ${MAX_CARDS}.`, ["table"]);
+  /*
+   * WHICH PILE. A researcher's pile is its code. A pile a respondent made (open and hybrid sorts) is the name they
+   * gave it, folded so that "Fruit", "fruits" and "FRUIT." are one category (engine cardSort.ts). An unnamed pile
+   * is still a pile for the similarity of its cards; it is not a category.
+   */
+  const where = ds.cases.map((c) => cards.map((k) => placementOf(q, (c.vars as Record<string, unknown>)[k.name])));
+  const placed = where.map((row) => row.map((x) => x?.key ?? null));
   const base = placed.map((p, i) => (p.some((x) => x != null) ? i : -1)).filter((i) => i >= 0);
   if (!base.length) return refused(def, ds, totalCases, "Nobody in this selection has sorted the cards yet.", ["table"]);
   const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
+  const Wbase = base.reduce((t, i) => t + w(i), 0);
+  const fixedPiles = mode === "open" ? [] : q.options.map((o) => ({ code: String(o.code), label: strip(o.label) }));
+  /* the categories respondents made: who used each, under which spellings, and for which cards */
+  const made = new Map<string, { resp: number; respW: number; spell: Map<string, number>; cards: number[] }>();
+  for (const i of base) {
+    const mine = new Set<string>();
+    where[i].forEach((x, ci) => {
+      if (!x || !x.own || x.key.startsWith("own:#") || x.key === "own:") return;
+      let m = made.get(x.key); if (!m) { m = { resp: 0, respW: 0, spell: new Map(), cards: cards.map(() => 0) }; made.set(x.key, m); }
+      m.cards[ci]++;
+      if (!mine.has(x.key)) { mine.add(x.key); m.resp++; m.respW += w(i); m.spell.set(x.label, (m.spell.get(x.label) ?? 0) + 1); }
+    });
+  }
+  const categories = [...made.entries()].map(([key, m]) => {
+    const spellings = [...m.spell.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return { key, label: spellings[0][0], resp: m.resp, pct: Wbase ? round((m.respW / Wbase) * 100, 1) : null, spellings: spellings.map((x) => x[0]), cards: m.cards };
+  }).sort((a, b) => b.resp - a.resp || a.label.localeCompare(b.label));
+  const MAX_OWN_COLUMNS = 12;
+  const shownOwn = categories.slice(0, MAX_OWN_COLUMNS);
+  const piles = [...fixedPiles, ...shownOwn.map((c) => ({ code: c.key, label: c.label }))];
+  const otherOwn = categories.length > shownOwn.length;
+  const pilesPer = base.map((i) => new Set(placed[i].filter((x) => x != null)).size).sort((a, b) => a - b);
+  const medianPiles = pilesPer[Math.floor(pilesPer.length / 2)] ?? 2;
   const n = cards.length;
   // cards by pile
   const byPile = cards.map((_, ci) => {
     const who = base.filter((i) => placed[i][ci] != null);
     const W = who.reduce((t, i) => t + w(i), 0);
-    return { n: who.length, pct: piles.map((p) => (W ? round((who.filter((i) => placed[i][ci] === p.code).reduce((t, i) => t + w(i), 0) / W) * 100, 1) : null)) };
+    const share = (test: (key: string) => boolean) => (W ? round((who.filter((i) => test(placed[i][ci]!)).reduce((t, i) => t + w(i), 0) / W) * 100, 1) : null);
+    const known = new Set(piles.map((p) => p.code));
+    return { n: who.length, pct: piles.map((p) => share((k) => k === p.code)), other: otherOwn || mode !== "closed" ? share((k) => !known.has(k)) : null };
   });
   // similarity
   const sim: (number | null)[][] = Array.from({ length: n }, () => new Array<number | null>(n).fill(null));
@@ -292,7 +355,9 @@ export function cardSort(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     }
   }
   const merges = linkFromDistances(dist);
-  const k = Math.max(2, Math.min(n - 1, Math.round(Number(opt(def, "groups", piles.length)) || piles.length)));
+  /* how many groups to cut the tree into: the piles the researcher gave, or — where respondents made their own — the number a typical respondent made */
+  const wanted = mode === "closed" ? piles.length : medianPiles;
+  const k = Math.max(2, Math.min(n - 1, Math.round(Number(opt(def, "groups", wanted)) || wanted)));
   const group = cutTree(merges, n, k);
   const groups = Array.from({ length: k }, (_, g) => {
     const mine = cards.map((_, i) => i).filter((i) => group[i] === g);
@@ -300,7 +365,7 @@ export function cardSort(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     /* the pile most respondents put this group's cards in — a name for the group, in the researcher's own words */
     const pileScore = piles.map((_, pi) => mine.reduce((t, i) => t + (byPile[i].pct[pi] ?? 0), 0));
     const bestPile = pileScore.indexOf(Math.max(...pileScore));
-    return { group: `Group ${g + 1}`, cards: mine.map((i) => cards[i].label).join(", "), size: mine.length, agreement: c ? round(s / c, 1) : null, pile: piles[bestPile]?.label ?? "" };
+    return { group: `Group ${g + 1}`, cards: mine.map((i) => cards[i].label).join(", "), size: mine.length, agreement: c ? round(s / c, 1) : null, pile: Math.max(...pileScore, 0) > 0 ? piles[bestPile]?.label ?? "" : "" };
   }).filter((g) => g.size > 0);
   const pairs: { a: string; b: string; s: number }[] = [];
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (sim[a][b] != null) pairs.push({ a: cards[a].label, b: cards[b].label, s: sim[a][b]! });
@@ -313,8 +378,11 @@ export function cardSort(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
   const warnings: string[] = [];
   return makeResult(def, ds, {
     tables: [
-      { id: "cards_by_pile", title: "Cards by pile (% of respondents)", columns: [{ key: "card", label: "Card" }, { key: "n", label: "n", type: "count" }, ...piles.map((p, pi) => ({ key: `p_${pi}`, label: p.label, type: "pct" as const, decimals: 1 }))],
-        rows: cards.map((c, i) => ({ card: c.label, n: byPile[i].n, ...Object.fromEntries(piles.map((_, pi) => [`p_${pi}`, byPile[i].pct[pi]])) })), base: { n: base.length } },
+      { id: "cards_by_pile", title: "Cards by pile (% of respondents)", columns: [{ key: "card", label: "Card" }, { key: "n", label: "n", type: "count" }, ...piles.map((p, pi) => ({ key: `p_${pi}`, label: p.label, type: "pct" as const, decimals: 1 })), ...(mode !== "closed" ? [{ key: "other", label: categories.length > shownOwn.length ? "Other piles of their own" : "Unnamed or other", type: "pct" as const, decimals: 1 }] : [])],
+        rows: cards.map((c, i) => ({ card: c.label, n: byPile[i].n, ...Object.fromEntries(piles.map((_, pi) => [`p_${pi}`, byPile[i].pct[pi]])), ...(mode !== "closed" ? { other: byPile[i].other } : {}) })), base: { n: base.length },
+        ...(mode !== "closed" ? { notes: ["Piles respondents made are grouped by name, with capitals, accents, punctuation and a plural s ignored; the commonest spelling is shown."] } : {}) },
+      ...(categories.length ? [{ id: "card_categories", title: `Piles respondents made (${categories.length})`, columns: [{ key: "category", label: "Pile" }, { key: "n", label: "Respondents (n)", type: "count" as const }, { key: "pct", label: "Respondents %", type: "pct" as const, decimals: 1 }, { key: "cards", label: "Cards most often put there" }, { key: "spellings", label: "Also written as" }],
+        rows: categories.map((c) => ({ category: c.label, n: c.resp, pct: c.pct, cards: c.cards.map((x, ci) => ({ x, ci })).filter((y) => y.x > 0).sort((a, b) => b.x - a.x).slice(0, 4).map((y) => cards[y.ci].label).join(", "), spellings: c.spellings.slice(1).join(", ") })), base: { n: base.length } }] : []),
       { id: "card_groups", title: `Suggested grouping (${groups.length} groups)`, columns: [{ key: "group", label: "Group" }, { key: "size", label: "Cards", type: "count" }, { key: "cards", label: "Cards in the group" }, { key: "agreement", label: "Average similarity %", type: "pct", decimals: 1 }, { key: "pile", label: "Most common pile" }],
         rows: groups, notes: ["Groups come from average-linkage clustering of the similarity matrix, cut at the number of groups asked for. Average similarity is the mean, over the pairs in a group, of the share of respondents who put both cards in the same pile."] },
       { id: "card_similarity", title: "Similarity matrix (% who put both cards in the same pile)", columns: [{ key: "card", label: "Card" }, ...cards.map((c, i) => ({ key: `c_${i}`, label: c.label, type: "pct" as const, decimals: 1 }))],
@@ -442,5 +510,75 @@ export function highlightedText(def: AnalysisDefinition, ds: Dataset, totalCases
       valueFormat: "pct", textmap,
     },
     insights, warnings, recommendedCharts: ["text_map", "bar_horizontal", "bar_grouped", "table"], variablesUsed: [v], totalCases, validN: base.length,
+  });
+}
+
+/* ============================================================ marks drawn on an image */
+
+const MAX_MARK_COMMENTS = 300;
+
+/**
+ * IMAGE MARKS. variables[0] = a Draw-on-Image / Image Annotation question. The pins respondents dropped (each with
+ * its comment) and the strokes they drew, read back from `VAR_JSON`. Per area of interest — the same areas a click
+ * question uses, drawn in this question's settings — the respondents who pinned there, the pins, and the comments
+ * made there. A stroke counts for an area when any of its points lies inside. The picture is the image with every
+ * pin and stroke on it.
+ */
+export function imageMarks(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
+  const v = def.variables[0];
+  const q = questionOf(ds, v);
+  if (!v || !q || q.type !== "annotation") return refused(def, ds, totalCases, "This analysis needs a Draw-on-Image question.", ["table"]);
+  const name = q.variableName;
+  const areas = clickAreasOf(q);
+  const marks = ds.cases.map((c) => imageMarksOf((c.vars as Record<string, unknown>)[`${name}_JSON`]));
+  const base = marks.map((m, i) => (m.pins.length || m.strokes.length ? i : -1)).filter((i) => i >= 0);
+  if (!base.length) return refused(def, ds, totalCases, "Nobody in this selection has marked the image yet.", ["table"]);
+  const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
+  const W = base.reduce((t, i) => t + w(i), 0);
+  const zones = [...areas.map((a) => ({ code: a.code, label: a.label })), { code: "outside", label: areas.length ? "Outside every area" : "Whole image" }];
+  const stat = new Map(zones.map((z) => [z.code, { respW: 0, resp: 0, pins: 0, strokes: 0, comments: 0 }]));
+  const comments: { area: string; comment: string }[] = [];
+  const points: { x: number; y: number }[] = []; const strokes: { x: number; y: number }[][] = [];
+  let nPins = 0, nStrokes = 0;
+  for (const i of base) {
+    const seen = new Set<string>();
+    for (const p of marks[i].pins) {
+      const code = areaOfPoint(areas, p)?.code ?? "outside";
+      const s = stat.get(code)!; s.pins++; nPins++;
+      if (!seen.has(code)) { seen.add(code); s.resp++; s.respW += w(i); }
+      if (p.comment) { s.comments++; if (comments.length < MAX_MARK_COMMENTS) comments.push({ area: zones.find((z) => z.code === code)!.label, comment: p.comment }); }
+      points.push({ x: round(p.x, 1)!, y: round(p.y, 1)! });
+    }
+    for (const st of marks[i].strokes) {
+      nStrokes++;
+      const hit = new Set(st.map((p) => areaOfPoint(areas, p)?.code ?? "outside"));
+      /* a stroke that touches a named area belongs to it, not to "outside" as well */
+      if (hit.size > 1) hit.delete("outside");
+      for (const code of hit) { const s = stat.get(code)!; s.strokes++; if (!seen.has(code)) { seen.add(code); s.resp++; s.respW += w(i); } }
+      if (strokes.length < 1500) strokes.push(st.filter((_, k) => k % Math.max(1, Math.ceil(st.length / 60)) === 0).map((p) => ({ x: round(p.x, 1)!, y: round(p.y, 1)! })));
+    }
+  }
+  const rows = zones.map((z) => { const s = stat.get(z.code)!; return { area: z.label, n: s.resp, pct: W ? round((s.respW / W) * 100, 1) : null, pins: s.pins, strokes: s.strokes, comments: s.comments }; });
+  const step = Math.max(1, Math.ceil(points.length / MAX_POINTS_SHOWN));
+  const clickmap: NonNullable<ChartData["clickmap"]> = {
+    imageUrl: typeof q.settings.imageUrl === "string" ? q.settings.imageUrl : undefined,
+    points: step === 1 ? points : points.filter((_, k) => k % step === 0),
+    areas: areas.map((a) => ({ ...a, pct: rows.find((r) => r.area === a.label)?.pct ?? null })),
+    grid: clickGrid(points, Number(opt(def, "grid", 20)) || 20), respondents: base.length, clicks: nPins, sampled: step > 1, strokes, noun: "pin",
+  };
+  const top = areas.length ? [...rows.slice(0, areas.length)].sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0))[0] : null;
+  const insights = [
+    ...(top && (top.pct ?? 0) > 0 ? [`“${top.area}” was marked by the most respondents: ${fmtPct(top.pct, 1)} (n = ${base.length}).`] : []),
+    `${nPins} pin${nPins === 1 ? "" : "s"} and ${nStrokes} stroke${nStrokes === 1 ? "" : "s"} from ${base.length} respondents; ${comments.length} comment${comments.length === 1 ? "" : "s"}.`,
+    ...(!areas.length ? ["Draw areas of interest on the image in the question's settings to get the marks and comments by area."] : []),
+  ];
+  return makeResult(def, ds, {
+    tables: [
+      { id: "mark_areas", title: areas.length ? "Marks by area of interest" : "Marks on the image", columns: [{ key: "area", label: "Area" }, { key: "n", label: "Respondents (n)", type: "count" }, { key: "pct", label: "Respondents %", type: "pct", decimals: 1 }, { key: "pins", label: "Pins", type: "count" }, { key: "strokes", label: "Strokes", type: "count" }, { key: "comments", label: "Comments", type: "count" }], rows, base: { n: base.length },
+        notes: ["A respondent counts once per area. A pin belongs to the smallest area containing it; a stroke to every area it passes through. Shares are of respondents who marked the image."] },
+      ...(comments.length ? [{ id: "mark_comments", title: `Comments on pins (${comments.length}${comments.length >= MAX_MARK_COMMENTS ? ", first " + MAX_MARK_COMMENTS : ""})`, columns: [{ key: "area", label: "Area" }, { key: "comment", label: "Comment" }], rows: [...comments].sort((a, b) => a.area.localeCompare(b.area)) }] : []),
+    ],
+    chart: { categories: rows.map((r) => r.area), series: [{ name: "Respondents %", values: rows.map((r) => r.pct) }], valueFormat: "pct", clickmap },
+    insights, warnings: [], recommendedCharts: ["click_map", "bar_horizontal", "table"], variablesUsed: [v], totalCases, validN: base.length,
   });
 }

@@ -30,14 +30,15 @@ const def = SurveyDefinition.parse({
   questions: [
     { id: "g", code: "G", variableName: "G", type: "single_select", text: "Gender", options: [{ code: 1, label: "Men" }, { code: 2, label: "Women" }] },
     { id: "h", code: "H", variableName: "H", type: "hotspot", variant: "hotspot.click", text: "Click what you notice first",
-      settings: { imageUrl: IMG, maxSelections: 3, areas: [{ code: "header", label: "Header", x: 0, y: 0, w: 100, h: 20 }, { code: "logo", label: "Logo", x: 5, y: 5, w: 10, h: 10 }, { code: "cta", label: "Buy button", x: 60, y: 70, w: 30, h: 15 }] } },
+      settings: { imageUrl: IMG, maxSelections: 3, clickTarget: "cta", areas: [{ code: "header", label: "Header", x: 0, y: 0, w: 100, h: 20 }, { code: "logo", label: "Logo", x: 5, y: 5, w: 10, h: 10 }, { code: "cta", label: "Buy button", x: 60, y: 70, w: 30, h: 15 }] } },
     { id: "v", code: "V", variableName: "V", type: "media_timeline", variant: "media.video_timeline", text: "React to the ad", options: [{ code: "like", label: "Like" }, { code: "dislike", label: "Dislike" }] },
     { id: "c", code: "C", variableName: "C", type: "matrix_single", variant: "card.sortable", text: "Sort the foods",
       rows: [{ code: "a", label: "Apples" }, { code: "b", label: "Bananas" }, { code: "k", label: "Kale" }, { code: "s", label: "Spinach" }], options: [{ code: 1, label: "Fruit" }, { code: 2, label: "Vegetables" }] },
+    { id: "a", code: "A", variableName: "A", type: "annotation", variant: "hotspot.draw", text: "Mark what you notice", settings: { imageUrl: IMG, areas: [{ code: "cta", label: "Buy button", x: 60, y: 70, w: 30, h: 15 }] } },
     { id: "t", code: "T", variableName: "T", type: "text_highlight", variant: "text.highlighter", text: "Mark what stands out", settings: { passage: PASSAGE },
       options: [{ code: "like", label: "Like", meta: { valence: 1 } }, { code: "dislike", label: "Dislike", meta: { valence: -1 } }] },
   ],
-  flow: [{ type: "page", id: "p1", questionIds: ["g", "h", "v", "c", "t"] }, { type: "end", id: "e1", status: "complete" }],
+  flow: [{ type: "page", id: "p1", questionIds: ["g", "h", "v", "c", "t", "a"] }, { type: "end", id: "e1", status: "complete" }],
 });
 const row = (i, answers) => ({ id: `r${i}`, session_id: `s${i}`, respondent_code: `R${i}`, status: "complete", is_test: false, started_at: "2026-12-01T10:00:00Z", completed_at: "2026-12-01T10:05:00Z", answers, calculated: {}, embedded: {}, flags: [] });
 const rows = [
@@ -60,6 +61,8 @@ const rows = [
   const marks = [[L(5, 6, "sounds real"), X(11, 13)], [L(5, 8)], [L(6, 6), L(12, 13)], [X(11, 13, "what does 40% of nothing mean")], [L(2, 3)], [L(12, 13), X(14, 17)], null, null];
   marks.forEach((m, i) => { rows[i].answers.t = m ? { h: hh, marks: m } : { h: hh, marks: [], none: true }; });
 }
+rows[0].answers.a = { pins: [{ x: 70, y: 75, comment: "too small" }, { x: 20, y: 30 }], strokes: [[{ x: 62, y: 72 }, { x: 80, y: 80 }, { x: 85, y: 82 }]] };
+rows[1].answers.a = { pins: [{ x: 72, y: 76, comment: "hard to see" }], strokes: [] };
 const fake = makeFakeAnalytics({ def, rows, survey: SURVEY });
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 1100 } });
@@ -118,6 +121,8 @@ const tbl = await text('[data-testid="ax-result"]');
 assert.match(tbl, /Clicks by area of interest/);
 assert.match(tbl, /Buy button.*66\.7/);
 assert.match(tbl, /Outside every area/);
+assert.match(tbl, /First-click test/);
+assert.match(tbl, /First click on “Buy button”/);
 ok("the table by area is on the Tables tab, and the low-base caution appears once");
 await tab("Chart");
 await shot("click-map");
@@ -207,6 +212,23 @@ await tab("Chart");
 await page.click('[data-testid="ax-chart-bar_horizontal"]');
 await page.waitForSelector('[data-testid="ax-chart"][data-chart-type="bar_horizontal"]');
 ok("the same result reads as bars by sentence");
+
+await page.click('[data-testid="ax-save"]'); await page.waitForSelector('[data-testid="ax-msg"]:has-text("Analysis saved")');
+
+console.log("\nIMAGE MARKS — Draw-on-Image");
+await run("image_marks", "Ad marks", "A · ");
+await page.waitForSelector('[data-testid="ax-chart"][data-chart-type="click_map"]');
+await page.waitForSelector('[data-testid="click-map"]');
+assert.equal((await page.$$('[data-testid="click-point"]')).length, 3, "three pins drawn");
+assert.equal((await page.$$('[data-testid="click-stroke"]')).length, 1, "one stroke drawn");
+assert.match(await text('[data-testid="click-map"]'), /3 pins and 1 stroke from 2 respondents/);
+assert.match(await text('[data-testid="click-area-cta"]'), /Buy button 100%/);
+await tab("Tables");
+const mt = await text('[data-testid="ax-result"]');
+assert.match(mt, /Marks by area of interest/); assert.match(mt, /too small/); assert.match(mt, /hard to see/);
+ok("the marks are drawn on the image — pins and the stroke — with the comments listed by area");
+await tab("Chart");
+await shot("image-marks");
 
 assert.deepEqual(errors, [], "the page raised errors");
 ok("no page errors");

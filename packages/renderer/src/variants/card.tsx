@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import type { QRProps } from "../QuestionRenderer";
+import { sortModeOf, isOwnPile, isUnnamedPile, ownPileName, ownPileValue, MAX_OWN_PILES, MAX_PILE_NAME } from "@rescript/engine";
 import { registerVariantRenderer } from "./registry";
 import { SafeImage, MediaEmbed } from "../Media";
 import { useOptions, useRows, useChoice, activate, colsClass, metaText, dropTargetAt } from "./shared";
@@ -101,7 +102,111 @@ export function FlipCards(p: QRProps) {
 }
 
 /* -------------------------------------------------------------- Card sort */
+/**
+ * OPEN / HYBRID CARD SORT (engine cardSort.ts). The respondent makes the piles: every card starts in "Not sorted
+ * yet"; a card is tapped to pick it up and a pile is tapped to put it down — the same two taps with a mouse, a
+ * finger or the keyboard, so nothing depends on dragging. "+ New pile" makes a pile (and takes the card in hand
+ * with it); each pile of the respondent's own has a name box. In a hybrid sort the researcher's piles are listed
+ * first and cannot be renamed. A card in a pile is tapped to pick it up again.
+ */
+export function OpenCardSort(p: QRProps) {
+  const rows = useRows(p);
+  const mode = sortModeOf(p.q);
+  const listed = useOptions(p);
+  const fixed = mode === "hybrid" ? listed : [];
+  const vals = (p.value ?? {}) as Record<string, unknown>;
+  const ro = !!p.q.settings.readOnly;
+  const [held, setHeld] = React.useState<string | null>(null);
+  /* piles of the respondent's own that exist on screen — including empty ones, which the answer cannot carry */
+  const [own, setOwn] = React.useState<{ id: number; value: string }[]>(() => [...new Set(Object.values(vals).filter(isOwnPile))].map((value, i) => ({ id: i + 1, value })));
+  const nextId = React.useRef(own.length + 1);
+  const cardsIn = (value: string) => rows.filter((r) => String(vals[String(r.code)] ?? "") === value);
+  const loose = rows.filter((r) => vals[String(r.code)] === undefined || vals[String(r.code)] === "");
+
+  const put = (value: string) => {
+    if (ro || !held) return;
+    p.onChange({ ...vals, [held]: value });
+    setHeld(null);
+  };
+  const unsort = () => { if (ro || !held) return; const next = { ...vals }; delete next[held]; p.onChange(Object.keys(next).length ? next : undefined); setHeld(null); };
+  const newPile = () => {
+    if (ro || own.length >= MAX_OWN_PILES) return;
+    const id = nextId.current++;
+    const value = ownPileValue("", id);
+    setOwn((o) => [...o, { id, value }]);
+    if (held) { p.onChange({ ...vals, [held]: value }); setHeld(null); }
+  };
+  const rename = (id: number, name: string) => {
+    const pile = own.find((o) => o.id === id); if (!pile) return;
+    const value = ownPileValue(name, id);
+    setOwn((o) => o.map((x) => (x.id === id ? { ...x, value } : x)));
+    const next = Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, v === pile.value ? value : v]));
+    if (Object.keys(next).length) p.onChange(next);
+  };
+  const removePile = (id: number) => {
+    const pile = own.find((o) => o.id === id); if (!pile) return;
+    setOwn((o) => o.filter((x) => x.id !== id));
+    const next = Object.fromEntries(Object.entries(vals).filter(([, v]) => v !== pile.value));
+    p.onChange(Object.keys(next).length ? next : undefined);
+  };
+  const card = (r: (typeof rows)[number]) => {
+    const code = String(r.code);
+    return (
+      <button key={code} type="button" className={`rs-osort-card ${held === code ? "held" : ""}`} data-testid="osort-card" data-row={code} aria-pressed={held === code} disabled={ro}
+        onClick={() => setHeld(held === code ? null : code)} dangerouslySetInnerHTML={{ __html: r.label }} />
+    );
+  };
+  const heldLabel = held ? (rows.find((r) => String(r.code) === held)?.label ?? "").replace(/<[^>]+>/g, "") : "";
+
+  if (rows.length === 0) return <div className="rs-empty-hint" data-testid="cardsort-no-cards">This sort has no cards yet — add them in the question’s <strong>Rows</strong> section.</div>;
+  return (
+    <div className="rs-osort" data-testid="osort" data-mode={mode}>
+      <div className="rs-osort-status" role="status" aria-live="polite" data-testid="osort-status">
+        {held ? `Holding “${heldLabel}” — now choose a pile.` : loose.length ? `${loose.length} of ${rows.length} cards left to sort. Tap a card, then a pile.` : "All cards sorted. Tap a card to move it."}
+      </div>
+      <div className={`rs-osort-pile loose ${held && vals[held] !== undefined ? "target" : ""}`} data-testid="osort-loose"
+        onClick={(e) => { if (held && vals[held] !== undefined && e.target === e.currentTarget) unsort(); }}>
+        <div className="rs-osort-name">Not sorted yet</div>
+        <div className="rs-osort-cards">{loose.map(card)}{!loose.length && <span className="rs-geo-note">Nothing left here.</span>}</div>
+      </div>
+      {fixed.map((o) => {
+        const value = String(o.code);
+        return (
+          <div key={`f${value}`} className={`rs-osort-pile ${held ? "target" : ""}`} data-testid={`osort-pile-${value}`}>
+            <button type="button" className="rs-osort-drop" data-testid={`osort-drop-${value}`} disabled={ro || !held} onClick={() => put(value)}>
+              <span className="rs-osort-name" dangerouslySetInnerHTML={{ __html: o.label }} />
+              {held && <span className="rs-osort-hint">Put it here</span>}
+            </button>
+            <div className="rs-osort-cards">{cardsIn(value).map(card)}</div>
+          </div>
+        );
+      })}
+      {own.map((pile, k) => (
+        <div key={`o${pile.id}`} className={`rs-osort-pile own ${held ? "target" : ""}`} data-testid="osort-own">
+          <div className="rs-osort-head">
+            <input className="rs-input" type="text" maxLength={MAX_PILE_NAME} disabled={ro} data-testid="osort-name"
+              aria-label={`Name of your pile ${k + 1}`} placeholder="Name this pile"
+              value={isUnnamedPile(pile.value) ? "" : ownPileName(pile.value)} onChange={(e) => rename(pile.id, e.target.value)} />
+            <button type="button" className="rs-btn-mini" data-testid="osort-drop-own" disabled={ro || !held} onClick={() => put(pile.value)}>{held ? "Put it here" : `${cardsIn(pile.value).length} card${cardsIn(pile.value).length === 1 ? "" : "s"}`}</button>
+            <button type="button" className="rs-btn-mini" data-testid="osort-remove" disabled={ro} aria-label={`Remove your pile ${k + 1}; its cards go back to Not sorted yet`} onClick={() => removePile(pile.id)}>Remove</button>
+          </div>
+          <div className="rs-osort-cards">{cardsIn(pile.value).map(card)}</div>
+        </div>
+      ))}
+      <button type="button" className="rs-osort-new" data-testid="osort-new" disabled={ro || own.length >= MAX_OWN_PILES} onClick={newPile}>
+        + New pile{held ? ` for “${heldLabel}”` : ""}
+      </button>
+    </div>
+  );
+}
+
 export function CardSort(p: QRProps) {
+  /* an open or hybrid sort is a different task on a different screen; a closed sort is the swipe deck below */
+  if (sortModeOf(p.q) !== "closed") return <OpenCardSort {...p} />;
+  return <ClosedCardSort {...p} />;
+}
+
+function ClosedCardSort(p: QRProps) {
   const rows = useRows(p);
   const piles = useOptions(p).slice(0, 5);
   const vals = (p.value ?? {}) as Record<string, unknown>;

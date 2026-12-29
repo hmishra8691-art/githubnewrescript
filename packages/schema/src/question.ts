@@ -1233,6 +1233,18 @@ const QuestionObject = z.object({
        */
       areas: z.array(z.object({ code: z.string(), label: z.string().default(""), x: z.number(), y: z.number(), w: z.number(), h: z.number() })).max(30).optional(),
       /**
+       * Card sort: "closed" (default — the researcher's piles), "open" (the respondent makes and names the piles) or
+       * "hybrid" (the researcher's piles, and the respondent may add their own). Engine cardSort.ts.
+       */
+      sortMode: z.enum(["closed", "open", "hybrid"]).optional(),
+      /** Image Hotspot as a FIRST-CLICK TEST: the code of the area that is the right place to click. Gives `VAR_HIT` (first click inside it) and a success rate in the click map. */
+      clickTarget: z.string().optional(),
+      /**
+       * A TIMED STIMULUS (a five-second test): the question's picture or video is shown for this many seconds from
+       * when it first appears, then taken away; the question stays. Absent = shown for as long as the page is.
+       */
+      stimulusSeconds: z.number().min(1).max(600).optional(),
+      /**
        * Text Highlighter (`text_highlight`; engine textHighlight.ts). `passage` is the text to mark; `highlightUnit`
        * whether a tap marks a word or a whole sentence; `highlightNotes` whether a comment is asked for each mark;
        * `highlightNone` the label of the "nothing stands out" choice (false = not offered). The tags are the

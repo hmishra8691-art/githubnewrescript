@@ -1582,8 +1582,16 @@ function PropertiesPanelBody() {
 
       {/* S4b (GA-05): a native timer on any question — one clock per page */}
       {showSec("Timer") && (
-      <CollapsibleSection id="timer" title="Timer" active={!!q.timer}>
+      <CollapsibleSection id="timer" title="Timer" active={!!q.timer || !!(q.settings as { stimulusSeconds?: number }).stimulusSeconds}>
       <TimerEditor value={q.timer} what="question" testId="question-timer" onChange={(t) => patch({ timer: t } as Partial<Question>)} />
+      {/* a timed stimulus (a five-second test): the question's pictures and videos are shown for N seconds, then taken away; the question stays */}
+      <label className="f" style={{ maxWidth: 420, marginTop: 10 }}>
+        <span>Show this question's pictures and videos for a limited time (seconds — blank = no limit)</span>
+        <input className="input" type="number" min={1} max={600} data-testid="stimulus-seconds" placeholder="e.g. 5 for a five-second test"
+          value={(q.settings as { stimulusSeconds?: number }).stimulusSeconds ?? ""}
+          onChange={(e) => patch({ settings: { ...q.settings, stimulusSeconds: e.target.value === "" ? undefined : Math.min(600, Math.max(1, Math.round(Number(e.target.value)))) } as never })} />
+        <span className="muted" style={{ fontSize: 12 }}>After that the media is hidden and the respondent is told it was shown. Going back to the page does not show it again.</span>
+      </label>
       </CollapsibleSection>
       )}
 

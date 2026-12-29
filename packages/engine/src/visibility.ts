@@ -1,3 +1,4 @@
+import { sortModeOf } from "./cardSort.js";
 import type { Question, SurveyDefinition } from "@rescript/schema";
 import type { EvalContext, EvalTrace } from "./evaluate.js";
 import { evaluateCondition } from "./evaluate.js";
@@ -308,6 +309,12 @@ export function pruneHiddenSelections(
      * values are not codes, whatever options the question happens to carry.
      */
     if (Array.isArray(answer) || typeof answer !== "object") continue;
+    /*
+     * An OPEN or HYBRID card sort (cardSort.ts) holds piles the RESPONDENT made — "own:Green things" — which are on
+     * no scale by design. Its values are not pruned against the options here; a placement in a pile that does not
+     * exist is caught, in words, by validation.
+     */
+    if (q.type === "matrix_single" && sortModeOf(q) !== "closed") continue;
     const obj = answer as Record<string, unknown>;
     const authored = new Set(
       (q.rows ?? []).filter((r) => !r.sourceQuestionId && !r.sourceCode).map((r) => String(r.code)),

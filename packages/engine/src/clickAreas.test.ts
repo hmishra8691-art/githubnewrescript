@@ -55,3 +55,40 @@ test("lint names ignored and identical areas", () => {
   assert.match(out[0], /1 area\(s\) are ignored/);
   assert.match(out[1], /same rectangle/);
 });
+
+/* ------------------------------------------------------------ December 2026, P1: time, tags, first-click target, image marks */
+import { clickDetailColumns, clickTagsOf, clickTargetOf, imageMarksOf, isSortQuestion, hasInteractionQuestions, timelineReactionsOf } from "./clickAreas.js";
+
+test("a click keeps its time, its tag and that it came from the keyboard; nonsense in those is dropped, the click is not", () => {
+  assert.deepEqual(clickPointsOf([{ x: 10, y: 20, t: 3.456, tag: "like", k: 1 }, { x: 1, y: 2, t: -4, tag: "" }, { x: 3, y: 4, t: "abc" }]), [{ x: 10, y: 20, t: 3.5, tag: "like", k: 1 }, { x: 1, y: 2 }, { x: 3, y: 4 }]);
+});
+
+test("the detail columns: time and tag per click, time to the first, a count per tag, and the first-click hit", () => {
+  const qq = { code: "Q1", settings: { areas: AREAS, clickTarget: "cta" }, options: [{ code: "like", label: "Like" }, { code: "odd", label: "<b>Odd</b>" }] } as never;
+  assert.deepEqual(clickTagsOf(qq), [{ code: "like", label: "Like" }, { code: "odd", label: "Odd" }]);
+  assert.equal(clickTargetOf(qq)!.code, "cta");
+  assert.deepEqual(clickDetailColumns(qq, "Q1", [{ x: 70, y: 75, t: 2.4, tag: "like" }, { x: 10, y: 10, t: 5, tag: "odd" }, { x: 50, y: 50, tag: "gone" }]),
+    { Q1_1_T: 2.4, Q1_1_TAG: "like", Q1_2_T: 5, Q1_2_TAG: "odd", Q1_FIRST_T: 2.4, Q1_TAG_like_N: 1, Q1_TAG_odd_N: 1, Q1_HIT: 1 });
+  assert.equal(clickDetailColumns(qq, "Q1", [{ x: 10, y: 10 }]).Q1_HIT, 0, "the first click missed the target");
+  assert.deepEqual(clickDetailColumns(qq, "Q1", []), {}, "no answer writes nothing");
+  const plain = { code: "Q1", settings: {}, options: [] } as never;
+  assert.deepEqual(clickDetailColumns(plain, "Q1", [{ x: 1, y: 1 }]), {}, "an old answer with no time, on a question with no tags or target, adds no columns");
+  assert.equal(clickTargetOf({ settings: { areas: AREAS, clickTarget: "nowhere" } } as never), null, "a target that is not an area is no target");
+});
+
+test("image marks are read from the object or its JSON; pins off the image and one-point strokes are dropped", () => {
+  const v = { pins: [{ x: 10, y: 10, comment: " too busy " }, { x: 120, y: 5 }, { x: 5, y: 5 }], strokes: [[{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 300, y: 2 }], [{ x: 9, y: 9 }], { points: [{ x: 4, y: 4 }, { x: 5, y: 5 }] }] };
+  const want = { pins: [{ x: 10, y: 10, comment: "too busy" }, { x: 5, y: 5 }], strokes: [[{ x: 1, y: 1 }, { x: 2, y: 2 }], [{ x: 4, y: 4 }, { x: 5, y: 5 }]] };
+  assert.deepEqual(imageMarksOf(v), want);
+  assert.deepEqual(imageMarksOf(JSON.stringify(v)), want);
+  assert.deepEqual(imageMarksOf("not json"), { pins: [], strokes: [] });
+  assert.deepEqual(imageMarksOf(undefined), { pins: [], strokes: [] });
+});
+
+test("which questions are interactive", () => {
+  assert.equal(isSortQuestion({ type: "matrix_single", variant: "card.sortable" } as never), true);
+  assert.equal(isSortQuestion({ type: "matrix_single", variant: "matrix.single" } as never), false);
+  assert.equal(hasInteractionQuestions({ questions: [{ type: "single_select" }, { type: "text_highlight" }] as never }), true);
+  assert.equal(hasInteractionQuestions({ questions: [{ type: "single_select" }, { type: "matrix_single", variant: "matrix.likert" }] as never }), false);
+  assert.deepEqual(timelineReactionsOf('[{"t":5,"code":"a"},{"t":2}]'), [{ t: 2, code: "1" }, { t: 5, code: "a" }]);
+});

@@ -167,7 +167,7 @@ function choiceRules(ctx: RuleContext, out: FlagDraft[]) {
 /* ------------------------------------------------------------ clicks */
 
 function clickRules(ctx: RuleContext, out: FlagDraft[]) {
-  const per: { q: Question; pts: { x: number; y: number }[] }[] = [];
+  const per: { q: Question; pts: { x: number; y: number; k?: 1 }[] }[] = [];
   for (const q of ctx.def.questions) {
     if (q.type !== "hotspot") continue;
     const pts = clickPointsOf(answered(ctx, q));
@@ -195,7 +195,8 @@ function clickRules(ctx: RuleContext, out: FlagDraft[]) {
   const cid = "click.dead_centre";
   if (ctx.enabled(cid)) {
     const tol = ctx.param<number>(cid, "tolerance");
-    const centred = per.filter((p) => ctx.applies(cid, p.q.id) && p.pts.some((x) => Math.abs(x.x - 50) <= tol && Math.abs(x.y - 50) <= tol));
+    /* a point placed with the keyboard starts from the centre of the image by design (`k`); it is not what this rule is about */
+    const centred = per.filter((p) => ctx.applies(cid, p.q.id) && p.pts.some((x) => !x.k && Math.abs(x.x - 50) <= tol && Math.abs(x.y - 50) <= tol));
     if (centred.length) {
       const need = ctx.param<number>(cid, "minQuestions");
       out.push({

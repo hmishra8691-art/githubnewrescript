@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import { AreaSettings } from "./hotspot";
 import { registerVariantSettings, type VariantSettingsProps } from "./registry";
 import { CountInput } from "../CountInput";
 
@@ -71,4 +72,5 @@ function AnnotateSettings({ q, patchSettings }: VariantSettingsProps) {
   );
 }
 
-registerVariantSettings("annotate", (p) => <AnnotateSettings {...p} />);
+/* the same areas of interest a click question uses: the Image marks analysis reads pins, strokes and comments by area (December 2026, P1) */
+registerVariantSettings("annotate", (p) => <><AnnotateSettings {...p} /><AreaSettings {...p} noTarget /></>);

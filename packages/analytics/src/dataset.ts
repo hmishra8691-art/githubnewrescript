@@ -238,7 +238,7 @@ export function variableMetadata(def: SurveyDefinition): VariableMeta[] {
     const isMulti = q.type === "multi_select" || q.type === "multi_dropdown" || (q.type === "image_select" && ((q.settings?.maxSelections ?? 1) as number) > 1);
     const isBattery = q.type === "ranking" || q.type === "image_ranking" || q.type === "allocation" || q.type.startsWith("matrix_") || q.type === "composite";
     /* an interactive question (clicks, video reactions) is picked by its own name for its own analysis */
-    const isInteractive = q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight";
+    const isInteractive = q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation";
     if (!isMulti && !isBattery && !isInteractive) continue;
     heads.push({ at: first, meta: {
       name: q.variableName, label: `${q.code} — ${strip(q.text)}`, role: isMulti ? "multi" : "complex", questionId: q.id, questionCode: q.code, questionType: q.type,

@@ -12,7 +12,7 @@ import { otherBoxCodes, otherTextFor, otherColumnFor, otherKeyFor, legacyOtherKe
 import { directChildLoops, directQuestionIdsInLoop, loopNodes, loopVariablePrefix, type LoopFlowNode } from "./loopModel.js";
 import { designFor, designVersionFor, shuffleAlternatives } from "./designVersion.js";
 import { isGeoAnswer, hasCoordinates, geoText, round6 } from "./geo.js";
-import { clickAreaColumns, clickAreasOf } from "./clickAreas.js";
+import { clickAreaColumns, clickAreasOf, clickDetailColumns } from "./clickAreas.js";
 import { highlightColumns } from "./textHighlight.js";
 import { isAcbcAnswer } from "./acbc.js";
 import { withOptionUniverse } from "./optionUniverse.js";
@@ -407,6 +407,7 @@ function flattenQuestion(q: Question, value: unknown, varName: string, out: Flat
       });
       /* areas of interest (clickAreas.ts): a flag per area and the first click's area, derived from the same clicks */
       Object.assign(out, clickAreaColumns(varName, clickAreasOf(q), value));
+      Object.assign(out, clickDetailColumns(q, varName, value));
       break;
     }
     case "geo": {

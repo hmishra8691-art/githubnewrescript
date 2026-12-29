@@ -19,7 +19,13 @@ import type { Question } from "@rescript/schema";
  */
 
 export interface ClickArea { code: string; label: string; x: number; y: number; w: number; h: number }
-export interface ClickPoint { x: number; y: number }
+/**
+ * A click. Beside where it fell: `t` seconds from the image first being shown to the click (the browser's clock),
+ * `tag` what the respondent said the click means when the question offers tags (its options), and `k` set when
+ * the point was placed with the keyboard — the keyboard's marker starts at the centre of the image, so a point
+ * there is not the mark of a script.
+ */
+export interface ClickPoint { x: number; y: number; t?: number; tag?: string; k?: 1 }
 
 export const OUTSIDE_AREA = "outside";
 export const MAX_CLICK_AREAS = 30;
@@ -51,7 +57,10 @@ export function clickPointsOf(value: unknown): ClickPoint[] {
   const out: ClickPoint[] = [];
   for (const p of value as Record<string, unknown>[]) {
     const x = num(p?.x), y = num(p?.y);
-    if (Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 100 && y >= 0 && y <= 100) out.push({ x, y });
+    if (!(Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 100 && y >= 0 && y <= 100)) continue;
+    const t = num(p?.t);
+    const tag = p?.tag == null || p.tag === "" ? undefined : String(p.tag);
+    out.push({ x, y, ...(Number.isFinite(t) && t >= 0 && t < 86400 ? { t: Math.round(t * 10) / 10 } : {}), ...(tag ? { tag } : {}), ...(p?.k ? { k: 1 as const } : {}) });
   }
   return out;
 }
@@ -64,6 +73,37 @@ export function areaOfPoint(areas: readonly ClickArea[], p: ClickPoint): ClickAr
     if (!best || a.w * a.h < best.w * best.h) best = a;
   }
   return best;
+}
+
+/** the tags a click can carry — the question's options; none means a plain click */
+export function clickTagsOf(q: Pick<Question, "options">): { code: string; label: string }[] {
+  return (q.options ?? []).slice(0, 8).map((o) => ({ code: String(o.code), label: String(o.label ?? "").replace(/<[^>]+>/g, "").trim() || String(o.code) }));
+}
+
+/** the area that counts as the right first click (a first-click test), when the question names one that exists */
+export function clickTargetOf(q: Pick<Question, "settings">): ClickArea | null {
+  const code = (q.settings as { clickTarget?: unknown }).clickTarget;
+  return typeof code === "string" && code ? clickAreasOf(q).find((a) => a.code === code) ?? null : null;
+}
+
+/**
+ * What one answer writes beyond its coordinates: the time and tag of each click, the time to the first click, a
+ * count per tag, and — when a target area is named — whether the FIRST click fell in it (`VAR_HIT`).
+ */
+export function clickDetailColumns(q: Pick<Question, "settings" | "options">, varName: string, value: unknown): Record<string, number | string> {
+  const pts = clickPointsOf(value);
+  if (!pts.length) return {};
+  const out: Record<string, number | string> = {};
+  const tags = clickTagsOf(q);
+  pts.forEach((p, i) => {
+    if (p.t != null) out[`${varName}_${i + 1}_T`] = p.t;
+    if (tags.length && p.tag && tags.some((t) => t.code === p.tag)) out[`${varName}_${i + 1}_TAG`] = p.tag;
+  });
+  if (pts[0].t != null) out[`${varName}_FIRST_T`] = pts[0].t;
+  for (const t of tags) out[`${varName}_TAG_${t.code}_N`] = pts.filter((p) => p.tag === t.code).length;
+  const target = clickTargetOf(q);
+  if (target) out[`${varName}_HIT`] = areaOfPoint(clickAreasOf(q), pts[0])?.code === target.code ? 1 : 0;
+  return out;
 }
 
 /** the derived columns of one answer: a 0/1 per area and the first click's area; {} when there are no areas or no clicks */
@@ -128,3 +168,42 @@ export function timelineReactionsOf(value: unknown, duration?: number | null): T
   }
   return out.sort((a, b) => a.t - b.t);
 }
+
+/* ------------------------------------------------------------ marks drawn on an image */
+
+export interface ImagePin { x: number; y: number; comment?: string }
+export interface ImageMarks { pins: ImagePin[]; strokes: { x: number; y: number }[][] }
+
+/**
+ * The marks of one Draw-on-Image answer — the stored object, or its JSON text from a data file. Pins off the image
+ * are dropped; a stroke keeps its points that are on it and is dropped when fewer than two remain.
+ */
+export function imageMarksOf(value: unknown): ImageMarks {
+  let raw: unknown = value;
+  if (typeof raw === "string") { if (!raw.trim()) return { pins: [], strokes: [] }; try { raw = JSON.parse(raw); } catch { return { pins: [], strokes: [] }; } }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { pins: [], strokes: [] };
+  const v = raw as { pins?: unknown; strokes?: unknown };
+  const on = (p: unknown): { x: number; y: number } | null => { const x = num((p as { x?: unknown })?.x), y = num((p as { y?: unknown })?.y); return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 100 && y >= 0 && y <= 100 ? { x, y } : null; };
+  const pins: ImagePin[] = [];
+  for (const p of Array.isArray(v.pins) ? v.pins : []) {
+    const pt = on(p); if (!pt) continue;
+    const c = (p as { comment?: unknown }).comment;
+    pins.push({ ...pt, ...(typeof c === "string" && c.trim() ? { comment: c.trim().slice(0, 1000) } : {}) });
+  }
+  const strokes: ImageMarks["strokes"] = [];
+  for (const s of Array.isArray(v.strokes) ? v.strokes : []) {
+    const list = Array.isArray(s) ? s : Array.isArray((s as { points?: unknown })?.points) ? (s as { points: unknown[] }).points : [];
+    const pts = list.map(on).filter((p): p is { x: number; y: number } => !!p);
+    if (pts.length >= 2) strokes.push(pts);
+  }
+  return { pins, strokes };
+}
+
+/* ------------------------------------------------------------ which questions are interactive */
+
+const SORT_VARIANTS = new Set(["card.sortable", "dragdrop.buckets", "image.categorization", "swipe.tinder", "swipe.rate", "swipe.four_direction", "carousel.judge"]);
+/** a question that sorts items into piles: one pile per item, stored as a single-choice grid */
+export const isSortQuestion = (q: Pick<Question, "type" | "variant">): boolean => q.type === "matrix_single" && !!q.variant && SORT_VARIANTS.has(q.variant);
+/** does the survey have a question whose answer is a list of things done — clicks, reactions, highlights, marks, placements? */
+export const hasInteractionQuestions = (def: { questions: readonly Pick<Question, "type" | "variant">[] }): boolean =>
+  def.questions.some((q) => q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || isSortQuestion(q));

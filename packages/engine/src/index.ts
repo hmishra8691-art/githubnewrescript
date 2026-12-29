@@ -139,6 +139,7 @@ export * from "./geo.js";
 export * from "./addressSearch.js";
 export * from "./clickAreas.js";
 export * from "./textHighlight.js";
+export * from "./cardSort.js";
 export * from "./acbc.js";
 export * from "./aiConversation.js";
 export * from "./localization.js";
