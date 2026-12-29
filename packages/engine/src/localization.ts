@@ -1,5 +1,6 @@
 import type { SurveyDefinition, Question, Localization, LanguageConfig, TranslationEntry, AudioAsset, GlossaryEntry, FlowNode } from "@rescript/schema";
 import { parseTree, treeGiveUpLabelOf } from "./treeTest.js";
+import { protoGiveUpLabelOf, siteGiveUpLabelOf } from "./prototypeTest.js";
 import { Localization as LocalizationSchema, LANGUAGE_LIBRARY, languageInfo } from "@rescript/schema";
 import { evaluateCondition, type EvalContext } from "./evaluate.js";
 import type { ResponseState } from "./state.js";
@@ -82,6 +83,8 @@ export const K = {
   /** one item of a tree test's menu (`settings.tree`, by its position id) and its give-up choice (December 2026) */
   treeNode: (qid: string, nodeId: string) => `q:${qid}:tree:${nodeId}`,
   treeGiveUp: (qid: string) => `q:${qid}:treegiveup`,
+  /** the give-up choice of a prototype test or a website task (one setting, protoGiveUp) */
+  taskGiveUp: (qid: string) => `q:${qid}:taskgiveup`,
   validation: (qid: string, index: number) => `q:${qid}:validation:${index}`,
   probePrompt: (qid: string) => `q:${qid}:probe`,
   pageTitle: (nodeId: string) => `flow:${nodeId}:title`,
@@ -266,6 +269,10 @@ export function translatableElements(def: SurveyDefinition): TranslatableElement
       const giveUp = treeGiveUpLabelOf(q);
       if (giveUp) add(K.treeGiveUp(q.id), "option", giveUp, `${q.code} · give-up choice`, { ...base, code: "giveup" }, false);
     }
+    if (q.type === "prototype_test" || q.type === "site_task") {
+      const giveUp = q.type === "prototype_test" ? protoGiveUpLabelOf(q) : siteGiveUpLabelOf(q);
+      if (giveUp) add(K.taskGiveUp(q.id), "option", giveUp, `${q.code} · give-up choice`, { ...base, code: "giveup" }, false);
+    }
     for (const which of ["npsLeftLabel", "npsRightLabel", "sliderLeftLabel", "sliderRightLabel"] as const) {
       if (typeof s[which] === "string") add(K.scale(q.id, which), "scale_label", s[which] as string, `${q.code} · ${which.replace(/Label$/, "").replace(/([A-Z])/g, " $1").toLowerCase()} label`, base, false);
     }
@@ -443,6 +450,10 @@ export function localizeDefinition(def: SurveyDefinition, lang: string | null | 
       settings.treeSourceHash = source.hash;
       const giveUp = treeGiveUpLabelOf(q);
       if (giveUp) settings.treeGiveUp = t(K.treeGiveUp(q.id), giveUp) ?? giveUp;
+    }
+    if (q.type === "prototype_test" || q.type === "site_task") {
+      const giveUp = q.type === "prototype_test" ? protoGiveUpLabelOf(q) : siteGiveUpLabelOf(q);
+      if (giveUp) settings.protoGiveUp = t(K.taskGiveUp(q.id), giveUp) ?? giveUp;
     }
     return {
       ...q,

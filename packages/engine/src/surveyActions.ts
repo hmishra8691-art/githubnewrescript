@@ -208,7 +208,7 @@ export const SURVEY_ACTION_OPS = [
  */
 /** S4c: the only settings whose value is one shallow record (anything else nested is dropped at coercion) */
 const RECORD_SETTINGS = new Set(["armBalance"]);
-const LONG_SETTING_MAX = { passage: 20000, tree: 40000 };
+const LONG_SETTING_MAX = { passage: 20000, tree: 40000, screens: 60000 };
 export function settingsIn(raw: unknown): Record<string, unknown> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const plain = (v: unknown) => typeof v === "number" ? Number.isFinite(v) : typeof v === "boolean" || (typeof v === "string" && v.length <= 200);
@@ -220,7 +220,9 @@ export function settingsIn(raw: unknown): Record<string, unknown> | undefined {
    * two are texts by nature and carry the schema's own limits; a tree may also arrive as a nested list (treeTest.ts).
    */
   const long = (k: string, v: unknown) => (k === "passage" && typeof v === "string" && v.length <= LONG_SETTING_MAX.passage)
-    || (k === "tree" && ((typeof v === "string" && v.length <= LONG_SETTING_MAX.tree) || (Array.isArray(v) && JSON.stringify(v).length <= LONG_SETTING_MAX.tree * 2)));
+    || (k === "tree" && ((typeof v === "string" && v.length <= LONG_SETTING_MAX.tree) || (Array.isArray(v) && JSON.stringify(v).length <= LONG_SETTING_MAX.tree * 2)))
+    /* a prototype's screens: a list of {code, name, imageUrl, links[{x, y, w, h, to}]} — nested by nature; the schema field checks the shape when applied */
+    || (k === "screens" && Array.isArray(v) && v.length <= 40 && JSON.stringify(v).length <= LONG_SETTING_MAX.screens);
   const st = Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter(([k, v]) => /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(k) && (plain(v) || long(k, v) || (RECORD_SETTINGS.has(k) && record(v)) || (Array.isArray(v) && v.length <= 20 && v.every(plain)) || (Array.isArray(v) && v.length > 0 && v.length <= 200 && v.every(record)))).slice(0, 12));
   return Object.keys(st).length ? st : undefined;
 }
@@ -266,6 +268,10 @@ export const ACTION_TYPES: Record<string, string> = {
   hotspot: "hotspot.click", heatmap: "hotspot.click", annotation: "image.annotation", image_annotation: "image.annotation",
   media_timeline: "media.video_timeline", video_timeline: "media.video_timeline",
   tree_test: "experimental.tree_test", tree_testing: "experimental.tree_test", navigation_test: "experimental.tree_test",
+  journey_map: "experimental.journey_map", journey_mapping: "experimental.journey_map", customer_journey_map: "experimental.journey_map",
+  prototype_test: "experimental.prototype_test", prototype_testing: "experimental.prototype_test", click_through: "experimental.prototype_test",
+  site_task: "experimental.site_task", website_task: "experimental.site_task", live_site_test: "experimental.site_task",
+  screen_recording: "media.screen_recording", screen_capture: "media.screen_recording",
   text_highlight: "text.highlighter", text_highlighter: "text.highlighter", highlighter: "text.highlighter", text_tagging: "text.highlighter", text_annotation: "text.highlighter",
   calculated: "calculated.value", calculation: "calculated.value", embedded_data: "content.embedded", embedded: "content.embedded",
   conjoint_task: "conjoint.cbc", conjoint: "conjoint.cbc", cbc: "conjoint.cbc", maxdiff_task: "maxdiff.best_worst", best_worst: "maxdiff.best_worst",
@@ -1867,7 +1873,7 @@ function applyVariantSettings(q: Question, given: Record<string, unknown>): stri
     const why = settingProblem(q.variant, k, val, q.type);
     if (why) fail(`${q.code}: ${why}`);
     settings[k] = val;
-    done.push(k === "tree" ? `tree (${parseTree(val).nodes.length} items)` : k === "passage" ? `passage (${String(val).trim().split(/\s+/).filter(Boolean).length} words)`
+    done.push(k === "screens" && Array.isArray(val) ? `screens (${val.length}, ${val.reduce((t: number, x) => t + (Array.isArray((x as { links?: unknown[] })?.links) ? (x as { links: unknown[] }).links.length : 0), 0)} links)` : k === "tree" ? `tree (${parseTree(val).nodes.length} items)` : k === "passage" ? `passage (${String(val).trim().split(/\s+/).filter(Boolean).length} words)`
       : k === "treeTargets" && q.type === "tree_test" ? `right destinations ${(val as string[]).map((id) => `“${treeLabelPath(parseTree(settings.tree), id)}”`).join(", ") || "none"}`
       : `${k} ${typeof val === "object" ? JSON.stringify(val) : val}`);
   }

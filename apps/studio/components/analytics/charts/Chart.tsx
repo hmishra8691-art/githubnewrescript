@@ -39,6 +39,17 @@ interface Ctx { W: number; H: number; theme: ReportTheme; colors: string[]; font
 
 function niceMax(v: number): number { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const m = v / p; const n = m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10; return n * p; }
 function ticks(min: number, max: number, n = 5): number[] { const step = (max - min) / n; return Array.from({ length: n + 1 }, (_, i) => min + i * step); }
+/**
+ * Ticks for an axis that runs below zero (a journey's −2…+2, a net score): round steps that land ON zero. Five equal
+ * parts of −2…2 are 0.8 apart — labelled without decimals that read "2, 1, 0, −0, −1, −2" with no line at zero.
+ */
+function ticksThroughZero(min: number, max: number): number[] {
+  const raw = (max - min) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+  const out: number[] = [];
+  for (let k = Math.ceil(min / step - 1e-9); k * step <= max + step * 1e-9; k++) out.push(Math.round(k * step * 1e9) / 1e9);
+  return out;
+}
 
 export function Chart(props: ChartProps) {
   const theme = props.theme ?? DEFAULT_THEME;
@@ -174,7 +185,9 @@ function BarChart({ ctx, inner, series, type, tight, note }: { ctx: Ctx; inner: 
   const zero = scale(0);
   const band = (horizontal ? ph : pw) / n, gap = tight ? 1 : band * 0.25, inner_ = band - gap, bw = stacked || lollipop ? inner_ : inner_ / k;
   const [, setHover] = ctx.hover;
-  const tk = ticks(minV, maxV, 5);
+  const tk = minV < 0 && maxV > 0 ? ticksThroughZero(minV, maxV) : ticks(minV, maxV, 5);
+  /* a tick that is not a whole number is labelled with the decimals it needs (0.5, 2.5), never rounded onto its neighbour */
+  const tkDec = tk.every((v) => Number.isInteger(v)) || !(minV < 0 && maxV > 0) ? 0 : tk.every((v) => Number.isInteger(Math.round(v * 1e6) / 1e5)) ? 1 : 2;
   const gridOn = ctx.opts.gridLines ?? ctx.theme.chart?.gridLines ?? true;
   const dataLabels = ctx.opts.dataLabels ?? ctx.theme.chart?.dataLabels ?? true;
   // letters per category: in a grouped chart each series carries its own letters, so show the hovered/first series' letters only when a single series is drawn
@@ -186,8 +199,8 @@ function BarChart({ ctx, inner, series, type, tight, note }: { ctx: Ctx; inner: 
         ? <line key={i} x1={scale(v)} x2={scale(v)} y1={py} y2={py + ph} stroke={ctx.grid} />
         : <line key={i} x1={px} x2={px + pw} y1={scale(v)} y2={scale(v)} stroke={ctx.grid} />)}
       {tk.map((v, i) => horizontal
-        ? <text key={i} x={scale(v)} y={py + ph + 14} textAnchor="middle" fill={ctx.subtle}>{fmt(diverging ? Math.abs(v) : v, 0, pct100 || ctx.pct)}</text>
-        : <text key={i} x={px - 6} y={scale(v) + 4} textAnchor="end" fill={ctx.subtle}>{fmt(v, 0, pct100 || ctx.pct)}</text>)}
+        ? <text key={i} x={scale(v)} y={py + ph + 14} textAnchor="middle" fill={ctx.subtle}>{fmt(diverging ? Math.abs(v) : v, tkDec, pct100 || ctx.pct)}</text>
+        : <text key={i} x={px - 6} y={scale(v) + 4} textAnchor="end" fill={ctx.subtle}>{fmt(v, tkDec, pct100 || ctx.pct)}</text>)}
       {labels.map((lab, i) => {
         const b0 = (horizontal ? py : px) + i * band + gap / 2;
         let acc = 0;
@@ -319,12 +332,14 @@ function LineChart({ ctx, inner, series, type }: { ctx: Ctx; inner: { x: number;
     for (let i = 0; i < pts.length - 1; i++) { const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)]; const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6]; d += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`; }
     return d;
   };
-  const tk = ticks(minV, maxV, 5);
+  const tk = minV < 0 && maxV > 0 ? ticksThroughZero(minV, maxV) : ticks(minV, maxV, 5);
+  /* a tick that is not a whole number is labelled with the decimals it needs (0.5, 2.5), never rounded onto its neighbour */
+  const tkDec = tk.every((v) => Number.isInteger(v)) || !(minV < 0 && maxV > 0) ? 0 : tk.every((v) => Number.isInteger(Math.round(v * 1e6) / 1e5)) ? 1 : 2;
   const every = Math.ceil(n / Math.max(1, Math.floor(pw / 70)));
   return (
     <g fontFamily={ctx.font} fontSize={ctx.fs - 2}>
       {(ctx.opts.gridLines ?? true) && tk.map((v, i) => <line key={i} x1={px} x2={px + pw} y1={ys(v)} y2={ys(v)} stroke={ctx.grid} />)}
-      {tk.map((v, i) => <text key={i} x={px - 6} y={ys(v) + 4} textAnchor="end" fill={ctx.subtle}>{fmt(v, 0, ctx.pct)}</text>)}
+      {tk.map((v, i) => <text key={i} x={px - 6} y={ys(v) + 4} textAnchor="end" fill={ctx.subtle}>{fmt(v, tkDec, ctx.pct)}</text>)}
       {labels.map((l, i) => i % every === 0 ? <text key={l} x={xs(i)} y={py + ph + 16} textAnchor="middle" fill={ctx.textColor}>{trunc(l, 12)}</text> : null)}
       {series.map((s, j) => {
         const color = ctx.colors[j % ctx.colors.length];

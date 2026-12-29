@@ -1919,6 +1919,21 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
       instruction: "Turn on your camera and record your answer.",
     },
   }),
+  /*
+   * SCREEN RECORDING (December 2026 audit, P3): the same recorded answer, with the respondent's SCREEN as its picture
+   * (and their voice, when they allow the microphone) — a think-aloud of a task. Everything after the capture — the
+   * consent, the time limit, the upload, the transcript — is the Video Recording's (engine videoRecording.ts).
+   */
+  stable(F.media, "screen_recording", "Screen Recording", "Record the respondent's screen, with their voice, while they do a task.", {
+    baseType: "upload", renderer: "screenrecording", responseModel: "media",
+    capabilities: [], validations: ["required"],
+    defaults: {
+      settings: { accept: "video/webm,video/mp4,video/quicktime", maxFiles: 1, maxSizeMb: 50, maxAnswerSeconds: 180, maxRetakes: 3, allowFileUpload: true, recordSource: "screen",
+        consentText: "I agree to record my screen and my voice while I do this task. I will close anything private first. The recording is used only for this research and is stored securely." },
+      text: "Please do the task below while recording your screen, and say what you are thinking as you go.",
+      instruction: "Choose what to share when your browser asks. Stop the recording when you are done.",
+    },
+  }),
   stable(F.media, "audio_recording", "Audio Recording / Voice Response", "Record a spoken answer.", {
     baseType: "upload", renderer: "audiorec", responseModel: "media",
     capabilities: [], validations: ["required"],
@@ -2752,6 +2767,44 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
       instruction: "Open the menu items to get to where you would expect to find it, then choose “I'd find it here”.",
     },
   }),
+  /**
+   * THE AUDIT'S P3 (December 2026). Three research tasks the audit had left for last, each its own base type
+   * because nothing else stores its answer:
+   *   prototype_test  a path of screens and the clicks on them (engine prototypeTest.ts)
+   *   site_task       what can be observed of a task on a live website (engine prototypeTest.ts)
+   *   journey_map     a score, touchpoints and a comment per stage of an experience (engine journeyMap.ts)
+   */
+  stable(F.experimental, "prototype_test", "Prototype Test", "Screens of a design with the links that work; see whether people complete a task, how directly, and where they misclick.", {
+    baseType: "prototype_test", renderer: "prototype", responseModel: "coordinates",
+    capabilities: [], validations: ["required"],
+    defaults: {
+      settings: { screens: [{ code: "s1", name: "Screen 1", imageUrl: "", links: [] }, { code: "s2", name: "Screen 2", imageUrl: "", links: [] }], protoGoals: ["s2"] },
+      text: "Using this design, how would you add an item to your basket?",
+      instruction: "Click where you would click on the real thing. Nothing you do here is wrong — we are testing the design, not you.",
+    },
+  }),
+  stable(F.experimental, "site_task", "Website Task", "A task on a live website, opened in its own tab: whether the respondent says they finished, the time away, and the page they ended on.", {
+    baseType: "site_task", renderer: "sitetask", responseModel: "coordinates",
+    capabilities: [], validations: ["required"],
+    defaults: {
+      settings: { siteUrl: "" },
+      text: "On this website, find out how much delivery costs.",
+      instruction: "The website opens in a new tab. When you have found it — or if you cannot — come back to this tab.",
+    },
+  }),
+  stable(F.experimental, "journey_map", "Journey Map", "How an experience felt at each stage, with the touchpoints used and what happened there.", {
+    baseType: "journey_map", renderer: "journeymap", responseModel: "per_row",
+    capabilities: ["rows", "options"], validations: ["required"],
+    optionsLabel: "Touchpoints (optional)",
+    builder: { rowsFirst: true, rowsLabel: "Stages, in the order they happen" },
+    defaults: {
+      rows: [{ code: "find", label: "Finding out about it" }, { code: "buy", label: "Buying" }, { code: "deliver", label: "Delivery" }, { code: "use", label: "Using it" }, { code: "help", label: "Getting help" }],
+      options: [{ code: "web", label: "Website" }, { code: "app", label: "App" }, { code: "store", label: "In a store" }, { code: "phone", label: "By phone" }],
+      settings: { journeyNotes: "low" },
+      text: "Thinking about your last order with us, how did each stage feel?",
+      instruction: "Rate each stage. If you did not go through one, say so.",
+    },
+  }),
   stable(F.experimental, "attention_check", "Attention Check", "Trap question with expected answer.", {
     baseType: "single_select", renderer: "attention", responseModel: "single_choice",
     capabilities: ["options", "randomization"], validations: VAL_SINGLE,
@@ -3039,7 +3092,8 @@ export function responseModelOf(baseType: string): ResponseModel {
     case "ranking": case "image_ranking": return "rank_order";
     case "allocation": return "allocation";
     case "conjoint_task": case "maxdiff_task": case "acbc_task": return "tasks";
-    case "hotspot": case "annotation": case "media_timeline": case "text_highlight": case "tree_test": return "coordinates";
+    case "hotspot": case "annotation": case "media_timeline": case "text_highlight": case "tree_test": case "prototype_test": case "site_task": return "coordinates";
+    case "journey_map": return "per_row";
     case "upload": return "media";
     case "geo": return "geo";
     case "video_interview": return "interview";

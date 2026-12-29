@@ -34,6 +34,7 @@ import "./conversational";
 import "./geo";
 import "./highlight";
 import "./tree";
+import "./tasks";
 import "./interview";
 import "./conjoint";
 import "./acbc";

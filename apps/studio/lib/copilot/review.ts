@@ -177,7 +177,7 @@ const TYPE_WORDS: Record<string, string> = {
   numeric: "Number", open_text: "Open text", long_text: "Long text", text: "Text", numeric_list: "Number list", text_list: "Text list",
   date: "Date", time: "Time", ranking: "Ranking", slider: "Slider", nps: "NPS", matrix_single: "Grid (single)", matrix_multi: "Grid (multiple)",
   matrix_numeric: "Grid (numbers)", matrix_text: "Grid (text)", matrix_dropdown: "Grid (dropdowns)", image_select: "Image choice", allocation: "Constant sum",
-  hidden: "Hidden variable", calculated: "Calculated", html: "Text block", upload: "File upload", geo: "Location", text_highlight: "Text highlighter", tree_test: "Tree test", maxdiff_task: "MaxDiff", conjoint_task: "Conjoint",
+  hidden: "Hidden variable", calculated: "Calculated", html: "Text block", upload: "File upload", geo: "Location", text_highlight: "Text highlighter", tree_test: "Tree test", journey_map: "Journey map", prototype_test: "Prototype test", site_task: "Website task", maxdiff_task: "MaxDiff", conjoint_task: "Conjoint",
   acbc_task: "Adaptive conjoint (ACBC)",
 };
 /** does the review have its own word for this type? — the registry-completeness test asks (METHOD-13) */

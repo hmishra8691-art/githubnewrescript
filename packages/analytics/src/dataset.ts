@@ -117,7 +117,7 @@ export interface Dataset {
 const SCALE_TYPES = new Set(["slider", "nps", "matrix_numeric"]);
 const NUMERIC_TYPES = new Set(["numeric", "numeric_list", "allocation", "slider", "nps", "calculated", "matrix_numeric"]);
 const TEXT_TYPES = new Set(["open_text", "long_text", "text_list", "matrix_text"]);
-const COMPLEX_TYPES = new Set(["conjoint_task", "maxdiff_task", "acbc_task", "hotspot", "annotation", "media_timeline", "text_highlight", "tree_test", "upload", "repeating_group", "custom_component", "custom_table"]);
+const COMPLEX_TYPES = new Set(["conjoint_task", "maxdiff_task", "acbc_task", "hotspot", "annotation", "media_timeline", "text_highlight", "tree_test", "prototype_test", "site_task", "journey_map", "upload", "repeating_group", "custom_component", "custom_table"]);
 
 function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
   if (v.responseType === "system") return "system";
@@ -132,7 +132,14 @@ function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
    * area are coded variables, and a video question's reaction counts are numbers: a crosstab, a test and a filter
    * read them like any other. Only the raw coordinates and the JSON stay "complex".
    */
-  if (t === "hotspot" || t === "media_timeline" || t === "annotation" || t === "text_highlight" || t === "tree_test") {
+  /* a journey's columns are ordinary ones: a score per stage (a scale), flags, notes (text), the lowest stage (a category) */
+  if (t === "journey_map") {
+    if (v.rowCode != null && v.valueCodes.length >= 3) return "scale";
+    if (v.name.endsWith("_MEAN")) return "numeric";
+    if (v.valueCodes.length) return "categorical";
+    return v.dataType === "numeric" ? "numeric" : "text";
+  }
+  if (t === "hotspot" || t === "media_timeline" || t === "annotation" || t === "text_highlight" || t === "tree_test" || t === "prototype_test" || t === "site_task") {
     if (v.valueCodes.length) return "categorical";
     if (v.dataType === "numeric" && !/_\d+_[XY]$/.test(v.name)) return "numeric";
     /* a highlighter's marked words and its comments are text a theme or sentiment analysis can read */
@@ -140,7 +147,7 @@ function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
     /* where a tree-test respondent ended up is a category to count, though it has no fixed list */
     if (t === "tree_test" && (v.name.endsWith("_CHOSEN") || v.name.endsWith("_CHOSEN_ID"))) return "categorical";
     /* the path is text to read, not a second "question" in the lists that offer a question to analyse */
-    if (t === "tree_test" && v.dataType === "text") return "text";
+    if ((t === "tree_test" || t === "prototype_test" || t === "site_task") && v.dataType === "text") return "text";
   }
   if (COMPLEX_TYPES.has(t)) return "complex";
   /* an open card sort's pile as a category (engine flatten: VAR_<card>_PILE) — its values come from the data */
@@ -246,7 +253,7 @@ export function variableMetadata(def: SurveyDefinition): VariableMeta[] {
     const isMulti = q.type === "multi_select" || q.type === "multi_dropdown" || (q.type === "image_select" && ((q.settings?.maxSelections ?? 1) as number) > 1);
     const isBattery = q.type === "ranking" || q.type === "image_ranking" || q.type === "allocation" || q.type.startsWith("matrix_") || q.type === "composite";
     /* an interactive question (clicks, video reactions) is picked by its own name for its own analysis */
-    const isInteractive = q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || q.type === "tree_test";
+    const isInteractive = q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || q.type === "tree_test" || q.type === "prototype_test" || q.type === "journey_map" || q.type === "site_task";
     if (!isMulti && !isBattery && !isInteractive) continue;
     heads.push({ at: first, meta: {
       name: q.variableName, label: `${q.code} — ${strip(q.text)}`, role: isMulti ? "multi" : "complex", questionId: q.id, questionCode: q.code, questionType: q.type,

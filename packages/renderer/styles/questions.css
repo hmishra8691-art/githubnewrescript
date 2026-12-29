@@ -1205,6 +1205,8 @@ table.rs-matrix { border-collapse: collapse; width: 100%; font-size: 0.95em; }
 .rs-vrec-consent input { width: 20px; height: 20px; flex: none; margin-top: 2px; }
 .rs-vrec-preview, .rs-vrec-play { display: block; width: 100%; max-width: 480px; aspect-ratio: 4 / 3; background: #000; border-radius: 10px; margin-bottom: 8px; }
 .rs-vrec-preview { transform: scaleX(-1); }
+/* a shared screen is shown as it is, not as a mirror */
+.rs-vrec-preview.screen { transform: none; aspect-ratio: 16 / 9; object-fit: contain; }
 @media (prefers-reduced-motion: reduce) { .rs-vrec .rs-rec-live { animation: none; } }
 
 /* S5a (GA-06/07): the points HUD */
@@ -1686,3 +1688,49 @@ img[data-rs-zoom="hover-magnifier"] { cursor: zoom-in; }
 .rs-dial-input { flex: 1; height: 44px; accent-color: var(--rs-primary); }
 .rs-dial-trace { display: block; width: 100%; height: 34px; margin-top: 6px; stroke: var(--rs-primary); stroke-width: 2; }
 .rs-dial-mid { stroke: var(--rs-border); stroke-width: 1; stroke-dasharray: 2 2; }
+
+/* ------------------------------------------------------------ journey map */
+.rs-journey-line { display: block; width: 100%; height: 56px; margin: 0 0 8px; }
+.rs-journey-zero { stroke: var(--rs-border); stroke-width: .4; stroke-dasharray: 1.5 1.5; vector-effect: non-scaling-stroke; }
+.rs-journey-path { fill: none; stroke: var(--rs-primary); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+/* a dot is a zero-length round-capped line, so it stays round however wide the line is stretched */
+.rs-journey-dot { stroke: var(--rs-primary); stroke-width: 9; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.rs-journey-stages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.rs-journey-stage { border: 1px solid var(--rs-border); border-radius: 10px; padding: 12px; background: var(--rs-surface); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rs-journey-stage.na { opacity: .7; }
+.rs-journey-head { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
+.rs-journey-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--rs-primary); color: var(--rs-primary-contrast, #fff); font-size: 12.5px; display: inline-flex; align-items: center; justify-content: center; }
+.rs-journey-name { overflow-wrap: anywhere; }
+.rs-journey-scale { display: flex; gap: 4px; }
+.rs-journey-score { flex: 1 1 0; min-width: 0; min-height: 44px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface); color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.rs-journey-score.on { border: 2px solid var(--rs-primary); background: color-mix(in srgb, var(--rs-primary) 14%, var(--rs-surface)); font-weight: 700; }
+.rs-journey-score:disabled { cursor: default; opacity: .55; }
+.rs-journey-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--rs-subtle); }
+.rs-journey-said { font-size: 13.5px; font-weight: 600; }
+.rs-journey-tps { display: flex; flex-wrap: wrap; gap: 6px; }
+.rs-journey-tp { min-height: 36px; padding: 4px 12px; border: 1px solid var(--rs-border); border-radius: 999px; background: var(--rs-surface); color: inherit; font: inherit; font-size: 13.5px; cursor: pointer; }
+.rs-journey-tp.on { border-color: var(--rs-primary); background: color-mix(in srgb, var(--rs-primary) 14%, var(--rs-surface)); font-weight: 600; }
+.rs-journey-note { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+.rs-journey-note :is(textarea, input) { font: inherit; padding: 8px 10px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface); color: inherit; width: 100%; box-sizing: border-box; }
+.rs-journey-skip { font-size: 13.5px; color: var(--rs-subtle); display: flex; gap: 6px; align-items: center; margin-top: auto; }
+
+/* ------------------------------------------------------------ prototype test */
+.rs-proto-stage { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto; border: 1px solid var(--rs-border); border-radius: 10px; overflow: hidden; cursor: pointer; line-height: 0; }
+.rs-proto-stage.ended { cursor: default; opacity: .8; }
+.rs-proto-img { display: block; max-width: 100%; height: auto; max-height: 78vh; user-select: none; -webkit-user-drag: none; }
+.rs-proto-link { position: absolute; border: 0; padding: 0; margin: 0; background: transparent; cursor: pointer; border-radius: 4px; }
+.rs-proto-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.rs-proto-foot > .rs-geo-note { flex: 1 1 220px; margin: 0; }
+.rs-proto-link:focus-visible { outline: 3px solid var(--rs-primary); outline-offset: -3px; background: color-mix(in srgb, var(--rs-primary) 18%, transparent); }
+.rs-proto-miss { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 2px solid var(--rs-subtle); pointer-events: none; animation: rs-proto-miss .6s ease-out forwards; }
+@keyframes rs-proto-miss { from { transform: scale(.4); opacity: .9; } to { transform: scale(1.3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .rs-proto-miss { animation: none; opacity: 0; } }
+
+/* ------------------------------------------------------------ website task */
+.rs-site { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.rs-shell .rs-site a.rs-site-open, .rs-site a.rs-site-open { color: var(--rs-button-text); text-decoration: none; display: inline-flex; gap: 6px; align-items: center; }
+.rs-site-outcome { display: flex; flex-wrap: wrap; gap: 8px; }
+.rs-site-choice { min-height: 44px; padding: 8px 16px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface); color: inherit; font: inherit; cursor: pointer; }
+.rs-site-choice.on { border: 2px solid var(--rs-primary); background: color-mix(in srgb, var(--rs-primary) 12%, var(--rs-surface)); font-weight: 600; }
+.rs-site-choice:disabled { opacity: .5; cursor: default; }
+.rs-site .rs-journey-note { width: 100%; max-width: 520px; }

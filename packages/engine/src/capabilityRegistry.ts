@@ -349,6 +349,9 @@ const CAPABILITY_SETTINGS: Record<string, string[]> = {
 /** settings that belong to ONE type and are not in its starting values (December 2026: the tree test, the dial, the Q-sort, open card sorts, first-click and timed stimulus) */
 const VARIANT_SETTINGS: Record<string, string[]> = {
   "experimental.tree_test": ["treeGiveUp"],
+  "experimental.journey_map": ["journeyScale", "journeyNotes", "journeySkip"],
+  "experimental.prototype_test": ["protoStart", "protoGiveUp"],
+  "experimental.site_task": ["siteAskUrl", "siteSuccess", "protoGiveUp"],
   "media.video_timeline": ["dialStepSeconds", "sliderLeftLabel", "sliderRightLabel"],
   "dragdrop.buckets": ["bucketExact", "bucketMode", "bucketFull", "bucketMax", "bucketMin", "allowEmptyBuckets"],
   "card.sortable": ["sortMode"],

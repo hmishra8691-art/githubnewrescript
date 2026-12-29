@@ -16,7 +16,9 @@ export const VIDEO_RECORDING_MAX_MB = 50;
 
 export interface VideoRecordingConfig { maxSeconds: number; maxSizeMb: number; maxRetakes: number | null; consentText: string; allowUpload: boolean }
 
-export function isVideoRecording(q: Pick<Question, "variant">): boolean { return q.variant === "media.video_recording"; }
+export function isVideoRecording(q: Pick<Question, "variant">): boolean { return q.variant === "media.video_recording" || q.variant === "media.screen_recording"; }
+/** a recorded answer whose picture is the respondent's SCREEN, not their camera (December 2026: Screen Recording) */
+export function isScreenRecording(q: Pick<Question, "variant" | "settings">): boolean { return isVideoRecording(q) && (q.settings as { recordSource?: string }).recordSource === "screen"; }
 
 export function videoRecordingConfig(q: Pick<Question, "settings">): VideoRecordingConfig {
   const st = q.settings as Question["settings"] & { consentText?: string; allowFileUpload?: boolean };

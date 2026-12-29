@@ -15,6 +15,8 @@ import { isGeoAnswer, hasCoordinates, geoText, round6 } from "./geo.js";
 import { clickAreaColumns, clickAreasOf, clickDetailColumns } from "./clickAreas.js";
 import { highlightColumns } from "./textHighlight.js";
 import { treeColumns } from "./treeTest.js";
+import { journeyColumns } from "./journeyMap.js";
+import { protoColumns, siteColumns } from "./prototypeTest.js";
 import { sortModeOf, placementOf } from "./cardSort.js";
 import { dialColumns, isDialQuestion, withoutDialSamples } from "./dialRating.js";
 import { isAcbcAnswer } from "./acbc.js";
@@ -461,6 +463,9 @@ function flattenQuestion(q: Question, value: unknown, varName: string, out: Flat
       out[`${varName}_JSON`] = pins.length || strokes.length ? JSON.stringify({ pins, strokes }) : "";
       break;
     }
+    case "journey_map": { Object.assign(out, journeyColumns(q, varName, value)); break; }
+    case "prototype_test": { Object.assign(out, protoColumns(q, varName, value)); break; }
+    case "site_task": { Object.assign(out, siteColumns(q, varName, value)); break; }
     case "tree_test": {
       Object.assign(out, treeColumns(q, varName, value));
       break;

@@ -114,8 +114,8 @@ export function adviseChart(
 ): ChartAdvice {
   const byName = new Map(variables.map((v) => [v.name, v]));
   const scales = firstVars(def).map((n) => scaleOf(byName.get(n)));
-  /* a reaction timeline's categories are moments of a video, in order: time, like a trend */
-  const scale: Scale = def.kind === "trend" || def.kind === "reaction_timeline" ? "time" : scales.length === 0 ? "unknown" : scales.every((s) => s === scales[0]) ? scales[0] : scales.includes("multi") ? "multi" : "mixed";
+  /* a reaction timeline's categories are moments of a video, in order: time, like a trend; so are the stages of a journey */
+  const scale: Scale = def.kind === "trend" || def.kind === "reaction_timeline" || def.kind === "journey_map" ? "time" : scales.length === 0 ? "unknown" : scales.every((s) => s === scales[0]) ? scales[0] : scales.includes("multi") ? "multi" : "mixed";
   const batteryOrdinal = scales.filter((s) => s === "ordinal").length >= 2;
   const nCat = result.chart.categories?.length ?? 0, nSer = result.chart.series?.length ?? 0;
   const n = result.base.n ?? 0;
@@ -135,7 +135,7 @@ export function adviseChart(
    * the video's length, a sort as the tree of which cards go together. The shape-based pass sees only categories and series and
    * would open on a grouped bar.
    */
-  const OWN: Partial<Record<string, ChartType>> = { click_map: "click_map", reaction_timeline: "line", card_sort: "dendrogram", text_highlight: "text_map", image_marks: "click_map" };
+  const OWN: Partial<Record<string, ChartType>> = { click_map: "click_map", reaction_timeline: "line", card_sort: "dendrogram", text_highlight: "text_map", image_marks: "click_map", journey_map: "line" };
   if (OWN[def.kind]) bump(OWN[def.kind]!, 200);
 
   if (scale === "multi") {

@@ -4,7 +4,7 @@ import { SurveyDefinition } from "@rescript/schema";
 import { assess } from "./engine.js";
 import { RULES } from "./catalogue.js";
 import { chosenPositions } from "./rules/interactive.js";
-import { passageTokens, parseTree } from "@rescript/engine";
+import { passageTokens, parseTree, prototypeOf } from "@rescript/engine";
 import type { ResponseRecord } from "./types.js";
 
 const items = (n: number) => Array.from({ length: n }, (_, i) => ({ code: String(i + 1), label: `Item ${i + 1}` }));
@@ -33,9 +33,12 @@ const def = (strictness = "standard") => SurveyDefinition.parse({
     { id: "hl", code: "HL", variableName: "HL", type: "text_highlight", variant: "text.highlighter", text: "Mark", settings: { passage: "Our new oat bar is baked fresh every morning. It has 40% less sugar! Would you try it?" }, options: [{ code: "like", label: "Like" }] },
     { id: "dv", code: "DV", variableName: "DV", type: "media_timeline", text: "Dial", settings: { timelineMode: "dial" } },
     { id: "tt", code: "TT", variableName: "TT", type: "tree_test", variant: "experimental.tree_test", text: "Where?", settings: { tree: "Shop\n  Shoes\nHelp\n  Returns", treeTargets: ["2.1"] } },
+    { id: "pt", code: "PT", variableName: "PT", type: "prototype_test", variant: "experimental.prototype_test", text: "Buy it", settings: { screens: [{ code: "a", name: "A", imageUrl: "https://x.test/a.png", links: [{ x: 10, y: 10, w: 20, h: 10, to: "b" }] }, { code: "b", name: "B", imageUrl: "https://x.test/b.png", links: [] }], protoGoals: ["b"] } },
+    { id: "st", code: "ST", variableName: "ST", type: "site_task", variant: "experimental.site_task", text: "Find it", settings: { siteUrl: "https://www.example.org/" } },
+    { id: "jm", code: "JM", variableName: "JM", type: "journey_map", variant: "experimental.journey_map", text: "Your journey", rows: items(6) },
     { id: "rec", code: "REC", variableName: "REC", type: "upload", variant: "media.video_recording", text: "Tell us" },
   ],
-  flow: [{ type: "page", id: "p", questionIds: ["r1", "r2", "r3", "a1", "a2", "cbc", "md", "h1", "h2", "v1", "hl", "dv", "tt", "rec"] }, { type: "end", id: "e", status: "complete" }],
+  flow: [{ type: "page", id: "p", questionIds: ["r1", "r2", "r3", "a1", "a2", "cbc", "md", "h1", "h2", "v1", "hl", "dv", "tt", "pt", "st", "jm", "rec"] }, { type: "end", id: "e", status: "complete" }],
 });
 
 const resp = (answers: Record<string, unknown>): ResponseRecord => ({ sessionId: "s-1234567890abcdef", status: "complete", answers, startedAt: "2026-12-01T10:00:00Z", completedAt: "2026-12-01T10:20:00Z" });
@@ -52,7 +55,7 @@ const CAREFUL = {
   v1: [{ t: 2, code: "like" }, { t: 9, code: "like" }, { t: 21, code: "like" }],
   rec: [{ url: "x", name: "a.webm", size: 900_000, transcript: { text: "I liked the colours a lot.", source: "provider" } }],
 };
-const NEW = ["ranking.display_order", "allocation.lazy", "choice.same_position", "choice.always_none", "click.repeated_point", "click.dead_centre", "media.rapid_taps", "recording.empty", "highlight.everything", "media.flat_dial", "tree.gave_up_unopened"];
+const NEW = ["ranking.display_order", "allocation.lazy", "choice.same_position", "choice.always_none", "click.repeated_point", "click.dead_centre", "media.rapid_taps", "recording.empty", "highlight.everything", "media.flat_dial", "tree.gave_up_unopened", "proto.gave_up_unclicked", "site.finished_instantly", "journey.flat"];
 
 test("the nine rules are in the catalogue, each with a description and its parameters", () => {
   for (const id of NEW) { const r = RULES.find((x) => x.id === id); assert.ok(r, `${id} is not in the catalogue`); assert.ok(r!.description.length > 30); }
@@ -187,4 +190,22 @@ test("each rule can be switched off, and none runs when quality is off", () => {
   assert.equal(assess({ def: off, response: resp(lazy), peers: [] }).flags.find((f) => f.ruleId === "ranking.display_order"), undefined);
   const none = SurveyDefinition.parse({ ...JSON.parse(JSON.stringify(def())), quality: { enabled: false } });
   assert.deepEqual(assess({ def: none, response: resp(lazy), peers: [] }).flags.filter((f) => NEW.includes(f.ruleId)), []);
+});
+
+test("P3 tasks: a prototype given up unclicked, a website task finished in no time, a flat journey — and their honest twins", () => {
+  const pt = def().questions.find((q) => q.id === "pt")!, h = prototypeOf(pt).hash;
+  assert.match(find({ ...CAREFUL, pt: { h, path: ["a"], clicks: [], gaveUp: true } }, "proto.gave_up_unclicked", "strict")!.observed, /without clicking anywhere in PT/);
+  assert.equal(find({ ...CAREFUL, pt: { h, path: ["a"], clicks: [], gaveUp: true } }, "proto.gave_up_unclicked"), undefined, "one prototype is below the standard threshold of two");
+  assert.equal(find({ ...CAREFUL, pt: { h, path: ["a"], clicks: [{ s: "a", x: 80, y: 80 }], gaveUp: true } }, "proto.gave_up_unclicked", "strict"), undefined, "they tried");
+  assert.equal(find({ ...CAREFUL, pt: { h: "0badc0de", path: ["a"], clicks: [], gaveUp: true } }, "proto.gave_up_unclicked", "strict"), undefined, "an answer against an earlier prototype is not judged");
+
+  assert.match(find({ ...CAREFUL, st: { opened: 1, away: 2.4, outcome: "done" } }, "site.finished_instantly")!.observed, /ST was finished after 2 second/);
+  assert.equal(find({ ...CAREFUL, st: { opened: 1, away: 41, outcome: "done" } }, "site.finished_instantly"), undefined);
+  assert.equal(find({ ...CAREFUL, st: { opened: 1, away: 1, outcome: "gave_up" } }, "site.finished_instantly"), undefined, "giving up quickly is an answer");
+
+  const flat = (n: number, s = 1) => Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), { s }]));
+  assert.match(find({ ...CAREFUL, jm: flat(6) }, "journey.flat")!.observed, /every stage of JM/);
+  assert.equal(find({ ...CAREFUL, jm: flat(5) }, "journey.flat"), undefined, "five stages is below the standard six");
+  assert.equal(find({ ...CAREFUL, jm: { ...flat(6), 3: { s: -1, note: "slow" } } }, "journey.flat"), undefined);
+  assert.equal(find({ ...CAREFUL, jm: { ...flat(5), 6: { na: true } } }, "journey.flat"), undefined, "a skipped stage is not a score");
 });

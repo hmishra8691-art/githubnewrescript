@@ -1,7 +1,7 @@
 import type { SurveyDefinition } from "@rescript/schema";
 import {
   clickPointsOf, clickAreasOf, areaOfPoint, timelineReactionsOf, imageMarksOf,
-  passageTokens, highlightMarksOf, markText, OUTSIDE_AREA, isSortQuestion, dialSamplesOf, treeOf, treeResult, treeLabelPath,
+  passageTokens, highlightMarksOf, markText, OUTSIDE_AREA, isSortQuestion, dialSamplesOf, treeOf, treeResult, treeLabelPath, prototypeOf, protoResult,
 } from "@rescript/engine";
 import type { ResponseStateLike } from "./csv.js";
 import { csvRow } from "./csvCell.js";
@@ -54,6 +54,13 @@ export function interactionRows(def: SurveyDefinition, states: ResponseStateLike
         if (!r.answered || r.stale) continue;
         r.path.forEach((id, i) => rows.push({ ...head, KIND: "tree_open", SEQ: i + 1, CODE: id, LABEL: tree.byId.has(id) ? treeLabelPath(tree, id) : "" }));
         rows.push({ ...head, KIND: "tree_answer", SEQ: r.path.length + 1, SECONDS: r.seconds ?? "", CODE: r.chosen ?? "", LABEL: r.chosen ? treeLabelPath(tree, r.chosen) : "", TEXT: r.outcome ?? "" });
+      } else if (q.type === "prototype_test") {
+        /* a prototype test: one row per click (the screen it was on in CODE, where it led in LABEL, "misclick" in TEXT when nowhere), then how it ended */
+        const proto = prototypeOf(q);
+        const r = protoResult(q, value, proto);
+        if (!r.answered || r.stale) continue;
+        r.trail.forEach((c, i) => rows.push({ ...head, KIND: "proto_click", SEQ: i + 1, X: c.x, Y: c.y, CODE: c.s, LABEL: c.to ? proto.byCode.get(c.to)?.name ?? c.to : "", TEXT: c.to ? "" : "misclick" }));
+        rows.push({ ...head, KIND: "proto_end", SEQ: r.trail.length + 1, SECONDS: r.seconds ?? "", CODE: r.last ?? "", LABEL: r.last ? proto.byCode.get(r.last)?.name ?? "" : "", TEXT: r.outcome ?? "" });
       } else if (q.type === "text_highlight") {
         const passage = passageTokens(q);
         const { marks } = highlightMarksOf(q, value, passage);

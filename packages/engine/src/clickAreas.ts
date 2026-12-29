@@ -216,7 +216,7 @@ const SORT_VARIANTS = new Set(["card.sortable", "dragdrop.buckets", "image.categ
 export const isSortQuestion = (q: Pick<Question, "type" | "variant">): boolean => q.type === "matrix_single" && !!q.variant && SORT_VARIANTS.has(q.variant);
 /** does the survey have a question whose answer is a list of things done — clicks, reactions, highlights, marks, placements? */
 export const hasInteractionQuestions = (def: { questions: readonly Pick<Question, "type" | "variant">[] }): boolean =>
-  def.questions.some((q) => q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || q.type === "tree_test" || isSortQuestion(q));
+  def.questions.some((q) => q.type === "hotspot" || q.type === "media_timeline" || q.type === "text_highlight" || q.type === "annotation" || q.type === "tree_test" || q.type === "prototype_test" || isSortQuestion(q));
 
 /* ------------------------------------------------------------ marking up a respondent's own picture */
 

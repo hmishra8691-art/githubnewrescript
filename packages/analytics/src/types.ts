@@ -61,7 +61,7 @@ export type AnalysisKind =
   /* M7 (2026-12-03): a map of a crosstab, and a CHAID-style segmentation tree */
   | "correspondence" | "tree"
   /* December 2026 audit, P0: results for the interactive question types that analytics could not read */
-  | "click_map" | "reaction_timeline" | "card_sort" | "text_highlight" | "image_marks" | "tree_test" | "manova" | "q_method";
+  | "click_map" | "reaction_timeline" | "card_sort" | "text_highlight" | "image_marks" | "tree_test" | "manova" | "q_method" | "journey_map" | "prototype_test" | "site_task";
 
 export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string; description: string }[] = [
   { kind: "descriptive", label: "Descriptive", group: "Basics", description: "Frequencies, means, medians, spread, percentiles and confidence intervals" },
@@ -86,6 +86,9 @@ export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string;
   { kind: "card_sort", label: "Card sort", group: "Interactive", description: "Which cards go together: cards by pile, the similarity matrix, a dendrogram and a suggested grouping" },
   { kind: "manova", label: "MANOVA", group: "Statistics", description: "Whether groups differ on several outcomes taken together: Wilks' lambda, Pillai's trace, Hotelling–Lawley, Roy, then an ANOVA per outcome" },
   { kind: "q_method", label: "Q-method (viewpoints)", group: "Segments", description: "The viewpoints in a Q-sort: people who sorted the statements alike, each viewpoint's statement scores, and the statements that set them apart" },
+  { kind: "prototype_test", label: "Prototype test", group: "Interactive", description: "Whether respondents completed a task in a click-through prototype: success, directness, misclicks by screen, time, first click and paths" },
+  { kind: "site_task", label: "Website task", group: "Interactive", description: "What respondents said happened on a live website: finished or could not, time away, and whether the address they pasted confirms it" },
+  { kind: "journey_map", label: "Journey map", group: "Interactive", description: "How each stage of a journey felt: the mean per stage with an interval, the low point, touchpoints by stage and what was written where it went badly" },
   { kind: "tree_test", label: "Tree test", group: "Interactive", description: "Whether respondents found the right place in a menu tree: success, directness, time, first click and where they ended up" },
   { kind: "image_marks", label: "Image marks", group: "Interactive", description: "The pins, strokes and comments respondents put on an image: by area of interest, with every mark drawn on the picture" },
   { kind: "text_highlight", label: "Highlighted text", group: "Interactive", description: "Which words and sentences of a passage respondents marked: share per word and sentence, by tag, net liked minus disliked, and the comments" },
