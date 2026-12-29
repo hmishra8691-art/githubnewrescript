@@ -137,6 +137,7 @@ export * from "./aiFunctions.js";
 export * from "./probe.js";
 export * from "./geo.js";
 export * from "./addressSearch.js";
+export * from "./clickAreas.js";
 export * from "./acbc.js";
 export * from "./aiConversation.js";
 export * from "./localization.js";

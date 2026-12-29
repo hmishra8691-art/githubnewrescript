@@ -127,6 +127,15 @@ function roleFor(v: VariableDef, q: Question | undefined): VariableRole {
   if (t === "image_select" && ((q?.settings?.maxSelections ?? 1) as number) > 1) return "multi";
   /* P9: a custom component from a kit declares what it stores, so its columns are ordinary ones (engine componentKit.ts) */
   if (t === "custom_component" && q?.kit?.answer) return v.valueCodes.length ? "categorical" : v.dataType === "numeric" ? "numeric" : "text";
+  /*
+   * THE READABLE PARTS OF AN INTERACTIVE ANSWER (December 2026 audit). A click question's area flags and first-click
+   * area are coded variables, and a video question's reaction counts are numbers: a crosstab, a test and a filter
+   * read them like any other. Only the raw coordinates and the JSON stay "complex".
+   */
+  if (t === "hotspot" || t === "media_timeline" || t === "annotation") {
+    if (v.valueCodes.length) return "categorical";
+    if (v.dataType === "numeric" && !/_\d+_[XY]$/.test(v.name)) return "numeric";
+  }
   if (COMPLEX_TYPES.has(t)) return "complex";
   if (v.dataType === "date" || v.dataType === "time") return "date";
   if (v.valueCodes.length && (t === "single_select" || t === "dropdown" || t === "matrix_single" || t === "matrix_dropdown" || t === "image_select")) {
@@ -226,7 +235,9 @@ export function variableMetadata(def: SurveyDefinition): VariableMeta[] {
     if (first < 0) continue;
     const isMulti = q.type === "multi_select" || q.type === "multi_dropdown" || (q.type === "image_select" && ((q.settings?.maxSelections ?? 1) as number) > 1);
     const isBattery = q.type === "ranking" || q.type === "image_ranking" || q.type === "allocation" || q.type.startsWith("matrix_") || q.type === "composite";
-    if (!isMulti && !isBattery) continue;
+    /* an interactive question (clicks, video reactions) is picked by its own name for its own analysis */
+    const isInteractive = q.type === "hotspot" || q.type === "media_timeline";
+    if (!isMulti && !isBattery && !isInteractive) continue;
     heads.push({ at: first, meta: {
       name: q.variableName, label: `${q.code} — ${strip(q.text)}`, role: isMulti ? "multi" : "complex", questionId: q.id, questionCode: q.code, questionType: q.type,
       categories: isMulti ? q.options.map((o) => ({ code: String(o.code), label: o.label })) : undefined, derived: false, hidden: false, sectionId: out[first].sectionId,

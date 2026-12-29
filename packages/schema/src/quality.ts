@@ -265,6 +265,11 @@ export const QUALITY_RULE_PARAMS: Readonly<Record<string, readonly string[]>> = 
   "matrix.straightline": ["minRows", "sameShare", "gridShare"],
   "matrix.reverse_straightline": [],
   "matrix.diagonal": ["minRows"],
+  /* December 2026: checks written for a question type (quality rules/interactive.ts) */
+  "ranking.display_order": ["minItems", "minQuestions"], "allocation.lazy": ["minQuestions"],
+  "choice.same_position": ["minTasks", "sameShare"], "choice.always_none": ["minTasks"],
+  "click.repeated_point": ["tolerance", "minClicks", "minQuestions"], "click.dead_centre": ["tolerance", "minQuestions"],
+  "media.rapid_taps": ["burst"], "recording.empty": ["minKb"],
   "matrix.alternating": ["minRows"],
   "matrix.long_run": ["minRun"],
   "matrix.flip_flop": ["minRows", "minRate"],

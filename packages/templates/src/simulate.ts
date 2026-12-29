@@ -225,7 +225,8 @@ export function defaultAnswer(def: SurveyDefinition, q: Question, ctx: { state: 
       return a;
     }
     case "repeating_group": return [Object.fromEntries(view.rows.map((r) => [String(r.code), String(r.code) === "cost" ? 12 : String(r.code) === "since" ? "2025-01-01" : fieldValue(r)]))];
-    case "hotspot": return [{ x: 50, y: 50 }];
+    /* not the exact centre: that is where a script clicks, and the quality rule click.dead_centre reads it so */
+    case "hotspot": return [{ x: 42, y: 37 }];
     case "geo": return q.settings.geoMode === "address"
       ? { lat: 51.5007, lng: -0.1246, address: { formatted: "Westminster, London SW1A 0AA, United Kingdom", city: "London", country: "United Kingdom", postal: "SW1A 0AA" }, source: "search" }
       : { lat: 51.5007, lng: -0.1246, ...(q.settings.geoMode === "radius" ? { radiusM: q.settings.radiusDefaultM ?? 5000 } : {}), source: "pin" };

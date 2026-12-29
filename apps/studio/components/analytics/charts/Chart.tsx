@@ -85,6 +85,7 @@ export function Chart(props: ChartProps) {
   else if (["box_plot", "violin", "strip", "beeswarm", "raincloud"].includes(t)) body = <BoxChart ctx={ctx} inner={inner} data={d} type={t} />;
   else if (["treemap", "sunburst", "theme_distribution", "topic_distribution", "part_worth", "utility_by_level", "wtp"].includes(t)) body = <TreeChart ctx={ctx} inner={inner} data={d} type={t} series={shown} />;
   else if (t === "dendrogram") body = <Dendrogram ctx={ctx} inner={inner} data={d} />;
+  else if (t === "click_map") body = <ClickMap ctx={ctx} inner={inner} data={d} />;
   else if (["word_cloud"].includes(t)) body = <WordCloud ctx={ctx} inner={inner} data={d} />;
   else if (["sankey", "alluvial", "chord", "network"].includes(t)) body = <NetworkChart ctx={ctx} inner={inner} data={d} type={t} />;
   else if (["waterfall"].includes(t)) body = <WaterfallChart ctx={ctx} inner={inner} series={shown} />;
@@ -785,11 +786,66 @@ function Dendrogram({ ctx, inner, data }: { ctx: Ctx; inner: { x: number; y: num
   walk(n + merges.length - 1);
   order.forEach((leaf, i) => { pos.set(leaf, i); height.set(leaf, 0); });
   const maxH = Math.max(...merges.map((m) => m.height)) || 1;
-  const px = inner.x + 10, pw = inner.w - 20, py = inner.y + 10, ph = inner.h - 30;
+  /* the leaves are named when the result names exactly them (a card sort's cards); a cluster analysis's leaves are respondents and stay numbered */
+  const named = (data.categories?.length ?? 0) === n && n <= 40;
+  const px = inner.x + (named ? 40 : 10), pw = inner.w - (named ? 60 : 20), py = inner.y + 10, ph = inner.h - (named && n > 6 ? 80 : 30);
   const X = (p: number) => px + (p / Math.max(1, n - 1)) * pw, Y = (h: number) => py + ph - (h / maxH) * ph;
   const lines: React.ReactNode[] = [];
   merges.forEach((m, i) => { const id = n + i; const pl = pos.get(m.left)!, pr = pos.get(m.right)!, hl = height.get(m.left)!, hr = height.get(m.right)!; const p = (pl + pr) / 2; pos.set(id, p); height.set(id, m.height); lines.push(<path key={i} d={`M${X(pl)},${Y(hl)} V${Y(m.height)} H${X(pr)} V${Y(hr)}`} fill="none" stroke={ctx.theme.colors.primary} strokeWidth={1.4} />); });
-  return <g fontFamily={ctx.font} fontSize={ctx.fs - 4}>{lines}{n <= 60 && order.map((leaf, i) => <text key={leaf} x={X(i)} y={py + ph + 12} textAnchor="middle" fill={ctx.subtle}>{leaf + 1}</text>)}<text x={px} y={py} fill={ctx.subtle} fontSize={ctx.fs - 3}>Merge height</text></g>;
+  return <g fontFamily={ctx.font} fontSize={ctx.fs - 4}>{lines}{n <= 60 && order.map((leaf, i) => <text key={leaf} x={X(i)} y={py + ph + 12} textAnchor={named && n > 6 ? "end" : "middle"} transform={named && n > 6 ? `rotate(-30 ${X(i)} ${py + ph + 12})` : undefined} fill={ctx.subtle}>{named ? trunc(data.categories![leaf], 16) : leaf + 1}</text>)}<text x={px} y={py} fill={ctx.subtle} fontSize={ctx.fs - 3}>Merge height</text></g>;
+}
+
+/* ------------------------------------------------------------ click map */
+/**
+ * The image a click question showed, with what respondents did on it: a density layer (warm where clicks gather),
+ * the clicks themselves (first clicks ringed), and each area of interest outlined with the share of respondents
+ * who clicked in it. Everything is positioned in percentages of the image, the units the clicks are stored in.
+ * The image's proportions are read once it loads; until then, and when it cannot be loaded, the frame is 4:3 and
+ * the overlay still shows where on the stimulus the clicks fell.
+ */
+function ClickMap({ ctx, inner, data }: { ctx: Ctx; inner: { x: number; y: number; w: number; h: number }; data: ChartData }) {
+  const cm = data.clickmap;
+  const [ratio, setRatio] = React.useState<number | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const url = cm?.imageUrl;
+  React.useEffect(() => {
+    setRatio(null); setFailed(false);
+    if (!url || typeof window === "undefined") return;
+    const img = new window.Image();
+    img.onload = () => { if (img.naturalWidth > 0 && img.naturalHeight > 0) setRatio(img.naturalWidth / img.naturalHeight); };
+    img.onerror = () => setFailed(true);
+    img.src = url;
+  }, [url]);
+  if (!cm || !cm.clicks) return <Empty ctx={ctx} inner={inner} />;
+  const r = ratio ?? 4 / 3;
+  const availH = inner.h - 22;
+  const w = Math.min(inner.w, availH * r), h = w / r;
+  const x0 = inner.x + (inner.w - w) / 2, y0 = inner.y;
+  const X = (p: number) => x0 + (p / 100) * w, Y = (p: number) => y0 + (p / 100) * h;
+  const n = cm.grid.length, peak = Math.max(1, ...cm.grid.flat());
+  const cw = w / n, chh = h / n;
+  const dot = clamp(Math.min(w, h) / 90, 2, 5);
+  return (
+    <g fontFamily={ctx.font} fontSize={ctx.fs - 3} data-testid="click-map">
+      <rect x={x0} y={y0} width={w} height={h} fill={ctx.grid} />
+      {url && !failed && <image href={url} x={x0} y={y0} width={w} height={h} preserveAspectRatio="none" opacity={0.85} />}
+      {cm.grid.map((row, ri) => row.map((c, ci) => c > 0 && (
+        <rect key={`${ri}-${ci}`} data-testid="click-cell" x={x0 + ci * cw} y={y0 + ri * chh} width={cw + 0.5} height={chh + 0.5}
+          fill={`rgba(${Math.round(255)},${Math.round(200 - 170 * (c / peak))},0,${0.18 + 0.5 * (c / peak)})`} />
+      )))}
+      {cm.points.map((p, i) => <circle key={i} data-testid="click-point" cx={X(p.x)} cy={Y(p.y)} r={dot} fill="rgba(17,24,39,0.75)" stroke={p.first ? "#ffffff" : "none"} strokeWidth={p.first ? 1.5 : 0} />)}
+      {cm.areas.map((a) => (
+        <g key={a.code} data-testid={`click-area-${a.code}`}>
+          <rect x={X(a.x)} y={Y(a.y)} width={(a.w / 100) * w} height={(a.h / 100) * h} fill="none" stroke={ctx.colors[0]} strokeWidth={2} strokeDasharray="6 3" />
+          <rect x={X(a.x)} y={Y(a.y) - 1} width={Math.min((a.w / 100) * w, (trunc(a.label, 22).length + 7) * (ctx.fs - 3) * 0.6)} height={ctx.fs + 1} fill={ctx.colors[0]} />
+          <text x={X(a.x) + 4} y={Y(a.y) + ctx.fs - 4} fill={readableOn(ctx.colors[0])}>{trunc(a.label, 22)} {a.pct == null ? "" : `${a.pct}%`}</text>
+        </g>
+      ))}
+      <text x={inner.x} y={y0 + h + 16} fill={ctx.subtle}>
+        {cm.clicks} click{cm.clicks === 1 ? "" : "s"} from {cm.respondents} respondent{cm.respondents === 1 ? "" : "s"}{cm.sampled ? ` · ${cm.points.length} shown` : ""} · ringed = first click{failed ? " · the image could not be loaded" : ""}
+      </text>
+    </g>
+  );
 }
 
 /* ------------------------------------------------------------ word cloud */
