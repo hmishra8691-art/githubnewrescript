@@ -1,5 +1,5 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
-import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens } from "@rescript/engine";
+import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens, isDialQuestion, dialSamplesOf, treeResult } from "@rescript/engine";
 import type { FlagDraft, RuleContext } from "../types.js";
 
 /**
@@ -18,6 +18,8 @@ import type { FlagDraft, RuleContext } from "../types.js";
  *   media.rapid_taps        a burst of video reactions no viewer produces
  *   recording.empty         a recorded answer with nothing in it
  *   highlight.everything    nearly the whole passage of a Text Highlighter marked
+ *   media.flat_dial         a video watched through with the dial never moved (December 2026, P2)
+ *   tree.gave_up_unopened   a tree test given up without opening a single item (December 2026, P2)
  *
  * Grids of sorting gestures (card sorts, swipe decks, buckets) are `matrix_single` questions and are already read
  * by the straight-lining rules; they need nothing new.
@@ -293,6 +295,48 @@ function highlightRule(ctx: RuleContext, out: FlagDraft[]) {
   });
 }
 
+/* ------------------------------------------------------------ dial rating, tree test (P2) */
+
+function dialRule(ctx: RuleContext, out: FlagDraft[]) {
+  const id = "media.flat_dial";
+  if (!ctx.enabled(id)) return;
+  const min = ctx.param<number>(id, "minSamples");
+  const hit: { q: Question; n: number }[] = [];
+  for (const q of ctx.def.questions) {
+    if (!isDialQuestion(q) || !ctx.applies(id, q.id)) continue;
+    const s = dialSamplesOf(answered(ctx, q));
+    if (s.length >= min && s.every((x) => x.d === s[0].d)) hit.push({ q, n: s.length });
+  }
+  if (!hit.length) return;
+  out.push({
+    ruleId: id,
+    observed: hit.map((h) => `the dial never moved over ${h.n} recorded moments of ${h.q.code}`).join("; "),
+    expected: "at least one change of position",
+    explanation: "The video played with the dial left where it was, so the trace says nothing about how the respondent felt from moment to moment.",
+    questionIds: hit.map((h) => h.q.id),
+  });
+}
+
+function treeRule(ctx: RuleContext, out: FlagDraft[]) {
+  const id = "tree.gave_up_unopened";
+  if (!ctx.enabled(id)) return;
+  const need = ctx.param<number>(id, "minQuestions");
+  const hit: Question[] = [];
+  for (const q of ctx.def.questions) {
+    if (q.type !== "tree_test" || !ctx.applies(id, q.id)) continue;
+    const r = treeResult(q, answered(ctx, q));
+    if (r.answered && !r.stale && r.outcome === "gave_up" && r.clicks === 0) hit.push(q);
+  }
+  if (hit.length < need) return;
+  out.push({
+    ruleId: id,
+    observed: `gave up without opening any item in ${hit.map((q) => q.code).join(", ")}`,
+    expected: "at least one item of the menu opened before giving up",
+    explanation: "Giving up before looking anywhere is skipping the task, not failing to find the answer.",
+    questionIds: hit.map((q) => q.id),
+  });
+}
+
 export function interactiveRules(ctx: RuleContext): FlagDraft[] {
   const out: FlagDraft[] = [];
   rankingRule(ctx, out);
@@ -302,5 +346,7 @@ export function interactiveRules(ctx: RuleContext): FlagDraft[] {
   reactionRule(ctx, out);
   recordingRule(ctx, out);
   highlightRule(ctx, out);
+  dialRule(ctx, out);
+  treeRule(ctx, out);
   return out;
 }

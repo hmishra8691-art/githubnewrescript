@@ -1665,3 +1665,24 @@ img[data-rs-zoom="hover-magnifier"] { cursor: zoom-in; }
 /* ------------------------------------------------------------ timed stimulus (a five-second test) */
 .rs-stimulus-gone .rs-qmedia, .rs-stimulus-gone .rs-qtext :is(img, video, iframe, audio, picture, figure), .rs-stimulus-gone .rs-qhtml :is(img, video, iframe, audio, picture, figure), .rs-stimulus-gone .rs-qinstruction :is(img, video, iframe, audio, picture, figure) { display: none !important; }
 .rs-stimulus-note { display: block; margin: 6px 0 10px; padding: 8px 12px; border: 1px dashed var(--rs-border); border-radius: 8px; color: var(--rs-subtle); font-size: 13.5px; }
+
+/* ------------------------------------------------------------ tree test */
+.rs-tree-level { list-style: none; margin: 0; padding: 0 0 0 18px; }
+.rs-tree > .rs-tree-level { padding-left: 0; }
+.rs-tree-level li { margin: 4px 0; }
+.rs-tree-item { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; border: 1px solid var(--rs-border); border-radius: 8px; background: var(--rs-surface); font: inherit; font-size: 15px; cursor: pointer; text-align: left; }
+.rs-tree-item.open { border-color: var(--rs-primary); font-weight: 600; }
+.rs-tree-item.picked { background: color-mix(in srgb, var(--rs-primary) 14%, var(--rs-surface)); }
+.rs-tree-caret { width: 12px; color: var(--rs-subtle); }
+.rs-tree-here { margin-left: 8px; min-height: 44px; padding: 6px 14px; border-radius: 8px; border: 0; background: var(--rs-primary); color: var(--rs-on-primary, #fff); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.rs-tree-chosen { margin-left: 10px; font-size: 13.5px; font-weight: 600; color: var(--rs-primary); }
+.rs-tree-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; min-height: 36px; flex-wrap: wrap; }
+
+/* ------------------------------------------------------------ dial rating on a video */
+.rs-dial { margin-top: 10px; }
+.rs-dial-row { display: flex; align-items: center; gap: 12px; }
+.rs-dial-end { font-size: 13.5px; font-weight: 600; color: var(--rs-subtle); min-width: 56px; }
+.rs-dial-end:last-child { text-align: right; }
+.rs-dial-input { flex: 1; height: 44px; accent-color: var(--rs-primary); }
+.rs-dial-trace { display: block; width: 100%; height: 34px; margin-top: 6px; stroke: var(--rs-primary); stroke-width: 2; }
+.rs-dial-mid { stroke: var(--rs-border); stroke-width: 1; stroke-dasharray: 2 2; }

@@ -88,6 +88,7 @@ export function VariantSettings({ q, v, patch, patchSettings }: VariantSettingsP
 /* one import per family — each registers its own settings blocks and meta fields */
 import "./variantConfig/text";
 import "./variantConfig/highlight";
+import "./variantConfig/tree";
 import "./variantConfig/numeric";
 import "./variantConfig/list";
 import "./variantConfig/matrix";

@@ -312,6 +312,18 @@ export const RULES: RuleDef[] = [
     params: [p("share", "Share of the passage's words at or above this", lvl(0.95, 0.9, 0.85, 0.8)), p("minWords", "Only passages of at least this many words", lvl(15, 12, 12, 10), "words")],
   },
   {
+    id: "media.flat_dial", category: "interaction", title: "Dial never moved",
+    description: "In a dial rating of a video, the dial stayed at one position for the whole recorded trace.",
+    defaultSeverity: "medium", riskPoints: 10, qualityPenalty: 15, enabledIn: ALL,
+    params: [p("minSamples", "Only traces of at least this many recorded moments", lvl(30, 20, 15, 10), "moments")],
+  },
+  {
+    id: "tree.gave_up_unopened", category: "interaction", title: "Tree test given up without looking",
+    description: "A tree test was given up before a single item of the menu had been opened.",
+    defaultSeverity: "low", riskPoints: 6, qualityPenalty: 10, enabledIn: ALL,
+    params: [p("minQuestions", "Counts from this many tree tests", lvl(3, 2, 1, 1), "questions")],
+  },
+  {
     id: "pattern.low_entropy", category: "pattern", title: "Low response entropy",
     description: "Across all closed questions the same option position is chosen far more than chance.",
     defaultSeverity: "medium", riskPoints: 12, qualityPenalty: 18, enabledIn: ALL,

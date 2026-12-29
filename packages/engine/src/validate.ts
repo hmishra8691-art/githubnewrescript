@@ -23,6 +23,8 @@ import { videoCompleted, interviewAnswered, interviewProblems, requiresAudioAnsw
 import { isEmptyAnswer } from "./answers.js";
 import { highlightMarksOf, highlightNoneLabelOf, highlightNotesOf } from "./textHighlight.js";
 import { sortModeOf, sortProblems } from "./cardSort.js";
+import { treeResult, treeGiveUpLabelOf } from "./treeTest.js";
+import { withoutDialSamples, isDialQuestion } from "./dialRating.js";
 import { dontKnowEnabled, dontKnowKey } from "./dontKnow.js";
 import { escapeHtml, sanitizeHtml } from "./html.js";
 import { validationBounds } from "./scale.js";
@@ -560,7 +562,7 @@ export function validateQuestion(
    * (open text, numeric, date), so requiredness on those is untouched.
    */
   /* a Text Highlighter decides for itself what an answer is (marks, or "nothing stands out") and says how to give one — further down */
-  if (q.required && q.type !== "text_highlight" && isEmpty(value) && !hasNoAnswerableItems(q, ctx)) {
+  if (q.required && q.type !== "text_highlight" && q.type !== "tree_test" && isEmpty(value) && !hasNoAnswerableItems(q, ctx)) {
     push(uiText(ctx.ui, "required"));
   }
 
@@ -738,9 +740,11 @@ export function validateQuestion(
   }
 
   if (Array.isArray(value)) {
-    if (q.settings.minSelections != null && value.length < q.settings.minSelections && !isEmpty(value))
+    /* a dial trace on a video is not a number of selections (dialRating.ts) */
+    const picked = q.type === "media_timeline" ? withoutDialSamples(value).length : value.length;
+    if (q.settings.minSelections != null && picked < q.settings.minSelections && !isEmpty(value) && !isDialQuestion(q))
       push(uiText(ctx.ui, "min_selections", { n: q.settings.minSelections }));
-    if (q.settings.maxSelections != null && value.length > q.settings.maxSelections)
+    if (q.settings.maxSelections != null && picked > q.settings.maxSelections)
       push(uiText(ctx.ui, "max_selections", { n: q.settings.maxSelections }));
     /*
      * EXCLUSIVITY, CHECKED WHERE IT CANNOT BE BYPASSED.
@@ -1027,9 +1031,9 @@ export function validateQuestion(
   // media timeline / annotation: the count rules are the min/max selections
   if ((q.type === "media_timeline" || q.type === "annotation") && !isEmpty(value)) {
     const n = q.type === "media_timeline"
-      ? (Array.isArray(value) ? value.length : 0)
+      ? (Array.isArray(value) ? withoutDialSamples(value).length : 0)
       : (((value as { pins?: unknown[] }).pins?.length ?? 0) + ((value as { strokes?: unknown[] }).strokes?.length ?? 0));
-    if (q.settings.minSelections != null && n < q.settings.minSelections)
+    if (q.settings.minSelections != null && n < q.settings.minSelections && !isDialQuestion(q))
       push(`Please add at least ${q.settings.minSelections}.`);
     if (q.settings.maxSelections != null && n > q.settings.maxSelections)
       push(`Please add at most ${q.settings.maxSelections}.`);
@@ -1050,6 +1054,9 @@ export function validateQuestion(
       if (highlightNotesOf(q) === "required" && marks.some((m) => !m.note)) push("Please add a comment to each part you highlighted.");
     }
   }
+
+  /* a TREE TEST is answered by choosing a place in the tree, or by giving up (treeTest.ts) */
+  if (q.type === "tree_test" && q.required && !treeResult(q, value).answered) push(treeGiveUpLabelOf(q) ? `Please choose where you would look, or “${treeGiveUpLabelOf(q)}”.` : "Please choose where you would look.");
 
   /* an open or hybrid card sort: every pile the respondent made has a name, and every card sits in a pile that exists (cardSort.ts) */
   if (q.type === "matrix_single" && sortModeOf(q) !== "closed") for (const m of sortProblems(q, value)) push(m);
@@ -1153,7 +1160,8 @@ export function validateQuestion(
         // measured above, against the text rather than the markup
         && !(richTextValue != null && LENGTH_KINDS.includes(r.kind)),
     ),
-    value,
+    /* a dial trace is not a number of reactions (dialRating.ts) */
+    q.type === "media_timeline" && Array.isArray(value) ? withoutDialSamples(value) : value,
     ctx,
     (m, sev) => push(m, { severity: sev }),
   );

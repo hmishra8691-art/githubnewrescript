@@ -6,7 +6,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 ## Base types
 
-41 base types. The response model says what the stored answer is; the export columns follow from it (see *Data and exports*).
+42 base types. The response model says what the stored answer is; the export columns follow from it (see *Data and exports*).
 
 | type | label | category | response model | features |
 |---|---|---|---|---|
@@ -44,6 +44,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 | `maxdiff_task` | MaxDiff tasks | special | `tasks` | design |
 | `annotation` | Image annotation | media | `coordinates` | — |
 | `media_timeline` | Media timeline reactions | media | `coordinates` | options |
+| `tree_test` | Tree test (a path through a menu tree) | special | `coordinates` | — |
 | `text_highlight` | Text highlighter (marked words, tags, comments) | text | `coordinates` | options |
 | `upload` | File upload | media | `media` | — |
 | `repeating_group` | Repeating form | text | `fields` | rows |
@@ -54,7 +55,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 ## Variants by family
 
-180 variants in 31 families. *retired → X* means the variant is hidden from the picker but still renders (use X for new questions); *preset of X* means it is X with defaults applied; *withdrawn* means it can no longer be chosen for a new question, while every question that already has it keeps working unchanged.
+181 variants in 31 families. *retired → X* means the variant is hidden from the picker but still renders (use X for new questions); *preset of X* means it is X with defaults applied; *withdrawn* means it can no longer be chosen for a new question, while every question that already has it keeps working unchanged.
 
 ### Single Select (`single_select`)
 
@@ -364,6 +365,7 @@ Every question in a ReScript definition has a `type` (the base type, which decid
 
 | variant | name | base type | capabilities | validations | notes |
 |---|---|---|---|---|---|
+| `experimental.tree_test` | Tree Test | `tree_test` | — | required | renderer treetest |
 | `experimental.attention_check` | Attention Check | `single_select` | options, randomization | required, custom_expression | renderer attention |
 | `experimental.reaction_time` | Reaction-Time / Implicit Association | `matrix_single` | options, rows, randomization | required | renderer iat |
 | `experimental.ab` | A/B / Multivariate Experiment | `experiment` | — | — | renderer experiment |

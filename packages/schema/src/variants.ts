@@ -2738,6 +2738,20 @@ export const QUESTION_VARIANTS: QuestionVariantDef[] = [
   }),
 
   /* ---------------------------------------------------------- EXPERIMENTAL */
+  /**
+   * TREE TESTING (December 2026 audit, P2). The respondent is given a task and a text-only menu tree and clicks down
+   * to where they would look. Its own base type: the answer is a path through a tree, which nothing else stores,
+   * and its results — success, directness, first click, time — are its own (engine treeTest.ts).
+   */
+  stable(F.experimental, "tree_test", "Tree Test", "Give a task and a menu tree; see whether people find the right place, how directly, and where they start.", {
+    baseType: "tree_test", renderer: "treetest", responseModel: "coordinates",
+    capabilities: [], validations: ["required"],
+    defaults: {
+      settings: { tree: "Shop\n  Clothing\n  Shoes\n  Sale\nHelp\n  Delivery\n  Returns\n  Contact us\nAbout us", treeTargets: ["2.2"] },
+      text: "Where would you look to find out how to send an item back?",
+      instruction: "Open the menu items to get to where you would expect to find it, then choose “I'd find it here”.",
+    },
+  }),
   stable(F.experimental, "attention_check", "Attention Check", "Trap question with expected answer.", {
     baseType: "single_select", renderer: "attention", responseModel: "single_choice",
     capabilities: ["options", "randomization"], validations: VAL_SINGLE,
@@ -3025,7 +3039,7 @@ export function responseModelOf(baseType: string): ResponseModel {
     case "ranking": case "image_ranking": return "rank_order";
     case "allocation": return "allocation";
     case "conjoint_task": case "maxdiff_task": case "acbc_task": return "tasks";
-    case "hotspot": case "annotation": case "media_timeline": case "text_highlight": return "coordinates";
+    case "hotspot": case "annotation": case "media_timeline": case "text_highlight": case "tree_test": return "coordinates";
     case "upload": return "media";
     case "geo": return "geo";
     case "video_interview": return "interview";

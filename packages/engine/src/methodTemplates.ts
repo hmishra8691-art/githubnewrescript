@@ -2,6 +2,7 @@ import type { FlowNode, PlannedTest, SurveyDefinition } from "@rescript/schema";
 import { AnalysisPlan, Question } from "@rescript/schema";
 import type { IdMinter } from "./questionOps.js";
 import { randomizerOrderVariable } from "./displayOrder.js";
+import { qSortDistribution, qSortLabels } from "./bucketRules.js";
 
 /**
  * RESEARCH-METHOD TEMPLATES (S5c, 2026-11-01) — a complete, programmed block for a named method, with the
@@ -51,11 +52,26 @@ import { randomizerOrderVariable } from "./displayOrder.js";
  *                        both, plus (importance: true) KANO_IMP, a 5-point importance grid. Plan: kano (Berger's
  *                        evaluation table, category shares, Better / Worse).
  *
+ *   q_sort               a Q-sort (December 2026 audit, P2): QSORT, a Drag into Buckets question over the statements
+ *                        (statements, 5–60 — required, never invented) with `piles` piles (odd, 5–13; default 9
+ *                        or fewer for a short list) scored −k … +k, each with a capacity from the conventional
+ *                        flattened bell (bucketRules.qSortDistribution) and bucketExact — the respondent cannot
+ *                        finish until every pile holds exactly its number. Plan: the mean pile score of each
+ *                        statement. NOT added: the by-person factor analysis a full Q study ends in.
+ *
+ *   sentence_completion  projective completion: one open end per stem (stems, 2–15 — required), each shown as
+ *                        "Finish this sentence in your own words: <stem> …", one to a page, in random order.
+ *                        Plan: text_themes over the completions.
+ *
+ *   word_association     projective association: for each stimulus (stimuli, 2–12 — required) the first three
+ *                        words that come to mind, in three short boxes (a text list), one stimulus to a page, in
+ *                        random order. Plan: text_themes over each stimulus's words.
+ *
  * Variable names are fixed per template (PSM_TOO_CHEAP, …) so the plan can name them; a survey that already has
  * one of them is refused with the clash named — pass `prefix` ("A_" → A_PSM_TOO_CHEAP) to add a second copy.
  */
 
-export const METHOD_TEMPLATE_KEYS = ["pricing_psm", "price_ladder", "sequential_monadic", "iat", "shelf_test", "brand_funnel", "ad_test", "kano"] as const;
+export const METHOD_TEMPLATE_KEYS = ["pricing_psm", "price_ladder", "sequential_monadic", "iat", "shelf_test", "brand_funnel", "ad_test", "kano", "q_sort", "sentence_completion", "word_association"] as const;
 export type MethodTemplateKey = (typeof METHOD_TEMPLATE_KEYS)[number];
 
 export type MethodTemplateAction = {
@@ -91,6 +107,15 @@ export type MethodTemplateAction = {
   /** kano: the features (2–20), and whether to add the importance grid (default false) */
   features?: string[];
   importance?: boolean;
+  /** q_sort: the statements (5–60), the number of piles (odd, 5–13) and the two end labels */
+  statements?: string[];
+  piles?: number;
+  lowLabel?: string;
+  highLabel?: string;
+  /** sentence_completion: the sentence stems (2–15) */
+  stems?: string[];
+  /** word_association: the stimulus words or names (2–12) */
+  stimuli?: string[];
   /** prepended to every code and variable name — for a second copy of a template */
   prefix?: string;
   /** add the plan items (default true) */
@@ -163,6 +188,23 @@ export function coerceMethodTemplateAction(o: Record<string, unknown>): MethodTe
     a.features = fs;
   }
   if (typeof o.importance === "boolean") a.importance = o.importance;
+  const list = (v: unknown, what: string, min: number, max: number, len: number): string[] | string => {
+    const xs = Array.isArray(v) ? v.map((x) => str(x, len)).filter((x): x is string => !!x) : [];
+    return xs.length < min || xs.length > max || new Set(xs.map((x) => x.toLowerCase())).size !== xs.length ? `add_method_template ${what} must be ${min}–${max} different entries` : xs;
+  };
+  for (const [k, min, max, len] of [["statements", 5, 60, 300], ["stems", 2, 15, 200], ["stimuli", 2, 12, 80]] as const) {
+    if (o[k] === undefined) continue;
+    const r = list(o[k], k, min, max, len);
+    if (typeof r === "string") return r;
+    a[k] = r;
+  }
+  if (o.piles !== undefined) { const n = Number(o.piles); if (!Number.isInteger(n) || n < 5 || n > 13 || n % 2 === 0) return "add_method_template piles must be an odd number from 5 to 13"; a.piles = n; }
+  const low = str(o.lowLabel, 60); if (low) a.lowLabel = low;
+  const high = str(o.highLabel, 60); if (high) a.highLabel = high;
+  if (a.template === "q_sort" && !a.statements) return "add_method_template q_sort needs statements — the 5–60 statements to sort (ask for them; never invent them)";
+  if (a.template === "q_sort" && a.piles && a.statements && a.statements.length < a.piles) return "add_method_template q_sort needs at least as many statements as piles";
+  if (a.template === "sentence_completion" && !a.stems) return "add_method_template sentence_completion needs stems — the 2–15 sentence beginnings to finish (ask for them; never invent them)";
+  if (a.template === "word_association" && !a.stimuli) return "add_method_template word_association needs stimuli — the 2–12 words or names to respond to (ask for them; never invent them)";
   if (a.template === "kano" && !a.features) return "add_method_template kano needs features — the 2–20 features to classify (ask for them; never invent them)";
   if (a.template === "shelf_test" && !a.imageUrl) return "add_method_template shelf_test needs imageUrl — the shelf photo (ask for it; never invent one)";
   if (o.plan === false) a.plan = false;
@@ -330,6 +372,57 @@ export function methodTemplateFragment(a: Omit<MethodTemplateAction, "op">, ids:
         block: { type: "block", id: ids("b"), title: "Kano model", children: [page("If it has the feature", [func]), page("If it does not have the feature", [dysf]), ...(imp.length ? [page("Importance", imp)] : [])] } as FlowNode,
         tests: [{ method: "kano", variables: [`${P}KANO_FUNC`, `${P}KANO_DYSF`, ...(imp.length ? [`${P}KANO_IMP`] : [])], priority: 1, tier: "essential", hypotheses: [], reason: "Kano classification of each feature (must-be, one-dimensional, attractive, indifferent) with Better / Worse coefficients" }],
         notes: ["The functional and dysfunctional grids share the feature rows (f1…fn) — keep them in step if you edit one; the Kano analysis pairs them by row code."],
+      };
+    }
+    case "q_sort": {
+      const statements = a.statements ?? [];
+      const n = statements.length;
+      const piles = a.piles ?? (n >= 25 ? 9 : n >= 12 ? 7 : 5);
+      const caps = qSortDistribution(n, piles);
+      const sort = q("QSORT", "matrix_single", `Please sort these statements about ${product} by how much you agree with each.`, {
+        variant: "dragdrop.buckets",
+        instruction: `Each pile takes a fixed number of statements — the number is shown on it. Start with the ones you feel most strongly about, at either end, and work towards the middle.`,
+        rows: statements.map((label, i) => ({ code: `s${i + 1}`, label })),
+        options: qSortLabels(piles, a.lowLabel, a.highLabel).map((o, i) => ({ ...o, meta: { capacity: caps[i] } })),
+        settings: { bucketExact: true, bucketFull: "prevent", columnsLayout: Math.min(piles, 5) },
+        randomization: { enabled: true, scope: "rows", method: "shuffle" },
+      });
+      return {
+        title: `Q-sort of ${n} statements over ${piles} piles (${caps.join(" ")})`,
+        questions: [sort],
+        block: { type: "block", id: ids("b"), title: "Q-sort", children: [page("Sort the statements", [sort])] } as FlowNode,
+        tests: [{ method: "mean", variables: statements.map((_, i) => `${P}QSORT_s${i + 1}`), priority: 1, tier: "essential", hypotheses: [], reason: "mean pile score of each statement (−k most disagree … +k most agree)" }],
+        notes: [
+          `The piles hold ${caps.join(", ")} statements. If you add or remove a statement, change the pile capacities so they still add up (Bucket rules → Q-sort).`,
+          "The by-person factor analysis a full Q-methodology study ends in is not built into Analytics — export the data file for it.",
+        ],
+      };
+    }
+    case "sentence_completion": {
+      const stems = a.stems ?? [];
+      const qs = stems.map((stem, i) => q(`COMPLETE_${i + 1}`, "open_text", `Finish this sentence in your own words:<br><strong>${stem.replace(/[.…\s]+$/, "")} …</strong>`, { instruction: "There are no right or wrong answers — write the first thing that comes to mind." }));
+      const pages = qs.map((x, i) => page(`Sentence ${i + 1}`, [x]));
+      return {
+        title: `Sentence completion (${stems.length} stems)`,
+        questions: qs,
+        block: { type: "block", id: ids("b"), title: "Sentence completion", children: [{ type: "randomizer", id: ids("r"), title: "Sentences in random order", children: pages } as unknown as FlowNode] } as FlowNode,
+        tests: [{ method: "text_themes", variables: qs.map((x) => String(x.variableName)), priority: 1, tier: "essential", hypotheses: [], reason: "themes in how each sentence was finished" }],
+        notes: ["The sentences are shown one to a page in random order, so no completion is primed by the same sentence every time."],
+      };
+    }
+    case "word_association": {
+      const stimuli = a.stimuli ?? [];
+      const qs = stimuli.map((word, i) => q(`ASSOC_${i + 1}`, "text_list", `What are the first three words that come to mind when you think of <strong>${word}</strong>?`, {
+        instruction: "Don't think about it for long — the first words are the ones we want.",
+        rows: [1, 2, 3].map((k) => ({ code: `w${k}`, label: `Word ${k}`, required: k === 1 })),
+      }));
+      const pages = qs.map((x, i) => page(`Association ${i + 1}`, [x]));
+      return {
+        title: `Word association (${stimuli.length} stimuli, three words each)`,
+        questions: qs,
+        block: { type: "block", id: ids("b"), title: "Word association", children: [{ type: "randomizer", id: ids("r"), title: "Stimuli in random order", children: pages } as unknown as FlowNode] } as FlowNode,
+        tests: [{ method: "text_themes", variables: qs.map((x) => String(x.variableName)), priority: 1, tier: "essential", hypotheses: [], reason: "the words each stimulus brings to mind" }],
+        notes: ["Only the first word is required; the stimuli are shown one to a page in random order."],
       };
     }
     case "ad_test": {

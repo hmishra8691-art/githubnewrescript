@@ -13,6 +13,8 @@ import { shelfParadataKeys } from "./shelf.js";
 import { clickAreasOf, clickTagsOf, clickTargetOf, OUTSIDE_AREA } from "./clickAreas.js";
 import { highlightTagsOf, passageTokens, MAX_HIGHLIGHT_SENTENCES } from "./textHighlight.js";
 import { sortModeOf } from "./cardSort.js";
+import { treeOf, treeTargetsOf, TREE_OUTCOME_LABELS } from "./treeTest.js";
+import { isDialQuestion } from "./dialRating.js";
 import {
   directChildLoops, directQuestionIdsInLoop, loopNodes, loopVariableNames, maxLoopIterations,
   possibleLoopItems, type LoopFlowNode,
@@ -563,6 +565,25 @@ export function questionVariables(
         notes: "Pins as {x,y,comment} percentages and strokes as point lists." });
       break;
     }
+    case "tree_test": {
+      /* the columns `treeColumns` writes (treeTest.ts) */
+      const tree = treeOf(q);
+      const hasTargets = treeTargetsOf(q, tree).length > 0;
+      const yn = (yes: string, no: string) => ({ valueCodes: [0, 1], valueLabels: { 0: no, 1: yes } });
+      push({ name: `${q.variableName}_STALE`, label: `${q.code} — answered against an earlier tree`, dataType: "numeric", ...yn("Earlier tree", "Current tree") });
+      push({ name: `${q.variableName}_OUTCOME`, label: `${q.code} — outcome`, dataType: "text", valueCodes: Object.keys(TREE_OUTCOME_LABELS), valueLabels: { ...TREE_OUTCOME_LABELS } });
+      if (hasTargets) {
+        push({ name: `${q.variableName}_SUCCESS`, label: `${q.code} — found a right place`, dataType: "numeric", ...yn("Success", "Failure or gave up") });
+        push({ name: `${q.variableName}_FIRST_OK`, label: `${q.code} — first click on the way to a right place`, dataType: "numeric", ...yn("Right start", "Wrong start") });
+      }
+      push({ name: `${q.variableName}_DIRECT`, label: `${q.code} — went straight there`, dataType: "numeric", ...yn("Direct", "With a detour, or gave up") });
+      push({ name: `${q.variableName}_CHOSEN`, label: `${q.code} — where they said they would look`, dataType: "text" });
+      push({ name: `${q.variableName}_FIRST`, label: `${q.code} — top-level item clicked first`, dataType: "text", valueCodes: tree.roots.map((id) => tree.byId.get(id)!.label), valueLabels: {} });
+      push({ name: `${q.variableName}_CLICKS`, label: `${q.code} — items opened`, dataType: "numeric" });
+      push({ name: `${q.variableName}_SECONDS`, label: `${q.code} — seconds to answer`, dataType: "numeric" });
+      push({ name: `${q.variableName}_PATH`, label: `${q.code} — items opened, in order (ids)`, dataType: "text" });
+      break;
+    }
     case "text_highlight": {
       /* the columns `highlightColumns` writes (textHighlight.ts) — counts, the marked words, the comments, a flag per sentence */
       const passage = passageTokens(q);
@@ -581,7 +602,14 @@ export function questionVariables(
     case "media_timeline": {
       push({ name: `${q.variableName}_N`, label: `${q.code} — number of reactions`, dataType: "numeric" });
       push({ name: `${q.variableName}_JSON`, label: `${q.code} — reactions (JSON)`, dataType: "text",
-        notes: "Each reaction is {t: seconds, code} — code is the option chosen, or 1 for a plain tap." });
+        notes: "Each reaction is {t: seconds, code} — code is the option chosen, or 1 for a plain tap. In dial mode each entry is {t: seconds, d: dial position 0–100}." });
+      if (isDialQuestion(q)) {
+        push({ name: `${q.variableName}_DIAL_N`, label: `${q.code} — dial positions recorded`, dataType: "numeric" });
+        push({ name: `${q.variableName}_DIAL_MEAN`, label: `${q.code} — mean dial position (0–100)`, dataType: "numeric" });
+        push({ name: `${q.variableName}_DIAL_MIN`, label: `${q.code} — lowest dial position`, dataType: "numeric" });
+        push({ name: `${q.variableName}_DIAL_MAX`, label: `${q.code} — highest dial position`, dataType: "numeric" });
+        push({ name: `${q.variableName}_DIAL_MOVES`, label: `${q.code} — times the dial changed`, dataType: "numeric" });
+      }
       for (const o of q.options ?? []) {
         push({ name: `${q.variableName}_${o.code}_N`, label: `${q.code} — ${strip(o.label)} count`, dataType: "numeric" });
       }

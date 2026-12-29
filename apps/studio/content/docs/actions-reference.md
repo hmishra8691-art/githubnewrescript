@@ -291,6 +291,15 @@ export type MethodTemplateAction = {
   /** kano: the features (2–20), and whether to add the importance grid (default false) */
   features?: string[];
   importance?: boolean;
+  /** q_sort: the statements (5–60), the number of piles (odd, 5–13) and the two end labels */
+  statements?: string[];
+  piles?: number;
+  lowLabel?: string;
+  highLabel?: string;
+  /** sentence_completion: the sentence stems (2–15) */
+  stems?: string[];
+  /** word_association: the stimulus words or names (2–12) */
+  stimuli?: string[];
   /** prepended to every code and variable name — for a second copy of a template */
   prefix?: string;
   /** add the plan items (default true) */
@@ -507,6 +516,7 @@ export const ACTION_TYPES: Record<string, string> = {
   image_select: "single_select.image", image_choice: "single_select.image", image_multi_select: "multi_select.image", image_ranking: "ranking.image",
   hotspot: "hotspot.click", heatmap: "hotspot.click", annotation: "image.annotation", image_annotation: "image.annotation",
   media_timeline: "media.video_timeline", video_timeline: "media.video_timeline",
+  tree_test: "experimental.tree_test", tree_testing: "experimental.tree_test", navigation_test: "experimental.tree_test",
   text_highlight: "text.highlighter", text_highlighter: "text.highlighter", highlighter: "text.highlighter", text_tagging: "text.highlighter", text_annotation: "text.highlighter",
   calculated: "calculated.value", calculation: "calculated.value", embedded_data: "content.embedded", embedded: "content.embedded",
   conjoint_task: "conjoint.cbc", conjoint: "conjoint.cbc", cbc: "conjoint.cbc", maxdiff_task: "maxdiff.best_worst", best_worst: "maxdiff.best_worst",

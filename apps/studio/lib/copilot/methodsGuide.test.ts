@@ -42,6 +42,9 @@ test("the brief's three requests: MaxDiff and CBC get the methods guide, LEAST L
   for (const m of no) assert.ok(!methodsIntent(m), m);
   assert.ok(copilotUserPrompt({ ...base, message: BRIEF[0], methods: true }).includes("METHODS GUIDE"));
   assert.ok(!copilotUserPrompt({ ...base, message: "make Q7 a 5-point scale" }).includes("METHODS GUIDE"), "sent only when the request needs it");
+  /* December 2026, P2: the Q-sort and the projective templates bring the guide with them */
+  for (const m of ["add a Q-sort of these ten statements", "a sentence completion block about the bank", "word association for our three brands", "some projective questions"]) assert.ok(methodsIntent(m), m);
+  assert.ok(COPILOT_METHODS_GUIDE.includes("q_sort = ") && COPILOT_METHODS_GUIDE.includes("word_association = "));
 });
 
 test("sizes and caching: the system prompt is unchanged and under its cap; the guide is small and rides in the cached prefix", () => {
@@ -51,7 +54,8 @@ test("sizes and caching: the system prompt is unchanged and under its cap; the g
   /* 2026-11-10: + MaxDiff task opt-outs (was < 10,000) */
   /* 2026-11-22: + "essentials given → build now" (the live eval's model asked first on a fully specified CBC) (was < 10,200) */
   /* 2026-11-28: + a worked "attributes given → build" example (the live eval asked for the product category again) (was < 10,300) */
-  assert.ok(COPILOT_METHODS_GUIDE.length < 10_450, `methods guide ${COPILOT_METHODS_GUIDE.length}`);
+  /* 2026-12-29: + the q_sort, sentence_completion and word_association templates, one clause each (was < 10,450) */
+  assert.ok(COPILOT_METHODS_GUIDE.length < 10_750, `methods guide ${COPILOT_METHODS_GUIDE.length}`);
   assert.ok(COPILOT_LIST_FILL_GUIDE.length < 4_200, `List Fill guide ${COPILOT_LIST_FILL_GUIDE.length}`);
   const prompt = copilotUserPrompt({ ...base, message: BRIEF[0], methods: true, listFill: true });
   const [system, user] = copilotCall(prompt);
