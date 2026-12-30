@@ -8,6 +8,8 @@ import {
 import { clearSessionCookie, loadPolicies, sessionIdFrom, type AccessPolicies } from "./authServer";
 import { decideProjectGate, type AccessRow, type MemberRow } from "./projectAccess";
 import { draftWriteVerdict } from "@rescript/engine";
+import { rateLimitByUser } from "./rateLimit";
+import { expensiveBucketFor, tooManyWorkMessage } from "./rateLimitRules";
 import { clientDb, platformDb, surveyDb, type Db } from "./db";
 import { AUDIT_FAILURE_TAG, addressHashOf, sourceOf, writeAuditRow } from "./auditWrite";
 import { auditFailureMail, newOpsAlertState, opsAlertAddress, opsAlertDecision } from "./opsAlert";
@@ -98,8 +100,26 @@ export function isFailure<T>(v: T | GuardFailure): v is GuardFailure {
  * endpoint, which is the client saying "someone is here".
  */
 export async function requireUser(req: NextRequest): Promise<AuthedUser | GuardFailure> {
-  return userForSession(sessionIdFrom(req));
+  const user = await userForSession(sessionIdFrom(req));
+  if ("response" in user) return user;
+  /*
+   * EXPENSIVE WORK IS COUNTED PER ACCOUNT (audit 2026-12-30, gap 15; the buckets are in rateLimitRules.ts). Here,
+   * because every signed-in route passes through here: a route added under one of those paths is covered without
+   * anyone remembering to. Once per request (the project guards call this function too), and a count that cannot
+   * be taken allows the request. STUDIO_WORK_LIMITS=off switches it off.
+   */
+  const bucket = process.env.STUDIO_WORK_LIMITS === "off" ? null : expensiveBucketFor(req.method, req.nextUrl.pathname);
+  if (bucket && !workCounted.has(req)) {
+    workCounted.add(req);
+    const verdict = await rateLimitByUser(user.userId, bucket);
+    if (!verdict.allowed) {
+      console.warn("[rescript:rate] an account reached a work limit", { bucket: bucket.bucket, retryAfterSeconds: verdict.retryAfterSeconds });
+      return { response: NextResponse.json({ error: tooManyWorkMessage(verdict.retryAfterSeconds), code: "rate_limited" }, { status: 429, headers: { "retry-after": String(verdict.retryAfterSeconds), "cache-control": "no-store" } }) };
+    }
+  }
+  return user;
 }
+const workCounted = new WeakSet<object>();
 
 /**
  * The same check, for a caller that has the session id rather than a request.

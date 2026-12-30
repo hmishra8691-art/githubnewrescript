@@ -4,7 +4,7 @@ import { purgeSessionMedia, type MediaDb } from "@rescript/media";
 import { customerDb } from "@/lib/db";
 import { audit, isFailure, requireProject } from "@/lib/guard";
 import { recountQuotas } from "@/lib/quotaRecount";
-import { eraseRespondent, findErasure, fingerprint, normaliseIdentifier, type ErasureDeps, type ErasureIdentifier } from "@/lib/erasureCore";
+import { eraseRespondent, findErasure, fingerprint, missingTable, normaliseIdentifier, type ErasureDeps, type ErasureIdentifier } from "@/lib/erasureCore";
 
 export const dynamic = "force-dynamic";
 
@@ -52,10 +52,24 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     purgeMedia: (sessions) => purgeSessionMedia(db as unknown as MediaDb, sessions),
     deleteWhere: async (table, col, values) => {
       let q = db.from(table).delete({ count: "exact" }).in(col, values);
-      if (table !== "vendor_participant_mappings") q = q.eq("survey_id", surveyId);
-      else if (gate.survey.customer_id) q = q.eq("customer_id", gate.survey.customer_id);
+      if (table === "vendor_participant_mappings") { if (gate.survey.customer_id) q = q.eq("customer_id", gate.survey.customer_id); }
+      else if (table === "quota_holds") {
+        /*
+         * quota_holds has no survey_id (it is keyed by session and recruitment project), so the survey filter below
+         * made the database refuse the delete with "column … does not exist" — which the old error test took for a
+         * missing table and reported as "0 removed". A respondent who arrived through the recruitment exchange kept
+         * their hold, and the erasure could never verify (found 2026-12-30 by running this route against a real
+         * database). The hold is scoped through the survey's recruitment projects instead.
+         */
+        const { data: projects, error: pErr } = await db.from("recruitment_projects").select("id").eq("survey_id", surveyId);
+        if (pErr) { if (missingTable(pErr.message)) return 0; throw new Error(`recruitment_projects: ${pErr.message}`); }
+        const projectIds = ((projects ?? []) as { id: string }[]).map((p) => p.id);
+        if (!projectIds.length) return 0;
+        q = q.in("recruitment_project_id", projectIds);
+      } else q = q.eq("survey_id", surveyId);
       const { count, error } = await q;
-      if (error && !/does not exist|schema cache/i.test(error.message)) throw new Error(`${table}: ${error.message}`);
+      /* only a table that is not there may be skipped; a column that is not there is a fault in this code and must be heard */
+      if (error && !missingTable(error.message)) throw new Error(`${table}: ${error.message}`);
       return count ?? 0;
     },
     purgeResponses: async (ids) => {
@@ -67,7 +81,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
     },
     countWhere: async (table, col, values) => {
       const { count, error } = await db.from(table).select("*", { count: "exact", head: true }).in(col, values);
-      if (error) { if (/does not exist|schema cache/i.test(error.message)) return 0; throw new Error(`${table}: ${error.message}`); }
+      if (error) { if (missingTable(error.message)) return 0; throw new Error(`${table}: ${error.message}`); }
       return count ?? 0;
     },
     exportsBefore: async () => {
