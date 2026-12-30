@@ -220,6 +220,7 @@ their expiry, uploads, the import routes with hostile files, and the AI routes w
 survey text. Findings go through SECURITY.md's table.
 
 ## 9. Not in place yet
+## 8. Not in place yet
 
 | Missing | Why it matters |
 | --- | --- |
