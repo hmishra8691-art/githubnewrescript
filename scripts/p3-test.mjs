@@ -326,6 +326,20 @@ console.log("\nWEBSITE TASK");
   await page.click(`[data-qid="${wq.id}"]`);
   await page.waitForSelector('[data-testid="site-settings"]');
   assert.match(await page.textContent('[data-testid="site-problems"]'), /give the address of the website/);
+  {
+    /* before an address is set: nothing to open, and a required question is still answerable by giving up */
+    const pe = await h.preview([wq.id], (d) => { d.questions.find((x) => x.id === wq.id).required = true; });
+    await pe.waitForSelector(`[data-qid="${wq.id}"] [data-testid="rs-site-empty"]`);
+    assert.equal(await pe.$(`[data-qid="${wq.id}"] [data-testid="rs-site-open"]`), null);
+    await pe.click(`[data-qid="${wq.id}"] [data-testid="rs-site-giveup"]`);
+    await pe.waitForTimeout(150);
+    assert.equal((await h.answerOf(pe, wq.id)).outcome, "gave_up");
+    await pe.close();
+    await h.goTab("Questions");
+    await page.click(`[data-qid="${wq.id}"]`);
+    await page.waitForSelector('[data-testid="site-settings"]');
+    ok("with no address yet the respondent sees there is nothing to open and can still answer “I couldn't do it”");
+  }
   await page.fill('[data-testid="site-url"]', "http://shop.test/");
   await page.waitForSelector('[data-testid="site-url-bad"]');
   await page.fill('[data-testid="site-url"]', "https://shop.test/");
