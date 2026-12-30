@@ -33,6 +33,8 @@ const METHOD_KIND: Record<AnalysisMethod, AnalysisKind> = {
   conjoint_utilities: "conjoint", maxdiff_scores: "maxdiff", turf: "turf", driver_analysis: "regression", text_themes: "text",
   ranking_scores: "ranking", allocation_shares: "allocation", pricing: "pricing", brand_funnel: "brand", sequential_monadic: "sequential_monadic", iat_dscore: "iat", shelf_share: "shelf", kano: "kano",
   hb: "hb", latent_class: "lca", sem: "sem",
+  /* December 2026: the task types — the analysis kind has the method's own name; its variables are the task questions */
+  tree_test: "tree_test", prototype_test: "prototype_test", site_task: "site_task", journey_map: "journey_map",
 };
 
 /**

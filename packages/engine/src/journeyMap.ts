@@ -1,4 +1,5 @@
 import type { Question } from "@rescript/schema";
+import { taskText } from "./taskWords.js";
 
 /**
  * JOURNEY MAP (December 2026 audit, P3) — how an experience felt, stage by stage.
@@ -62,17 +63,22 @@ export function journeyAnswerOf(q: Q, value: unknown): JourneyAnswer {
 export const journeyStageDone = (st: JourneyStage | undefined): boolean => !!st && (st.na === true || st.s != null);
 
 /** what stops the answer being submitted, in the respondent's words */
-export function journeyProblems(q: Q & Pick<Question, "required">, value: unknown): string[] {
+export function journeyProblems(q: Q & Pick<Question, "required">, value: unknown, ui?: Record<string, string>): string[] {
   const a = journeyAnswerOf(q, value);
   const stages = journeyStagesOf(q), notes = journeyNotesOf(q);
   const touched = Object.keys(a).length > 0;
   if (!touched && !q.required) return [];
   const out: string[] = [];
+  const named = (xs: { label: string }[]) => xs.map((m) => `“${m.label}”`).join(", ");
   const missing = stages.filter((st) => !journeyStageDone(a[st.code]));
-  if (q.required && missing.length) out.push(missing.length === stages.length ? "Please say how each stage felt." : `Please say how ${missing.length === 1 ? `“${missing[0].label}”` : `these stages`} felt${missing.length > 1 ? `: ${missing.map((m) => m.label).join(", ")}` : ""}${journeySkipAllowed(q) ? " — or mark what you did not go through" : ""}.`);
-  if (q.required && stages.length && stages.every((st) => a[st.code]?.na)) out.push("Please score at least one stage you went through.");
+  if (q.required && missing.length) {
+    /* each case is a whole sentence of its own, so a translation never has to be assembled from halves */
+    const main = missing.length === stages.length ? taskText(ui, "journey_required_all") : missing.length === 1 ? taskText(ui, "journey_required_one", { stage: missing[0].label }) : taskText(ui, "journey_required_some", { stages: named(missing) });
+    out.push(journeySkipAllowed(q) && missing.length < stages.length ? `${main} ${taskText(ui, "journey_or_skip", { skip: taskText(ui, "journey_skip") })}` : main);
+  }
+  if (q.required && stages.length && stages.every((st) => a[st.code]?.na)) out.push(taskText(ui, "journey_one_scored"));
   const needNote = stages.filter((st) => { const x = a[st.code]; return x && x.s != null && !x.note && (notes === "required" || (notes === "low" && x.s < 0)); });
-  if (needNote.length) out.push(notes === "low" ? `Please say what went wrong at ${needNote.map((m) => `“${m.label}”`).join(", ")}.` : `Please add a few words about ${needNote.map((m) => `“${m.label}”`).join(", ")}.`);
+  if (needNote.length) out.push(taskText(ui, notes === "low" ? "journey_note_missing_low" : "journey_note_missing", { stages: named(needNote) }));
   return out;
 }
 

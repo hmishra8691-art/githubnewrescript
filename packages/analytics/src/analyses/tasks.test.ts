@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SurveyDefinition } from "@rescript/schema";
-import { prototypeOf } from "@rescript/engine";
-import { buildDataset, type AnalyticsRow } from "../dataset.js";
+import { prototypeOf, buildAnalysisFramework } from "@rescript/engine";
+import { plannedAnalyses } from "../planBridge.js";
+import { analysisReadiness } from "../planCheck.js";
+import { buildDataset, variableMetadata, type AnalyticsRow } from "../dataset.js";
 import { runAnalysis } from "./index.js";
 import { adviseChart } from "../questionChart.js";
 import type { AnalysisDefinition } from "../types.js";
@@ -140,4 +142,19 @@ test("each analysis refuses a question of another kind", () => {
   assert.match(runAnalysis(D("journey_map", ["P"]), ds).warnings.join(" "), /needs a Journey Map question/);
   assert.match(runAnalysis(D("prototype_test", ["J"]), ds).warnings.join(" "), /needs a Prototype Test question/);
   assert.match(runAnalysis(D("site_task", ["P"]), ds).warnings.join(" "), /needs a Website Task question/);
+});
+
+test("the analysis plan's task methods become runnable analyses of the same name, on the task questions", () => {
+  const plan = buildAnalysisFramework(def, { now: "" });
+  const planned = plannedAnalyses(def, spec, { plan }).filter((p) => ["prototype_test", "site_task", "journey_map"].includes(p.definition.kind));
+  assert.deepEqual(planned.map((p) => [p.definition.kind, p.definition.variables]).sort(), [["journey_map", ["J"]], ["prototype_test", ["P", "P2"]], ["site_task", ["W"]]]);
+  const ds = buildDataset(def, protoRows, { spec });
+  const proto = runAnalysis(planned.find((p) => p.definition.kind === "prototype_test")!.definition, ds);
+  /* P has ten answers; nobody tried P2, which is said and not invented */
+  assert.equal(proto.tables.find((t) => t.id === "proto_tasks")!.rows.length, 1);
+  assert.match(proto.warnings.join(" "), /P2: Nobody in this selection has answered/);
+  /* the rule the server applies before creating a planned analysis finds nothing missing in any of them */
+  for (const p of planned) assert.deepEqual(analysisReadiness(p.definition, variableMetadata(def), { checkNames: true }).missing, [], p.definition.kind);
+  const item = planned.find((p) => p.definition.kind === "prototype_test")!;
+  assert.equal(item.source.kind, "test"); assert.equal(item.definition.options?.planned, (item.source as { id: string }).id, "the analysis is tied to its plan item");
 });

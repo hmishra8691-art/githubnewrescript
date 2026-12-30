@@ -143,6 +143,7 @@ export * from "./cardSort.js";
 export * from "./treeTest.js";
 export * from "./dialRating.js";
 export * from "./journeyMap.js";
+export * from "./taskWords.js";
 export * from "./prototypeTest.js";
 export * from "./acbc.js";
 export * from "./aiConversation.js";
