@@ -8,6 +8,10 @@
  *                             Every report has an incident id the user can quote; the response carries it.
  *   observed(handler, ctx)    wraps a route handler: a thrown error becomes a reported 500 with the incident id,
  *                             instead of Next's bare 500 and a stack only in the server console.
+ *   requestErrorReporter(app) Next.js's `onRequestError` hook (each app's instrumentation.ts): every error a route,
+ *                             a page render or a server action THROWS and nothing catches is reported the same
+ *                             way. Until 2026-12-30 only the four routes wrapped in `observed` reported anything.
+ *                             It cannot see a handler that catches its own error and answers 500 itself.
  *   runHealth(checks)         named checks with a timeout each → ok / degraded / down, for /api/health.
  *
  * What a report never carries: request bodies, cookies, headers, query strings, or anything that looks like an email
@@ -85,6 +89,26 @@ export function observed<A extends unknown[]>(handler: (...args: A) => Promise<R
       const r = await reportError(err, { ...ctx, ...(method ? { method } : {}), status: 500 }, opts);
       return new Response(JSON.stringify({ error: "Something went wrong on our side. It has been reported.", incident: r.incident }), { status: 500, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
+  };
+}
+
+/* ------------------------------------------------------- every uncaught error */
+
+/** a path with its identifiers taken out, for when Next gives no route pattern: ids, tokens and the query string go */
+export const routeOfPath = (path: string): string =>
+  (path.split(/[?#]/)[0] || "/").split("/").map((seg) => (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(seg) || /^\d+$/.test(seg) || seg.length > 24 ? "[…]" : seg)).join("/").slice(0, 200);
+
+/**
+ * Next.js `onRequestError` (instrumentation.ts): `export const onRequestError = requestErrorReporter("studio")`.
+ * Reports with the route PATTERN (`/api/surveys/[id]/draft`), never the address that was asked for, and never the
+ * request's headers. A failure of the reporter itself is swallowed: an error hook must not throw.
+ */
+export function requestErrorReporter(app: string, opts: { env?: Env; fetchImpl?: FetchLike } = {}) {
+  return async (err: unknown, request?: { path?: string; method?: string }, context?: { routePath?: string; routeType?: string; routerKind?: string }): Promise<void> => {
+    try {
+      const route = context?.routePath || routeOfPath(String(request?.path ?? "/"));
+      await reportError(err, { app, route, ...(request?.method ? { method: request.method } : {}), status: 500, ...(context?.routeType ? { extra: { kind: String(context.routeType) } } : {}) }, opts);
+    } catch { /* never from an error hook */ }
   };
 }
 

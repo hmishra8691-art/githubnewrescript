@@ -3630,6 +3630,55 @@ Four methods, each with its research guide: **Journey map**, **Prototype test**,
 - **"Create the planned analyses" was not pressed in a browser** for these methods: that route needs a database. The plan → analysis mapping, the readiness rule and the analyses themselves are tested.
 - **Not run:** any database or deployed survey; the translation screens themselves with these strings (the catalogue they read is tested); a live model.
 
+## Operational safety: phase 1 of the audit's roadmap (30 December, 0406)
+
+The platform audit of 30 December put five things in phase 1. Two of its findings were wrong as written, and this
+entry says so before saying what was built.
+
+**Corrections to the audit.**
+- "Migrations have no ledger" was half right. `schema_marks` has recorded every migration since 0091. What was
+  missing: 0001–0090, any record of which text of a file ran, a way to list what a database lacks, and a command to
+  apply it. Production had 0124's table and no row for 0124.
+- "No error tracking" was half right. A reporter with scrubbing, incident ids and a webhook alert has existed since
+  17 November, but only four routes used it. Every other uncaught error reached only the host's log.
+- "Revoke EXECUTE on seven owner-rights functions from the signed-in role" was wrong. All seven are called by
+  row-level policies written for that role (between 1 and 111 policies each in production), and a policy calls a function as
+  the role running the query. Revoking would have turned those policies into errors. Nothing was revoked.
+
+**Built.**
+1. Migration 0134: `schema_marks` gains `checksum`, `applied_by`, `backfilled`; 0001–0090 are recorded as
+   back-filled (an inference from the order of the chain, flagged as such).
+2. `scripts/migrate.mjs` (`pnpm db:status`, `pnpm db:apply`): lists applied / pending / changed / unknown, applies
+   pending files in order, one transaction each, stops at the first failure, records checksums. Does nothing
+   without `--yes`. The password goes to psql in its environment and is never printed.
+3. `scripts/migration-audit.mjs` M6: a migration from 0134 on that does not record itself fails the build.
+4. The pipeline's `migrations` job checks that the ledger lists every file after the chain, and runs the command's
+   tests against throw-away databases.
+5. `instrumentation.ts` in the three apps: every uncaught server error is reported through the existing reporter,
+   by route pattern.
+6. `supabase/maintenance/leftovers_review_and_drop.sql`: look-then-drop for the pre-partition copy of `responses`
+   and the hand-made `pre0031` billing copies. Not a migration.
+7. `docs/OPERATIONS-RUNBOOK.md`: the settings a person has to switch on, and how to prove each.
+
+**Not done / limits.**
+- Nothing was applied to production or staging. 0134 has run only on local Postgres 16.
+- Three of phase 1's five items need a person: repository rules so a red check blocks a merge, `ERROR_WEBHOOK_URL`
+  in the three hosting projects, and the synthetic check's secrets. The runbook gives the steps; none is done.
+- The error hook does not see a handler that catches its own error and answers 500 (about 150 places), nor the
+  browser. There is still no error-tracking service with history.
+- The alert was proved on the respondent app only (a page that throws without a database). Studio and Interviews
+  build with the hook and were not made to throw.
+- `migrate.mjs` takes no lock against two people applying at once, makes no backup, and rolls nothing back after a
+  file has succeeded. It needs `psql` on the machine that runs it.
+- A database first built by `migrate.mjs --to 0133` and finished later shows 0001–0090 as inferred although the
+  command applied them; a single full run records them with checksums.
+- The leftover tables are not dropped. In production the old `responses` copy holds 283 rows, all of them also in
+  the live table (read on 30 December); the billing copies hold about 170 rows across three tables.
+- The seven functions remain callable through the API by the signed-in role. Moving them to a schema the API does
+  not expose, and rewriting the policies that name them, is a separate change.
+- Only the checks listed under Tests were run; the full unit suites of the other packages were not, because none
+  of their code changed.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3782,3 +3831,5 @@ P3 follow-up (0403): the pull request's `programming audit / harnesses` check fa
 Translatable task wording, Study design and the plan (0404): schema 25, engine 3,316 (12 new: `taskWords.test.ts` 5 — each type's words listed only in a survey that has the type, Hindi validation messages with the researcher's own names kept, English when nothing is translated; `p3Methods.test.ts` 7 — the four methods built through the real action path with their guides, the plan's four task methods, their bases, explanations and the refusal of one planned on the wrong question), import 249, quality 178, analytics 1,158 (1 new: planned task analyses become runnable definitions that pass the server's readiness rule), renderer 24, Studio 1,557, runtime 183, exporters 170, templates 205; Studio and runtime type-check; `pnpm audit:code` passes; public reference pages regenerated and current; Studio and runtime production builds; the pull-request pipeline's two harnesses run locally this time, before delivery: `programming-audit.mjs` 59 of 59 and `programming-audit-browser.mjs` 31 of 31; browser, both apps on their production servers: `p3-language-test.mjs` 9 (a survey with all five types switched to Hindi in the respondent app: buttons, status lines, screen-reader names and validation messages in Hindi, untranslated ones in English; Study design recommending and building a journey map and a website task, the questions arriving in the survey), `p3-test.mjs` 26, `q7-video-transcript-browser.mjs` 3, and as regression `p012-complete-test.mjs` 27, `p2-interactive-test.mjs` 20, `p1-interactive-test.mjs` 14, `interactive-results-test.mjs` 17, `text-highlighter-test.mjs` 16, `click-areas-test.mjs` 5, `library-review-test.mjs` 29, `geo-test.mjs`, `variants-g5-test.mjs`, `variants-g3-test.mjs`, `grid-mode-test.mjs` 57 and `study-design-test.mjs` 4, all passing; `architect-mode-test.mjs` stops at the same demo-survey check as before. Found on the way: the model's per-turn capability brief went over its 2,200-character budget when the website-task analysis was listed as partial with a long note (now listed as a complete analysis of a self-reported measure; the question type itself stays partial in the capability list); and an edit script of mine emptied `journeyMap.ts` when it failed part-way, which was restored from the last commit before anything else was written. A screenshot of the Hindi page was looked at. Not run: any database or deployed survey; the translation screens; "Create the planned analyses"; a live model.
 
 `architect-mode-test.mjs` repaired (0405): the test stopped at one check, that the workspace places Q9 in "Block 3". The screen was right and the expectation was stale: in the demo survey as it is built today, Q9's block (Contact details) is the fourth. The repository's history is one commit at that point, so when the demo survey changed cannot be read from it. The check now takes the block's number, its title, Q9's position on its page and whether it ends the block from the engine's `listBlocks` on the definition as it stands, instead of from fixed text. Nothing under `apps/` or `packages/` changed. Run: `architect-mode-test.mjs` 48 of 48, on the 0404 builds; the six checks after the one that used to stop it had not run for several patches and all pass. Not re-run for this test-only change: the unit suites and the other browser tests.
+
+Operational safety (0406): storage 117 pass (1 new: the request-error hook reports the route pattern, drops ids and query strings, never throws). `scripts/migrate.test.mjs` 18 pass with a local Postgres 16 (9 pure; 9 against throw-away databases: the chain to 0133 on an empty database, production's missing-0124 state read as two pending files, nothing applied without `--yes`, checksums recorded and 0001–0090 back-filled, a second apply does nothing, an edited file reported, an unknown mark refused, a failing file rolled back whole, the password not in the output). The pipeline's migration steps replayed locally: 134 files, 0002 onward twice, then `migrate.mjs status --require-current` exit 0. `migration-audit` self-test 7 planted breaks. `pnpm audit:code` exit 0; public docs current; Studio, runtime and Interviews type-check clean and build. Live: three uncaught errors on the respondent app produced three log lines and one alert at a local receiver, with the route pattern and without the query string. Against the rebuilt apps: programming-audit 59/59, programming-audit-browser 31/31, p3-test 26, architect-mode 48.
