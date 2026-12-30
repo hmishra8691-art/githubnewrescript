@@ -209,6 +209,50 @@ export const STUDY_METHODOLOGIES: Methodology[] = [
       const targets = resolveTreeTargets(parseTree(tree), i.brands ?? []).ids;
       return [block("Tree test"), { op: "create_question", block: "Tree test", newPage: true, type: "tree_test", code: "TREE1", text: `Where would you look to find ${P(i, "this")}?`, required: true, settings: { tree, treeTargets: targets } } as unknown as SurveyAction];
     } },
+  /* December 2026 audit, P3: the UX research tasks, offered here as well as from the library and Intelligent Mode */
+  { id: "journey_map", name: "Journey map (how each stage felt)", category: "customer",
+    fit: "where an experience goes well and where it breaks: each stage of a journey scored, with what was used there and what went wrong", strengths: ["finds the low point of the journey, with an interval", "touchpoints and the respondent's own words at each stage", "a stage that did not happen is recorded as such, not as neutral"], tradeoffs: ["the stages are yours — respondents cannot add their own", "recall of a past journey fades: ask soon after it", "12 stages at most on one screen"],
+    signals: [[/\bjourney[- ]?map\w*/, 5], [/\b(?:customer|purchase|patient|user|onboarding) journey\b/, 3], [/\b(?:touch ?points?|moments? of truth|pain ?points?)\b/, 2]],
+    inputs: [{ key: "items", label: "Stages, one per line, in the order they happen (2–12)", kind: "list", required: true, example: "Finding out about it\nBuying\nDelivery\nUsing it\nGetting help" }, { key: "product", label: "The experience, as it should read in the question", kind: "text", example: "your last order with us" }, { key: "brands", label: "Touchpoints, one per line (optional)", kind: "list", example: "Website\nApp\nIn a store\nBy phone" }],
+    sample: { min: 50, note: "≈ 50 respondents who went through each stage; more where a stage is often skipped" }, loi: "≈ 20 seconds per stage",
+    analysis: ["mean score per stage with a 95% interval", "the low point, and whether it is clear of the next stage", "touchpoints used at each stage", "comments at the stages scored negative"],
+    alternatives: ["csat_ces", "shopper_journey"],
+    build: (i) => [block("Journey"), { op: "create_question", block: "Journey", newPage: true, type: "journey_map", code: "JOURNEY", text: `Thinking about ${P(i, "your last experience with us")}, how did each stage feel?`, required: true,
+      rows: list(i.items, ["Finding out about it", "Buying", "Delivery", "Using it", "Getting help"]).slice(0, 12), ...(list(i.brands, []).length ? { options: list(i.brands, []).slice(0, 12) } : {}) } as unknown as SurveyAction] },
+  { id: "prototype_test", name: "Prototype test (can people complete a task?)", category: "product",
+    fit: "whether people can complete a task in a design before it is built: pictures of the screens, clicked through", strengths: ["success, misclicks by screen and the paths people took", "works from pictures — no working product needed", "the first attempt is the answer"], tradeoffs: ["the links are drawn on each picture in Studio after this creates the screens — until then nobody can complete the task", "pictures only: no scrolling, typing or animation", "one task per question — add a question per task"],
+    signals: [[/\bprototype[- ]?test\w*/, 5], [/\b(?:click[- ]?through|wire ?frames?|mock[- ]?ups?|usability test\w*)\b/, 3], [/\bprototypes?\b/, 2]],
+    inputs: [{ key: "items", label: "Screens, one per line: name | picture address (https://…)", kind: "list", required: true, example: "Home | https://example.com/home.png\nBasket | https://example.com/basket.png\nOrder placed | https://example.com/done.png" }, { key: "product", label: "What respondents should do", kind: "text", required: true, example: "place an order" }],
+    sample: { min: 50, note: "≈ 50 completes per task for a rate within ±14 points; 100+ per design to compare two" }, loi: "≈ 1–2 minutes per task",
+    analysis: ["success and direct-success rates with 95% intervals", "misclicks, by screen", "first click and the most common paths", "median time"],
+    alternatives: ["tree_test", "website_task"],
+    build: (i) => {
+      const screens = list(i.items, ["Screen 1", "Screen 2"]).slice(0, 40).map((line, k) => { const [name, url] = line.split("|").map((x) => x.trim()); return { code: `s${k + 1}`, name: name || `Screen ${k + 1}`, imageUrl: /^https:\/\/\S+$/i.test(url ?? "") ? url : "", links: [] }; });
+      while (screens.length < 2) screens.push({ code: `s${screens.length + 1}`, name: `Screen ${screens.length + 1}`, imageUrl: "", links: [] });
+      /* the last screen is the goal: a list of screens is usually written in the order of the task */
+      return [block("Prototype test"), { op: "create_question", block: "Prototype test", newPage: true, type: "prototype_test", code: "PROTO1", text: `Using this design, how would you ${P(i, "do this")}?`, required: true, settings: { screens, protoGoals: [screens[screens.length - 1].code] } } as unknown as SurveyAction];
+    } },
+  { id: "website_task", name: "Website task (a task on a live site)", category: "product",
+    fit: "whether people say they can do a task on a live website, how long they are away doing it, and where they end up", strengths: ["the real site, not a mock-up", "time away from the survey and the address they ended on", "no script to install on the site"], tradeoffs: ["success is what the respondent reports: a survey cannot see another website", "clicks and pages on the site are not recorded — add a screen recording to see the task done", "time away includes anything else they did"],
+    signals: [[/\b(?:live[- ]site|website|web ?site) (?:task|test\w*|navigation)\b/, 5], [/\bnavigation test\w* (?:of|on) (?:a |the |our )?(?:live |real )?(?:site|website)\b/, 5], [/\b(?:task completion|find (?:it|this|something) on (?:our|the) (?:site|website))\b/, 3]],
+    inputs: [{ key: "organisation", label: "Website address (https://…)", kind: "text", required: true, example: "https://www.example.com/" }, { key: "product", label: "What respondents should do there", kind: "text", required: true, example: "find out how much delivery costs" }],
+    sample: { min: 50, note: "≈ 50 completes per task for a rate within ±14 points" }, loi: "≈ 2–4 minutes per task",
+    analysis: ["share who said they finished, and who could not", "share whose pasted address confirms it", "median time away"],
+    alternatives: ["prototype_test", "screen_recording"],
+    build: (i) => {
+      const url = /^https:\/\/\S+$/i.test(i.organisation?.trim() ?? "") ? i.organisation!.trim() : "";
+      return [block("Website task"), { op: "create_question", block: "Website task", newPage: true, type: "website_task", code: "SITE1", text: `On this website, please ${P(i, "do the task")}.`, required: true, settings: { ...(url ? { siteUrl: url } : {}), siteAskUrl: true } } as unknown as SurveyAction,
+        q("Website task", "long_text", "What, if anything, made that difficult?", { code: "SITE1_WHY", required: false })];
+    } },
+  { id: "screen_recording", name: "Think-aloud screen recording", category: "product",
+    fit: "watching a small number of people do a task while they say what they are thinking — why they hesitate, not only whether they succeed", strengths: ["shows the task being done, on the real site or product", "the respondent's own commentary, transcribed", "a consent box before anything is shared"], tradeoffs: ["desktop browsers only — phones and tablets are offered a file upload", "every recording has to be watched: plan for 10–20, not 500", "respondents can share more than they mean to: the consent text asks them to close anything private"],
+    signals: [[/\bscreen[- ]?record\w*/, 5], [/\bthink[- ]aloud\b/, 5], [/\b(?:session record\w*|watch (?:people|users|customers) (?:use|do|try))\b/, 3]],
+    inputs: [{ key: "product", label: "The task, as an instruction", kind: "text", required: true, example: "find a pair of running shoes on our website and add them to the basket" }],
+    sample: { min: 10, note: "10–20 recordings show most problems; this is observation, not a rate" }, loi: "≈ 5 minutes per task",
+    analysis: ["watching the recordings", "themes in the transcripts (Text analytics)"],
+    alternatives: ["website_task", "prototype_test"],
+    build: (i) => [block("Screen recording"), { op: "create_question", block: "Screen recording", newPage: true, type: "screen_recording", code: "REC1", text: `Please record your screen while you do this task, and say what you are thinking as you go: ${P(i, "the task")}.`, required: true } as unknown as SurveyAction,
+      q("Screen recording", "long_text", "What, if anything, was difficult or unclear?", { code: "REC1_WHY", required: false })] },
   { id: "q_sort", name: "Q-sort (forced ranking of statements)", category: "opinion",
     fit: "how each person weighs a set of statements against each other — viewpoints, not single ratings", strengths: ["forces trade-offs a rating grid lets people avoid", "each statement gets a score from most disagree to most agree"], tradeoffs: ["needs 5–60 statements that cover the topic", "the by-person factor analysis is run in Analytics → Q-method"],
     signals: [[/\bq[- ]?(?:sort|method\w*)\b/, 5], [/\b(?:forced distribution|rank(?:ing)? (?:of )?statements|viewpoints?|subjectivity)\b/, 2]],

@@ -173,6 +173,11 @@ const ANALYSIS_NOTES: Partial<Record<AnalysisMethod, { status: CapabilityStatus;
   shelf_share: { status: "supported", note: "the hotspot.shelf question + its SHELF_<CODE>_* paradata: share of first choice, second choice, examined %, median / mean time to find per product" },
   iat_dscore: { status: "supported", note: "reads the per-respondent IAT_D the engine computes (D600) from the tagged blocks: scored / excluded, mean D, SD, t against 0, Cohen's d, strength bands" },
   sequential_monadic: { status: "supported", note: "one rating per concept, every respondent rating every concept: means, paired t (two concepts) or Friedman, every pair paired t (Holm) + Wilcoxon; order effect from ORDER_<randomizer> (options order, blocks) — first vs later per concept (Welch) and the pooled first-position effect" },
+  tree_test: { status: "supported", note: "one or several Tree Test questions: success, directness and give-up rates with Wilson intervals, median time, first click, every item of the tree, common paths; several tasks side by side, each on its own base" },
+  prototype_test: { status: "supported", note: "one or several Prototype Test questions: success and direct success with Wilson intervals, outcomes, misclicks by screen, first click, common paths; several tasks side by side" },
+  /* the ANALYSIS is complete; what is partial is the measurement (platform:site_task): the outcome it reports is the respondent's own */
+  site_task: { status: "supported", note: "one or several Website Task questions: the share who SAID they finished or could not, the share whose pasted address confirms it, the median time away. Self-reported: a survey cannot observe another website" },
+  journey_map: { status: "supported", note: "one Journey Map question: mean per stage with a 95% interval, share negative and positive, share who did not go through it, touchpoints by stage, each respondent's lowest stage, comments at negative stages; one group at a time" },
   cluster: { status: "partial", note: "k-means / hierarchical; latent class analysis is the plan's latent_class method" },
   factor: { status: "partial", note: "exploratory (PCA / rotation); confirmatory models are the plan's sem method" },
 };
@@ -199,6 +204,7 @@ const METHOD_NAMES: Record<AnalysisMethod, string> = {
   conjoint_utilities: "Conjoint utilities", maxdiff_scores: "MaxDiff scores", turf: "TURF", driver_analysis: "Driver analysis", text_themes: "Text themes / sentiment",
   ranking_scores: "Ranking scores", allocation_shares: "Allocation shares", pricing: "Pricing (Van Westendorp / Gabor–Granger)", sequential_monadic: "Sequential monadic (within-respondent + order effect)", iat_dscore: "IAT D-score (Greenwald et al. 2003)", shelf_share: "Shelf test (share of choice, time to find)", kano: "Kano model (must-be, performance, attractive; Better / Worse)", brand_funnel: "Brand funnel",
   hb: "Hierarchical Bayes (individual utilities)", latent_class: "Latent class analysis", sem: "Structural equation modelling / CFA",
+  tree_test: "Tree test (success, directness, paths)", prototype_test: "Prototype test (success, misclicks, paths)", site_task: "Website task (self-reported outcome)", journey_map: "Journey map (score per stage)",
 };
 
 /** the chart each plan method is shown with (`@rescript/analytics` chart ids — checked against its catalogue) */
@@ -209,6 +215,7 @@ export const METHOD_CHART: Record<AnalysisMethod, string> = {
   conjoint_utilities: "attribute_importance", maxdiff_scores: "maxdiff_utility", turf: "bar_horizontal", driver_analysis: "coefficient_plot", text_themes: "word_cloud",
   ranking_scores: "ranking_bar", allocation_shares: "bar_horizontal", pricing: "price_sensitivity", sequential_monadic: "bar_vertical", iat_dscore: "bar_horizontal", shelf_share: "bar_horizontal", kano: "bar_horizontal", brand_funnel: "funnel_brand",
   hb: "attribute_importance", latent_class: "segment_size", sem: "network",
+  tree_test: "bar_horizontal", prototype_test: "bar_horizontal", site_task: "bar_horizontal", journey_map: "line",
 };
 
 /** exports and documents, each named by the function that makes it */

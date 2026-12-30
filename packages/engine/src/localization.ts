@@ -1,6 +1,8 @@
 import type { SurveyDefinition, Question, Localization, LanguageConfig, TranslationEntry, AudioAsset, GlossaryEntry, FlowNode } from "@rescript/schema";
 import { parseTree, treeGiveUpLabelOf } from "./treeTest.js";
 import { protoGiveUpLabelOf, siteGiveUpLabelOf } from "./prototypeTest.js";
+import { TASK_UI_STRINGS, type TaskWordsFor } from "./taskWords.js";
+import { isVideoRecording } from "./videoRecording.js";
 import { Localization as LocalizationSchema, LANGUAGE_LIBRARY, languageInfo } from "@rescript/schema";
 import { evaluateCondition, type EvalContext } from "./evaluate.js";
 import type { ResponseState } from "./state.js";
@@ -160,7 +162,27 @@ export const UI_STRINGS: { id: string; en: string; hint: string }[] = [
   /* 2026-10-22 (#14c): the survey's popup — its close button and, for a popup with no title, what a screen reader announces */
   { id: "popup_close", en: "Close", hint: "the close button of a popup (read by screen readers)" },
   { id: "popup_message", en: "Message", hint: "a popup with no title (read by screen readers)" },
+  /* December 2026: the words of the tree test, journey map, prototype test, website task and recorded answer (taskWords.ts) */
+  ...TASK_UI_STRINGS.map(({ id, en, hint }) => ({ id, en, hint })),
 ];
+
+/**
+ * THE INTERFACE STRINGS THAT BELONG TO ONE QUESTION TYPE — listed for translation only when the survey has a
+ * question of that type, as the popup's are only when it has a popup. A survey with no tree test is not asked for
+ * "I'd find it here" in nine languages.
+ */
+const TASK_STRING_FOR: ReadonlyMap<string, TaskWordsFor> = new Map(TASK_UI_STRINGS.map((w) => [w.id, w.for]));
+export function taskWordsInUse(def: SurveyDefinition): ReadonlySet<TaskWordsFor> {
+  const out = new Set<TaskWordsFor>();
+  for (const q of def.questions) {
+    if (q.type === "tree_test") out.add("tree");
+    else if (q.type === "journey_map") out.add("journey");
+    else if (q.type === "prototype_test") out.add("proto");
+    else if (q.type === "site_task") out.add("site");
+    else if (isVideoRecording(q)) out.add("rec");
+  }
+  return out;
+}
 
 /** the interface strings that exist only when the survey has a popup (not listed for translation otherwise) */
 export const POPUP_UI_STRINGS: ReadonlySet<string> = new Set(["popup_close", "popup_message"]);
@@ -309,9 +331,11 @@ export function translatableElements(def: SurveyDefinition): TranslatableElement
       add(K.uxText(b.id, i, "text"), "ux_text", e.text, `Behaviour “${b.label}” · ${what} text`, {}, false);
     });
   }
-  const popups = surveyHasPopup(def);
+  const popups = surveyHasPopup(def), tasks = taskWordsInUse(def);
   for (const u of UI_STRINGS) {
     if (POPUP_UI_STRINGS.has(u.id) && !popups) continue;
+    const task = TASK_STRING_FOR.get(u.id);
+    if (task && !tasks.has(task)) continue;
     add(K.ui(u.id), "ui", u.en, `Interface · ${u.hint}`, {}, ["required", "review_errors", "other_specify", "min_selections", "max_selections", "thank_you"].includes(u.id));
   }
   return out;

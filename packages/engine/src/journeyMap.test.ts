@@ -25,8 +25,8 @@ test("the words for a score", () => {
 test("required: every stage scored or marked as not gone through; a low stage can ask what went wrong", () => {
   assert.deepEqual(journeyProblems(q(), FULL), []);
   assert.deepEqual(journeyProblems(q(), undefined), ["Please say how each stage felt."]);
-  assert.deepEqual(journeyProblems(q(), { aware: { s: 1 }, buy: { s: 1 }, deliver: { s: 1 } }), ["Please say how “First use” felt — or mark what you did not go through."]);
-  assert.deepEqual(journeyProblems(q({ journeySkip: false }), { aware: { s: 1 }, buy: { s: 1 } }), ["Please say how these stages felt: Delivery, First use."]);
+  assert.deepEqual(journeyProblems(q(), { aware: { s: 1 }, buy: { s: 1 }, deliver: { s: 1 } }), ["Please say how “First use” felt. If you did not go through one, tick “I didn’t go through this stage”."]);
+  assert.deepEqual(journeyProblems(q({ journeySkip: false }), { aware: { s: 1 }, buy: { s: 1 } }), ["Please say how these stages felt: “Delivery”, “First use”."]);
   assert.deepEqual(journeyProblems(q(), { aware: { s: 1 }, buy: { na: true }, deliver: { s: 0 }, use: { na: true } }), []);
   assert.deepEqual(journeyProblems(q(), Object.fromEntries(rows.map((r) => [r.code, { na: true }]))), ["Please score at least one stage you went through."]);
   assert.deepEqual(journeyProblems(q({ journeyNotes: "low" }), { ...FULL, aware: { s: -1 } }), ["Please say what went wrong at “Finding out”."]);

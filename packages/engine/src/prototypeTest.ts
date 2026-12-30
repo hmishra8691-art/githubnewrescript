@@ -1,4 +1,5 @@
 import type { Question } from "@rescript/schema";
+import { taskText } from "./taskWords.js";
 import { passageHash } from "./textHighlight.js";
 
 /**
@@ -216,11 +217,11 @@ export function siteUrlConfirms(q: Pick<Question, "settings">, a: SiteAnswer | n
   return a.url.toLowerCase().includes(want);
 }
 
-export function siteProblems(q: Pick<Question, "settings" | "required">, value: unknown): string[] {
+export function siteProblems(q: Pick<Question, "settings" | "required">, value: unknown, ui?: Record<string, string>): string[] {
   const a = siteAnswerOf(value);
-  if (!a) return q.required ? [siteGiveUpLabelOf(q) ? `Please try the task, then say whether you finished it — or choose “${siteGiveUpLabelOf(q)}”.` : "Please try the task, then say whether you finished it."] : [];
-  if (a.outcome === "done" && a.opened < 1) return ["Please open the website and try the task before saying you finished it."];
-  if (a.outcome === "done" && siteAsksUrl(q) && !a.url) return ["Please paste the address of the page you ended on."];
+  if (!a) return q.required ? [siteGiveUpLabelOf(q) ? taskText(ui, "site_required_or", { giveUp: siteGiveUpLabelOf(q) }) : taskText(ui, "site_required")] : [];
+  if (a.outcome === "done" && a.opened < 1) return [taskText(ui, "site_open_before_done")];
+  if (a.outcome === "done" && siteAsksUrl(q) && !a.url) return [taskText(ui, "site_paste_required")];
   return [];
 }
 

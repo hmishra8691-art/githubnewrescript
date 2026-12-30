@@ -39,6 +39,8 @@ export const ANALYSIS_METHODS = [
   /* S5c: research-method analyses */
   "iat_dscore", "shelf_share", "kano",
   "sequential_monadic",
+  /* December 2026: the task question types — each is analysed by its own analysis of the same name */
+  "tree_test", "prototype_test", "site_task", "journey_map",
 ] as const;
 export type AnalysisMethod = (typeof ANALYSIS_METHODS)[number];
 

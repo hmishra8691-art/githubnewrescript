@@ -1,6 +1,6 @@
 "use client";
 import React from "react";
-import { treeOf, treeGiveUpLabelOf, treeResult, treeLabelPath, treeChain, MAX_TREE_PATH, type TreeAnswer } from "@rescript/engine";
+import { treeOf, treeGiveUpLabelOf, treeResult, treeLabelPath, treeChain, MAX_TREE_PATH, uiText, type TreeAnswer } from "@rescript/engine";
 import type { QRProps } from "../QuestionRenderer";
 import { registerVariantRenderer } from "./registry";
 
@@ -17,6 +17,8 @@ import { registerVariantRenderer } from "./registry";
 export function TreeTest(p: QRProps) {
   const tree = React.useMemo(() => treeOf(p.q), [p.q.settings.tree]); // eslint-disable-line react-hooks/exhaustive-deps
   const ro = !!p.q.settings.readOnly;
+  /* the screen's own words, in the respondent's language (engine taskWords.ts) */
+  const t = (id: string, params?: Record<string, unknown>) => uiText(p.ui, id, params);
   const giveUp = treeGiveUpLabelOf(p.q);
   const stored = treeResult(p.q, p.value, tree);
   const prior = (p.value && typeof p.value === "object" ? p.value : null) as TreeAnswer | null;
@@ -38,7 +40,7 @@ export function TreeTest(p: QRProps) {
   const choose = (id: string) => { if (!ro) p.onChange({ h: tree.hash, path: path.current, chosen: id, t: seconds() } satisfies TreeAnswer); };
   const surrender = () => { if (!ro) p.onChange({ h: tree.hash, path: path.current, chosen: null, gaveUp: true, t: seconds() } satisfies TreeAnswer); };
 
-  if (!tree.nodes.length) return <div className="rs-geo-note" data-testid="rs-tree-empty">There is no menu to look through.</div>;
+  if (!tree.nodes.length) return <div className="rs-geo-note" data-testid="rs-tree-empty">{t("tree_empty")}</div>;
 
   const level = (ids: string[], depth: number): React.ReactNode => (
     <ul className="rs-tree-level" role={depth === 0 ? "tree" : "group"}>
@@ -53,9 +55,9 @@ export function TreeTest(p: QRProps) {
               <span className="rs-tree-caret" aria-hidden="true">{n.children.length ? (isOpen ? "▾" : "▸") : "·"}</span>{n.label}
             </button>
             {here && !picked && (
-              <button type="button" className="rs-tree-here" data-testid="rs-tree-here" disabled={ro} onClick={() => choose(id)}>I’d find it here</button>
+              <button type="button" className="rs-tree-here" data-testid="rs-tree-here" disabled={ro} onClick={() => choose(id)}>{t("tree_here")}</button>
             )}
-            {picked && <span className="rs-tree-chosen" data-testid="rs-tree-chosen">✓ Your answer</span>}
+            {picked && <span className="rs-tree-chosen" data-testid="rs-tree-chosen">{t("tree_chosen")}</span>}
             {isOpen && n.children.length > 0 && level(n.children, depth + 1)}
           </li>
         );
@@ -68,7 +70,7 @@ export function TreeTest(p: QRProps) {
       {level(tree.roots, 0)}
       <div className="rs-tree-foot">
         <span className="rs-geo-note" role="status" aria-live="polite" data-testid="rs-tree-status">
-          {stored.chosen ? `Your answer: ${treeLabelPath(tree, stored.chosen)}. Open another item to change it.` : stored.outcome === "gave_up" ? "You said you can't find it. Open an item to keep looking." : open ? `Open: ${treeLabelPath(tree, open)}` : "Open an item to look inside it."}
+          {stored.chosen ? t("tree_status_answer", { place: treeLabelPath(tree, stored.chosen) }) : stored.outcome === "gave_up" ? t("tree_status_gave_up") : open ? t("tree_status_open", { place: treeLabelPath(tree, open) }) : t("tree_status_start")}
         </span>
         {giveUp && stored.outcome !== "gave_up" && !stored.chosen && <button type="button" className="rs-btn-mini" data-testid="rs-tree-giveup" disabled={ro} onClick={surrender}>{giveUp}</button>}
       </div>

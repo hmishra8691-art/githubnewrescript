@@ -1058,11 +1058,11 @@ export function validateQuestion(
   }
 
   /* the P3 tasks (journeyMap.ts, prototypeTest.ts): each says in its own words what is still missing */
-  if (q.type === "journey_map") for (const m of journeyProblems(q, value)) push(m);
-  if (q.type === "prototype_test" && q.required && !protoResult(q, value).answered) push(protoGiveUpLabelOf(q) ? `Please try the task in the design — or choose “${protoGiveUpLabelOf(q)}”.` : "Please try the task in the design.");
-  if (q.type === "site_task") for (const m of siteProblems(q, value)) push(m);
+  if (q.type === "journey_map") for (const m of journeyProblems(q, value, ctx.ui)) push(m);
+  if (q.type === "prototype_test" && q.required && !protoResult(q, value).answered) push(protoGiveUpLabelOf(q) ? uiText(ctx.ui, "proto_required_or", { giveUp: protoGiveUpLabelOf(q) }) : uiText(ctx.ui, "proto_required"));
+  if (q.type === "site_task") for (const m of siteProblems(q, value, ctx.ui)) push(m);
   /* a TREE TEST is answered by choosing a place in the tree, or by giving up (treeTest.ts) */
-  if (q.type === "tree_test" && q.required && !treeResult(q, value).answered) push(treeGiveUpLabelOf(q) ? `Please choose where you would look, or “${treeGiveUpLabelOf(q)}”.` : "Please choose where you would look.");
+  if (q.type === "tree_test" && q.required && !treeResult(q, value).answered) push(treeGiveUpLabelOf(q) ? uiText(ctx.ui, "tree_required_or", { giveUp: treeGiveUpLabelOf(q) }) : uiText(ctx.ui, "tree_required"));
 
   /* an open or hybrid card sort: every pile the respondent made has a name, and every card sits in a pile that exists (cardSort.ts) */
   if (q.type === "matrix_single" && sortModeOf(q) !== "closed") for (const m of sortProblems(q, value)) push(m);

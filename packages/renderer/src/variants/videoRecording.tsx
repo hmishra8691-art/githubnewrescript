@@ -2,7 +2,7 @@
 import React from "react";
 import type { QRProps } from "../QuestionRenderer";
 import { registerVariantRenderer } from "./registry";
-import { videoRecordingConfig, pickRecorderMime, transcribesVideo, answerKey, isScreenRecording } from "@rescript/engine";
+import { videoRecordingConfig, pickRecorderMime, transcribesVideo, answerKey, isScreenRecording, uiText } from "@rescript/engine";
 import { uploadBlobForSession } from "../lib/sessionUpload";
 import { answerVideoRule } from "@rescript/media";
 import { uploadFile, liveSessionId, filesOf, commitFiles, fmtSize, type UploadedFile } from "./upload";
@@ -31,6 +31,8 @@ export function VideoRecording(p: QRProps) {
   const cfg = videoRecordingConfig(p.q);
   const saved = filesOf(p)[0];
   const ro = !!p.q.settings.readOnly;
+  /* the recorder's own words, in the respondent's language (engine taskWords.ts) */
+  const t = (id: string, params?: Record<string, unknown>) => uiText(p.ui, id, params);
   const [phase, setPhase] = React.useState<Phase>(cfg.consentText ? "consent" : "idle");
   const [agreed, setAgreed] = React.useState(!cfg.consentText);
   const [secs, setSecs] = React.useState(0);
@@ -107,7 +109,7 @@ export function VideoRecording(p: QRProps) {
         if (mediaId) void transcribe(sessionId, mediaId, file.url);
       }
     } catch (e) {
-      setNote((e as Error).message || "Could not save the video.");
+      setNote((e as Error).message || t("rec_save_failed"));
     } finally {
       setPhase("idle");
     }
@@ -120,16 +122,16 @@ export function VideoRecording(p: QRProps) {
     const md = navigator.mediaDevices as MediaDevices & { getDisplayMedia?: (c: unknown) => Promise<MediaStream> };
     if (typeof MediaRecorder === "undefined" || !md?.getDisplayMedia) {
       setFallback(true);
-      setNote("This browser cannot record the screen (phones and tablets cannot share theirs) — please upload a screen recording instead, or use a computer.");
+      setNote(t("rec_no_screen"));
       return;
     }
     let shared: MediaStream;
     try { shared = await md.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 } }, audio: false }); }
-    catch { setNote("Nothing was shared, so nothing is being recorded. Press the button again and choose a tab, a window or your screen."); return; }
+    catch { setNote(t("rec_nothing_shared")); return; }
     /* the voice is asked for separately; a refusal leaves a silent recording, and says so */
     let voice: MediaStream | null = null;
     try { voice = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { setNote("Your microphone is off, so this recording will have no sound. You can still record your screen."); }
+    catch { setNote(t("rec_no_mic")); }
     const s = new MediaStream([...shared.getVideoTracks(), ...(voice ? voice.getAudioTracks() : [])]);
     /* "Stop sharing" in the browser's own bar ends the recording, like the Stop button */
     shared.getVideoTracks()[0]?.addEventListener("ended", () => { try { if (rec.current?.state === "recording") rec.current.stop(); else { release(); setPhase("idle"); } } catch { /* gone */ } });
@@ -142,7 +144,7 @@ export function VideoRecording(p: QRProps) {
     setNote(null);
     if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setFallback(true);
-      setNote("Video recording is not supported by this browser — please upload a video file instead.");
+      setNote(t("rec_unsupported"));
       return;
     }
     try {
@@ -151,7 +153,7 @@ export function VideoRecording(p: QRProps) {
       setPhase("preview");
     } catch {
       setFallback(true);
-      setNote("No camera available (or permission was refused) — please upload a video file instead.");
+      setNote(t("rec_no_camera"));
     }
   };
 
@@ -173,7 +175,7 @@ export function VideoRecording(p: QRProps) {
       const audio = ar ? await new Promise<Blob | null>((res) => { ar.onstop = () => res(new Blob(audioChunks.current, { type: (ar.mimeType || "audio/webm").split(";")[0] })); try { ar.state !== "inactive" ? ar.stop() : res(null); } catch { res(null); } }) : null;
       release();
       if (blob.size) void store(blob, type === "video/mp4" ? "recording.mp4" : "recording.webm", audio);
-      else { setPhase("idle"); setNote("Nothing was recorded — please try again."); }
+      else { setPhase("idle"); setNote(t("rec_nothing_recorded")); }
     };
     /* Q7: the audio track alone, recorded beside the video, for the transcript */
     audioChunks.current = [];
@@ -214,11 +216,11 @@ export function VideoRecording(p: QRProps) {
       {saved ? (
         <>
           {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-          <video className="rs-vrec-play" controls playsInline src={saved.url} data-testid="vrec-playback" aria-label="Your recorded answer" />
+          <video className="rs-vrec-play" controls playsInline src={saved.url} data-testid="vrec-playback" aria-label={t("rec_playback")} />
           <div className="rs-up-actions">
-            <span className="rs-up-size" data-testid="vrec-saved">{saved.name} · {fmtSize(saved.size)}{transcribing ? " · transcribing…" : ""}</span>
+            <span className="rs-up-size" data-testid="vrec-saved">{saved.name} · {fmtSize(saved.size)}{transcribing ? ` · ${t("rec_transcribing")}` : ""}</span>
             {retakesLeft > 0 && (
-              <button type="button" className="rs-btn secondary" disabled={ro} data-testid="vrec-redo" onClick={reRecord}>Re-record</button>
+              <button type="button" className="rs-btn secondary" disabled={ro} data-testid="vrec-redo" onClick={reRecord}>{t("rec_redo")}</button>
             )}
           </div>
         </>
@@ -226,36 +228,36 @@ export function VideoRecording(p: QRProps) {
         <>
           {(phase === "preview" || phase === "recording") && (
             // eslint-disable-next-line jsx-a11y/media-has-caption
-            <video ref={preview} className={`rs-vrec-preview ${screen ? "screen" : ""}`} muted playsInline autoPlay data-testid="vrec-preview" aria-label={screen ? "What you are sharing" : "Camera preview"} />
+            <video ref={preview} className={`rs-vrec-preview ${screen ? "screen" : ""}`} muted playsInline autoPlay data-testid="vrec-preview" aria-label={t(screen ? "rec_sharing" : "rec_camera_preview")} />
           )}
           <div className="rs-up-actions">
             {phase === "recording" ? (
-              <button type="button" className="rs-btn rs-rec-stop" data-testid="vrec-stop" onClick={stop}>■ Stop ({mmss(secs)} / {mmss(cfg.maxSeconds)})</button>
+              <button type="button" className="rs-btn rs-rec-stop" data-testid="vrec-stop" onClick={stop}>■ {t("rec_stop")} ({mmss(secs)} / {mmss(cfg.maxSeconds)})</button>
             ) : phase === "preview" ? (
-              <button type="button" className="rs-btn rs-rec-start" data-testid="vrec-record" disabled={ro} onClick={start}>● Start recording</button>
+              <button type="button" className="rs-btn rs-rec-start" data-testid="vrec-record" disabled={ro} onClick={start}>● {t("rec_start")}</button>
             ) : !fallback ? (
               <button type="button" className="rs-btn rs-rec-start" data-testid="vrec-camera" disabled={ro || !agreed || phase === "saving"}
                 aria-describedby={cfg.consentText && !agreed ? `${p.q.id}-vrec-why` : undefined}
-                onClick={() => void openCamera()}>{phase === "saving" ? "Saving…" : screen ? "🖥 Choose what to share" : "🎥 Turn on the camera"}</button>
+                onClick={() => void openCamera()}>{phase === "saving" ? t("rec_saving") : screen ? `🖥 ${t("rec_choose_share")}` : `🎥 ${t("rec_camera_on")}`}</button>
             ) : null}
             {cfg.allowUpload && (
               <>
-                <span className="rs-rec-or">or</span>
+                <span className="rs-rec-or">{t("rec_or")}</span>
                 <button type="button" className="rs-btn secondary" disabled={ro || !agreed || phase === "recording" || phase === "saving"}
-                  data-testid="vrec-upload" onClick={() => fileRef.current?.click()}>{screen ? "Upload a screen recording" : "Upload a video file"}</button>
+                  data-testid="vrec-upload" onClick={() => fileRef.current?.click()}>{t(screen ? "rec_upload_screen" : "rec_upload_video")}</button>
               </>
             )}
           </div>
-          {cfg.consentText && !agreed && <div id={`${p.q.id}-vrec-why`} className="rs-media-note">{screen ? "Tick the consent box above to start sharing your screen." : "Tick the consent box above to turn on the camera."}</div>}
+          {cfg.consentText && !agreed && <div id={`${p.q.id}-vrec-why`} className="rs-media-note">{t(screen ? "rec_consent_screen" : "rec_consent_camera")}</div>}
           <input ref={fileRef} className="rs-up-input" type="file" accept="video/webm,video/mp4,video/quicktime" {...(screen ? {} : { capture: "user" as const })}
             disabled={ro} data-testid="vrec-input"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void store(f, f.name || "video"); }} />
         </>
       )}
       <div ref={live} className="rs-sr-only" aria-live="polite" data-testid="vrec-live">
-        {phase === "recording" ? "Recording" : phase === "saving" ? "Saving your video" : saved ? "Video saved" : ""}
+        {phase === "recording" ? t("rec_live_recording") : phase === "saving" ? t("rec_live_saving") : saved ? t("rec_live_saved") : ""}
       </div>
-      {phase === "recording" && <div className="rs-rec-live" aria-hidden="true">● REC {mmss(secs)} / {mmss(cfg.maxSeconds)}</div>}
+      {phase === "recording" && <div className="rs-rec-live" aria-hidden="true">● {t("rec_rec")} {mmss(secs)} / {mmss(cfg.maxSeconds)}</div>}
       {note && <div className="rs-media-note" role="status" data-testid="vrec-note">{note}</div>}
     </div>
   );

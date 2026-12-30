@@ -107,7 +107,7 @@ export function inferRole(def: SurveyDefinition, q: Question): AnalysisRole {
   if (q.analysis?.role) return q.analysis.role;
   const c = constructOf(def, q.id);
   if (c) return c.role as AnalysisRole;
-  if (NOT_ASKED.has(q.type)) return "descriptive";
+  if (NOT_ASKED.has(q.type) || taskMethodOf(q)) return "descriptive";
   if (screensOut(q)) return "screening";
   const block = blockTitleOf(def, q.id);
   // a demographic is a cut of the results wherever it is asked — a screener's gender question still profiles the sample
@@ -117,7 +117,24 @@ export function inferRole(def: SurveyDefinition, q: Question): AnalysisRole {
 }
 
 /** The analyses a measurement level reports on its own. */
+/**
+ * THE TASK QUESTION TYPES (December 2026): a tree test, a prototype test, a website task, a journey map. Each stores
+ * one structured answer that only its own analysis reads, so it is planned as that analysis and nothing else — never as
+ * an outcome across a banner or a variable in a test, where its head variable has nothing to tabulate. (Its columns —
+ * a task's success, a stage's score — are ordinary variables and can be added to a crosstab or a test by name.)
+ */
+const TASK_METHOD: Partial<Record<string, AnalysisMethod>> = { tree_test: "tree_test", prototype_test: "prototype_test", site_task: "site_task", journey_map: "journey_map" };
+export const taskMethodOf = (q: Pick<Question, "type">): AnalysisMethod | null => TASK_METHOD[q.type] ?? null;
+const TASK_WORDS: Record<string, { one: string; many: string; reads: string }> = {
+  tree_test: { one: "a tree test", many: "tree tests", reads: "success, directness, first click and time" },
+  prototype_test: { one: "a prototype test", many: "prototype tests", reads: "success, directness, misclicks by screen and paths" },
+  site_task: { one: "a website task", many: "website tasks", reads: "what respondents said happened, the time away and whether the pasted address confirms it (self-reported)" },
+  journey_map: { one: "a journey map", many: "journey maps", reads: "the mean score of each stage with its interval, the low point and the touchpoints used" },
+};
+
 export function primaryMethodsFor(q: Question, level = measurementOf(q)): AnalysisMethod[] {
+  const task = taskMethodOf(q);
+  if (task) return [task];
   if (q.type === "nps") return ["nps", "frequencies"];
   if (q.type === "maxdiff_task") return ["maxdiff_scores"];
   if (q.type === "conjoint_task" || q.type === "acbc_task") return ["conjoint_utilities"];
@@ -379,6 +396,15 @@ export function buildAnalysisFramework(def: SurveyDefinition, opts: { now?: stri
     if (q.type === "maxdiff_task") tests.push({ id: id("t"), method: "maxdiff_scores", variables: [by(q)], priority: 1, hypotheses: hyp(q), reason: `${q.code} is a MaxDiff exercise` });
     if (q.type === "conjoint_task" || q.type === "acbc_task") tests.push({ id: id("t"), method: "conjoint_utilities", variables: [by(q)], priority: 1, hypotheses: hyp(q), reason: `${q.code} is a conjoint exercise` });
     if (q.type === "nps") tests.push({ id: id("t"), method: "nps", variables: [by(q)], priority: 1, hypotheses: hyp(q), reason: `${q.code} is an NPS question` });
+    /* a journey is read on its own: its stages are its own */
+    if (q.type === "journey_map") tests.push({ id: id("t"), method: "journey_map", variables: [by(q)], priority: 1, hypotheses: hyp(q), reason: `${q.code} is a journey map: ${TASK_WORDS.journey_map.reads}` });
+  }
+  /* tasks of one kind are read together, task by task: one analysis names them all (each keeps its own base) */
+  for (const type of ["tree_test", "prototype_test", "site_task"] as const) {
+    const qs = asked.filter((q) => q.type === type);
+    if (!qs.length) continue;
+    const w = TASK_WORDS[type];
+    tests.push({ id: id("t"), method: type, variables: qs.map(by), priority: 1, hypotheses: hyp(...qs), reason: `${qs.map((q) => q.code).join(", ")} ${qs.length === 1 ? `is ${w.one}` : `are ${w.many}`}: ${w.reads}${qs.length > 1 ? ", task by task" : ""}` });
   }
   /* multi-item constructs: reliability and a mean score */
   for (const c of def.research?.constructs ?? []) {
@@ -659,6 +685,7 @@ export function derivedProblems(def: SurveyDefinition, plan: AnalysisPlan): Deri
 }
 
 /** Tests that read their outcome (and grouping) as ONE variable. */
+const TASK_LABEL: Record<string, string> = { tree_test: "The tree test analysis", prototype_test: "The prototype test analysis", site_task: "The website task analysis", journey_map: "The journey map analysis" };
 const ONE_VARIABLE_METHODS = new Map<string, string>([
   ["t_test", "a t-test"], ["anova", "an ANOVA"], ["mann_whitney", "a Mann-Whitney test"], ["kruskal_wallis", "a Kruskal-Wallis test"],
   ["chi_square", "a chi-square"], ["regression", "a regression"], ["logistic_regression", "a logistic regression"],
@@ -707,6 +734,13 @@ export function reviewAnalysisPlan(def: SurveyDefinition): AnalysisPlanIssue[] {
       if ((t.method === "correlation" || t.method === "regression") && refs.some((r) => { const q = resolve(def, r); return q && (measurementOf(q) === "nominal" && (q.options?.length ?? 0) > 2); })) out.push({ level: "warning", message: `${t.method === "correlation" ? "A correlation" : "A regression"} treats its variables as numbers; ${t.reason ?? t.id} includes a nominal variable with more than two categories — recode it to dummies or use a different test.`, questionIds: ids(refs) });
       if (t.method === "logistic_regression" && outcome && !(isCategorical(ol!) && (outcome.options?.length ?? 0) === 2)) out.push({ level: "warning", message: `Logistic regression needs a two-category outcome; ${outcome.code} is not one.`, questionIds: [outcome.id] });
       if (t.method === "reliability" && t.variables.length < 2) out.push({ level: "warning", message: `Reliability (${t.reason ?? t.id}) needs at least two items.`, questionIds: ids(t.variables) });
+      {
+        /* a task analysis on a question of another kind is refused when run: say so in the plan */
+        const want = Object.entries(TASK_METHOD).find(([, m]) => m === t.method)?.[0];
+        const wrong = want ? refs.filter((r) => resolve(def, r)?.type !== want) : [];
+        if (want && wrong.length) out.push({ level: wrong.length === refs.length ? "critical" : "warning", message: `${TASK_LABEL[t.method]} is planned on ${wrong.join(", ")}, which ${wrong.length === 1 ? "is" : "are"} not ${TASK_WORDS[want].one}.`, questionIds: ids(wrong) });
+        if (t.method === "site_task" && want && wrong.length < refs.length) out.push({ level: "suggestion", message: `Success on ${refs.filter((r) => !wrong.includes(r)).join(", ")} is what respondents report: a survey cannot see another website. Ask for the address they ended on, or add a Screen Recording question, if the result has to be checked.`, questionIds: ids(refs) });
+      }
       if (t.method === "maxdiff_scores" && refs.every((r) => resolve(def, r)?.type !== "maxdiff_task")) out.push({ level: "critical", message: `MaxDiff scores are planned on ${refs.join(", ")}, but none is a MaxDiff exercise.`, questionIds: ids(refs) });
       if (t.method === "conjoint_utilities" && refs.every((r) => !/conjoint|acbc/.test(resolve(def, r)?.type ?? ""))) out.push({ level: "critical", message: `Conjoint utilities are planned on ${refs.join(", ")}, but none is a conjoint exercise.`, questionIds: ids(refs) });
     }
@@ -937,6 +971,11 @@ export function requiredBase(def: SurveyDefinition, item: PlanItem, opts: { plan
         }
         case "maxdiff_scores": case "conjoint_utilities":
           return { minimum: 200, note: "200 respondents", rule: "at least 200 respondents (Orme's rule of thumb for stable aggregate utilities; 200 per subgroup to compare segments) — the design's tasks per respondent and its versions set the rest" };
+        /* a share of respondents within about ±14 points at 95% needs 50; comparing two designs or groups needs about 100 each */
+        case "tree_test": case "prototype_test": case "site_task":
+          return { minimum: 50, note: "50 respondents per task", rule: "at least 50 per task: a success rate of 50% then has a 95% interval of about ±14 points; 100 or more per design to compare two" };
+        case "journey_map":
+          return { minimum: 50, note: "50 respondents who went through each stage", rule: "at least 50 scoring each stage: on a −2…+2 scale a mean then has a 95% interval of about ±0.3; a stage many respondents skip needs a larger sample" };
         case "turf": case "pricing": case "brand_funnel": case "kano":
           return { minimum: 100, note: "100 respondents", rule: "at least 100 (rule of thumb for a stable reach or price curve)" };
         /* advanced models (2026-10-22): the same numbers advancedSuitability refuses and warns at */
@@ -1281,6 +1320,15 @@ export function explainPlanItem(def: SurveyDefinition, item: PlanItem, plan: Ana
           output = "cluster sizes and a profile of the basis variables' means per cluster";
           lead = `A cluster analysis is recommended because ${predList} describe needs or attitudes that may define segments.`;
           break;
+        case "tree_test": case "prototype_test": case "site_task": case "journey_map": {
+          const w = TASK_WORDS[t.method], many = t.variables.length > 1;
+          why = `${predList} ${many ? `are ${w.many}` : `is ${w.one}`}: the answer is a structured record that only its own analysis reads.`;
+          output = t.method === "journey_map" ? "the mean per stage with a 95% interval, the share negative and positive, each respondent's lowest stage, the comments at negative stages; a line through the stages"
+            : t.method === "site_task" ? "the share who said they finished and who could not, the share the pasted address confirms, the median time away; bars"
+            : `${t.method === "tree_test" ? "success, directness and give-up rates" : "success, direct success and give-up rates"} with 95% intervals, median time, first click${t.method === "prototype_test" ? ", misclicks by screen" : ", every item of the tree"} and the common paths${many ? "; one line per task, then each task's tables" : ""}; bars`;
+          lead = `${TASK_LABEL[t.method]} is recommended because ${predList} ${many ? `are ${w.many}` : `is ${w.one}`}.`;
+          break;
+        }
         case "maxdiff_scores":
           why = `${predList} is a MaxDiff exercise: best–worst choices give every item a score on one ratio scale.`;
           output = "a score per item (share of preference) with best and worst counts; a ranked bar chart";

@@ -1,7 +1,7 @@
 "use client";
 import React from "react";
 import {
-  journeyHalf, journeyNotesOf, journeySkipAllowed, journeyStagesOf, journeyTouchpointsOf, journeyScoreLabel, journeyAnswerOf, journeySummary, JOURNEY_MAX_NOTE,
+  journeyHalf, journeyNotesOf, journeySkipAllowed, journeyStagesOf, journeyTouchpointsOf, journeyScoreText, journeyAnswerOf, journeySummary, JOURNEY_MAX_NOTE, uiText,
   prototypeOf, protoGiveUpLabelOf, protoLinkAt, protoResult, MAX_PROTO_CLICKS, MAX_PROTO_PATH,
   siteUrlOf, siteAsksUrl, siteGiveUpLabelOf, siteAnswerOf,
   type JourneyAnswer, type JourneyStage, type ProtoAnswer, type ProtoClick, type SiteAnswer,
@@ -19,6 +19,9 @@ import { registerVariantRenderer } from "./registry";
  */
 export function JourneyMap(p: QRProps) {
   const ro = !!p.q.settings.readOnly;
+  /* the screen's own words, in the respondent's language (engine taskWords.ts) */
+  const t = (id: string, params?: Record<string, unknown>) => uiText(p.ui, id, params);
+  const scoreName = (s: number) => journeyScoreText(p.ui, s, half);
   const half = journeyHalf(p.q), notes = journeyNotesOf(p.q), skip = journeySkipAllowed(p.q);
   const stages = journeyStagesOf(p.q), tps = journeyTouchpointsOf(p.q);
   const answer = journeyAnswerOf(p.q, p.value);
@@ -32,7 +35,7 @@ export function JourneyMap(p: QRProps) {
     p.onChange(Object.keys(out).length ? out : null);
   };
 
-  if (!stages.length) return <div className="rs-geo-note" data-testid="rs-journey-empty">There are no stages to go through.</div>;
+  if (!stages.length) return <div className="rs-geo-note" data-testid="rs-journey-empty">{t("journey_empty")}</div>;
 
   /* the line: one point per scored stage, at its place along the journey */
   const W = 100, H = 36, xAt = (i: number) => (stages.length === 1 ? W / 2 : 4 + (i * (W - 8)) / (stages.length - 1)), yAt = (s: number) => H / 2 - (s / half) * (H / 2 - 5);
@@ -49,21 +52,21 @@ export function JourneyMap(p: QRProps) {
         {stages.map((st, i) => {
           const a = answer[st.code] ?? {};
           const showNote = !a.na && notes !== "off" && (notes !== "low" || (a.s != null && a.s < 0));
-          const noteLabel = notes === "low" ? "What went wrong here?" : notes === "required" ? "What happened here?" : "What happened here? (optional)";
+          const noteLabel = t(notes === "low" ? "journey_note_low" : notes === "required" ? "journey_note_required" : "journey_note_optional");
           return (
             <li key={st.code} className={`rs-journey-stage ${a.na ? "na" : ""}`} data-testid="rs-journey-stage" data-code={st.code}>
               <div className="rs-journey-head"><span className="rs-journey-n" aria-hidden="true">{i + 1}</span><span className="rs-journey-name">{st.label}</span></div>
-              <div className="rs-journey-scale" role="radiogroup" aria-label={`How did “${st.label}” feel?`}>
+              <div className="rs-journey-scale" role="radiogroup" aria-label={t("journey_how", { stage: st.label })}>
                 {scores.map((s) => (
-                  <button key={s} type="button" role="radio" aria-checked={a.s === s} aria-label={journeyScoreLabel(s, half)} title={journeyScoreLabel(s, half)}
+                  <button key={s} type="button" role="radio" aria-checked={a.s === s} aria-label={scoreName(s)} title={scoreName(s)}
                     className={`rs-journey-score ${a.s === s ? "on" : ""} ${s < 0 ? "neg" : s > 0 ? "pos" : ""}`} data-testid="rs-journey-score" data-score={s}
                     disabled={ro || !!a.na} onClick={() => patch(st.code, { ...a, na: undefined, s: a.s === s ? undefined : s })}>{s > 0 ? `+${s}` : s === 0 ? "0" : `−${Math.abs(s)}`}</button>
                 ))}
               </div>
-              <div className="rs-journey-ends" aria-hidden="true"><span>{journeyScoreLabel(-half, half)}</span><span>{journeyScoreLabel(half, half)}</span></div>
-              {a.s != null && <div className="rs-journey-said" data-testid="rs-journey-said">{journeyScoreLabel(a.s, half)}</div>}
+              <div className="rs-journey-ends" aria-hidden="true"><span>{scoreName(-half)}</span><span>{scoreName(half)}</span></div>
+              {a.s != null && <div className="rs-journey-said" data-testid="rs-journey-said">{scoreName(a.s)}</div>}
               {tps.length > 0 && !a.na && (
-                <div className="rs-journey-tps" role="group" aria-label={`What you used at “${st.label}”`}>
+                <div className="rs-journey-tps" role="group" aria-label={t("journey_used", { stage: st.label })}>
                   {tps.map((t) => {
                     const on = !!a.tp?.includes(t.code);
                     return <button key={t.code} type="button" aria-pressed={on} className={`rs-journey-tp ${on ? "on" : ""}`} data-testid="rs-journey-tp" data-code={t.code} disabled={ro}
@@ -80,14 +83,14 @@ export function JourneyMap(p: QRProps) {
               )}
               {skip && (
                 <label className="rs-journey-skip"><input type="checkbox" data-testid="rs-journey-na" checked={!!a.na} disabled={ro}
-                  onChange={(e) => patch(st.code, e.target.checked ? { na: true } : null)} /> I didn’t go through this stage</label>
+                  onChange={(e) => patch(st.code, e.target.checked ? { na: true } : null)} /> {t("journey_skip")}</label>
               )}
             </li>
           );
         })}
       </ol>
       <div className="rs-geo-note" role="status" aria-live="polite" data-testid="rs-journey-status">
-        {sum.scored === 0 ? "Score each stage from negative to positive." : `${sum.scored} of ${stages.length} stages scored.`}
+        {sum.scored === 0 ? t("journey_status_start") : t("journey_status_n", { n: sum.scored, total: stages.length })}
       </div>
     </div>
   );
@@ -106,6 +109,7 @@ registerVariantRenderer("base:journey_map", JourneyMap);
 export function PrototypeTest(p: QRProps) {
   const proto = React.useMemo(() => prototypeOf(p.q), [p.q.settings.screens, p.q.settings.protoStart, p.q.settings.protoGoals]); // eslint-disable-line react-hooks/exhaustive-deps
   const ro = !!p.q.settings.readOnly;
+  const t = (id: string, params?: Record<string, unknown>) => uiText(p.ui, id, params);
   const giveUp = protoGiveUpLabelOf(p.q);
   const stored = protoResult(p.q, p.value, proto);
   const ended = stored.answered && !stored.stale;
@@ -119,7 +123,7 @@ export function PrototypeTest(p: QRProps) {
   const finish = (how: "done" | "gaveUp") => { if (!ro && !ended) p.onChange({ h: proto.hash, path: path.current, clicks: clicks.current, ...(how === "done" ? { done: true } : { gaveUp: true }), t: seconds() } satisfies ProtoAnswer); };
 
   const screen = at ? proto.byCode.get(at) : undefined;
-  if (!screen) return <div className="rs-geo-note" data-testid="rs-proto-empty">There is no design to try.</div>;
+  if (!screen) return <div className="rs-geo-note" data-testid="rs-proto-empty">{t("proto_empty")}</div>;
 
   const record = (x: number, y: number, to?: string) => { if (clicks.current.length < MAX_PROTO_CLICKS) clicks.current = [...clicks.current, { s: screen.code, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, ...(to ? { to } : {}) }]; };
   const go = (to: string, x: number, y: number) => {
@@ -147,7 +151,7 @@ export function PrototypeTest(p: QRProps) {
         <SafeImage className="rs-proto-img" src={screen.imageUrl} alt={screen.name} draggable={false} imageOnly />
         {!ended && screen.links.map((l, i) => (
           <button key={`${screen.code}-${i}`} type="button" className="rs-proto-link" data-testid="rs-proto-link" data-to={l.to} disabled={ro}
-            aria-label={`Link ${i + 1} of ${screen.links.length} on this screen`}
+            aria-label={t("proto_link", { n: i + 1, total: screen.links.length })}
             style={{ left: `${l.x}%`, top: `${l.y}%`, width: `${l.w}%`, height: `${l.h}%` }}
             onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.parentElement!.getBoundingClientRect(); const viaKeys = e.detail === 0 || !r.width; go(l.to, viaKeys ? l.x + l.w / 2 : ((e.clientX - r.left) / r.width) * 100, viaKeys ? l.y + l.h / 2 : ((e.clientY - r.top) / r.height) * 100); }} />
         ))}
@@ -155,9 +159,9 @@ export function PrototypeTest(p: QRProps) {
       </div>
       <div className="rs-proto-foot">
         <span className="rs-geo-note" role="status" aria-live="polite" data-testid="rs-proto-status">
-          {ended ? (stored.outcome === "gave_up" ? "You stopped this task." : "Thank you — this task is finished.") : miss ? "Nothing happens there. Try somewhere else on the screen." : "Click in the design as you would on the real thing."}
+          {ended ? t(stored.outcome === "gave_up" ? "proto_status_gave_up" : "proto_status_done") : t(miss ? "proto_status_miss" : "proto_status_start")}
         </span>
-        {!ended && <button type="button" className="rs-btn-mini" data-testid="rs-proto-done" disabled={ro} onClick={() => finish("done")}>I’m done</button>}
+        {!ended && <button type="button" className="rs-btn-mini" data-testid="rs-proto-done" disabled={ro} onClick={() => finish("done")}>{t("proto_done")}</button>}
         {!ended && giveUp && <button type="button" className="rs-btn-mini" data-testid="rs-proto-giveup" disabled={ro} onClick={() => finish("gaveUp")}>{giveUp}</button>}
       </div>
     </div>
@@ -173,6 +177,7 @@ registerVariantRenderer("base:prototype_test", PrototypeTest);
  */
 export function SiteTask(p: QRProps) {
   const ro = !!p.q.settings.readOnly;
+  const t = (id: string, params?: Record<string, unknown>) => uiText(p.ui, id, params);
   const url = siteUrlOf(p.q), asksUrl = siteAsksUrl(p.q), giveUp = siteGiveUpLabelOf(p.q);
   const stored = siteAnswerOf(p.value);
   const [opened, setOpened] = React.useState(stored?.opened ?? 0);
@@ -205,7 +210,7 @@ export function SiteTask(p: QRProps) {
    */
   if (!url) return (
     <div className="rs-site" data-testid="rs-site-empty">
-      <div className="rs-geo-note">There is no website to open.</div>
+      <div className="rs-geo-note">{t("site_empty")}</div>
       {giveUp && <div className="rs-site-outcome"><button type="button" className={`rs-site-choice ${outcome === "gave_up" ? "on" : ""}`} aria-pressed={outcome === "gave_up"} data-testid="rs-site-giveup" disabled={ro} onClick={() => say("gave_up")}>{giveUp}</button></div>}
     </div>
   );
@@ -215,16 +220,16 @@ export function SiteTask(p: QRProps) {
     <div className="rs-site" data-testid="rs-site">
       <a className="rs-btn rs-site-open" href={url} target="_blank" rel="noopener noreferrer" data-testid="rs-site-open" aria-disabled={ro}
         onClick={(e) => { if (ro) { e.preventDefault(); return; } const n = opened + 1; setOpened(n); if (leftAt.current == null) leftAt.current = Date.now(); if (outcome) emit(outcome, n, pasted); }}>
-        {opened ? "Open the website again" : "Open the website"} <span aria-hidden="true">↗</span>
+        {t(opened ? "site_open_again" : "site_open")} <span aria-hidden="true">↗</span>
       </a>
-      <div className="rs-geo-note">It opens in a new tab ({host}). Do the task there, then come back to this tab.</div>
-      <div className="rs-site-outcome" role="group" aria-label="How did it go?">
-        <button type="button" className={`rs-site-choice ${outcome === "done" ? "on" : ""}`} aria-pressed={outcome === "done"} data-testid="rs-site-done" disabled={ro || opened < 1} onClick={() => say("done")}>I finished the task</button>
+      <div className="rs-geo-note">{t("site_new_tab", { host })}</div>
+      <div className="rs-site-outcome" role="group" aria-label={t("site_how")}>
+        <button type="button" className={`rs-site-choice ${outcome === "done" ? "on" : ""}`} aria-pressed={outcome === "done"} data-testid="rs-site-done" disabled={ro || opened < 1} onClick={() => say("done")}>{t("site_done")}</button>
         {giveUp && <button type="button" className={`rs-site-choice ${outcome === "gave_up" ? "on" : ""}`} aria-pressed={outcome === "gave_up"} data-testid="rs-site-giveup" disabled={ro} onClick={() => say("gave_up")}>{giveUp}</button>}
       </div>
-      {opened < 1 && <div className="rs-media-note" data-testid="rs-site-why">Open the website first — “I finished the task” becomes available after that.</div>}
+      {opened < 1 && <div className="rs-media-note" data-testid="rs-site-why">{t("site_open_first", { done: t("site_done") })}</div>}
       {asksUrl && outcome === "done" && (
-        <label className="rs-journey-note"><span>Paste the address of the page you ended on</span>
+        <label className="rs-journey-note"><span>{t("site_paste")}</span>
           <input type="url" inputMode="url" maxLength={500} dir="ltr" placeholder="https://" data-testid="rs-site-url" disabled={ro} value={pasted}
             onChange={(e) => { setPasted(e.target.value); emit(outcome, opened, e.target.value); }} />
         </label>
