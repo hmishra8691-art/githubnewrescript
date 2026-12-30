@@ -17,6 +17,7 @@ import { bootstrapIndirect } from "../stats/bootstrap.js";
 import { mcdonaldOmega } from "../models/omega.js";
 import { REPORT_LOCALE } from "../format.js";
 import { boxM, manova } from "../stats/manova.js";
+import { manova } from "../stats/manova.js";
 
 /* ============================================================ MANOVA */
 
@@ -108,6 +109,9 @@ export function manovaAnalysis(def: AnalysisDefinition, ds: Dataset, totalCases:
   if ("error" in box) warnings.push(`Equality of the groups' covariance matrices could not be tested. ${box.error}`);
   return makeResult(def, ds, {
     tables: [multi, followTable, means, boxTable],
+  warnings.push("Equality of the groups' covariance matrices (Box's M) and multivariate normality are not tested here.");
+  return makeResult(def, ds, {
+    tables: [multi, followTable, means],
     chart: { categories: names, series: keep.map((j, gi) => ({ name: labels[gi], values: outcomes.map((_, k) => round(wmean(j, k), 2)) })), valueFormat: "number" },
     insights, warnings, recommendedCharts: ["bar_grouped", "line", "table"], variablesUsed: [...outcomes, by], totalCases, validN: r.n,
   });

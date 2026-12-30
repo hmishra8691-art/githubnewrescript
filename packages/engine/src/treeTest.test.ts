@@ -49,6 +49,8 @@ test("an answer given against an earlier tree is stale and not read against this
 test("the data file columns", () => {
   assert.deepEqual(treeColumns(q(), "T1", A(["1", "2", "2.1"], "2.1")), { T1_STALE: 0, T1_OUTCOME: "indirect_success", T1_SUCCESS: 1, T1_FIRST_OK: 0, T1_DIRECT: 0, T1_CHOSEN: "Help > Returns", T1_CHOSEN_ID: "2.1", T1_FIRST: "Shop", T1_CLICKS: 3, T1_SECONDS: 12.3, T1_PATH: "1 2 2.1" });
   assert.deepEqual(treeColumns(q(), "T1", A(["3"], null, { gaveUp: true, t: undefined })), { T1_STALE: 0, T1_OUTCOME: "gave_up", T1_SUCCESS: 0, T1_FIRST_OK: 0, T1_DIRECT: 0, T1_CHOSEN: "", T1_CHOSEN_ID: "", T1_FIRST: "About", T1_CLICKS: 1, T1_SECONDS: "", T1_PATH: "3" });
+  assert.deepEqual(treeColumns(q(), "T1", A(["1", "2", "2.1"], "2.1")), { T1_STALE: 0, T1_OUTCOME: "indirect_success", T1_SUCCESS: 1, T1_FIRST_OK: 0, T1_DIRECT: 0, T1_CHOSEN: "Help > Returns", T1_FIRST: "Shop", T1_CLICKS: 3, T1_SECONDS: 12.3, T1_PATH: "1 2 2.1" });
+  assert.deepEqual(treeColumns(q(), "T1", A(["3"], null, { gaveUp: true, t: undefined })), { T1_STALE: 0, T1_OUTCOME: "gave_up", T1_SUCCESS: 0, T1_FIRST_OK: 0, T1_DIRECT: 0, T1_CHOSEN: "", T1_FIRST: "About", T1_CLICKS: 1, T1_SECONDS: "", T1_PATH: "3" });
   const open = treeColumns(q({ treeTargets: [] }), "T1", A(["2"], "2.1"));
   assert.equal(open.T1_SUCCESS, undefined, "with no right destination there is no success to report");
   assert.equal(open.T1_CHOSEN, "Help > Returns");

@@ -1,4 +1,5 @@
 import { chiSquareP, fCdf } from "./distributions.js";
+import { fCdf } from "./distributions.js";
 import { inverse, multiply, symmetricEigen, transpose, zeros, type Matrix } from "./matrix.js";
 
 /**

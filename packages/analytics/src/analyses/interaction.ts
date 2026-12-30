@@ -1,6 +1,7 @@
 import {
   clickAreasOf, areaOfPoint, clickGrid, timelineReactionsOf, clickTagsOf, clickTargetOf, imageMarksOf, type ClickArea, type ClickPoint,
   passageTokens, highlightTagsOf, markText, type HighlightMark, sortModeOf, placementOf, normalisePileName, isDialQuestion, dialSamplesOf, dialStepOf, videoList, clipDuration, treeOf, treeTargetsOf, treeLabelPath, TREE_OUTCOME_LABELS, type TreeOutcome,
+  passageTokens, highlightTagsOf, markText, type HighlightMark, sortModeOf, placementOf, isDialQuestion, dialSamplesOf, dialStepOf, treeOf, treeTargetsOf, treeLabelPath, TREE_OUTCOME_LABELS, type TreeOutcome,
 } from "@rescript/engine";
 import type { AnalysisDefinition, AnalysisResult, ChartData } from "../types.js";
 import { categoricalColumn, categoriesOf, labelOf, type Dataset } from "../dataset.js";
@@ -249,6 +250,9 @@ export function reactionTimeline(def: AnalysisDefinition, ds: Dataset, totalCase
  *   options.by        a grouping variable: one line per group on the chart, one mean column per group in a table.
  *   options.bin       seconds per step (default: the question's recording step, widened to about 60 steps at most)
  *   options.duration  the video's length; default: the length stored on the clip, else the last moment recorded
+ * and its 95% interval; then the highest and lowest moments and each respondent's own mean. options.clip = which
+ * clip (0 = the first); options.bin = seconds per step (default: the question's recording step, widened so there
+ * are about 60 steps at most); options.duration cuts the trace off at the video's length.
  */
 function dialTrace(def: AnalysisDefinition, ds: Dataset, totalCases: number, q: NonNullable<ReturnType<typeof questionOf>>, v: string): AnalysisResult {
   const name = q.variableName;
@@ -363,6 +367,67 @@ function dialTrace(def: AnalysisDefinition, ds: Dataset, totalCases: number, q: 
   }
 
   return makeResult(def, ds, { tables, chart, insights, warnings, recommendedCharts: ["line", "table"], variablesUsed: used, totalCases, validN: main.traced.length });
+  const given = Number(opt(def, "duration", 0)) || null;
+  const step = dialStepOf(q);
+  const shown = ds.cases.map((c, i) => (numOf((c.vars as Record<string, unknown>)[`${name}_N`]) != null ? i : -1)).filter((i) => i >= 0);
+  if (!shown.length) return refused(def, ds, totalCases, "Nobody in this selection has answered this video question yet.", ["table"]);
+  const per = new Map<number, { t: number; d: number }[]>();
+  let latest = 0, otherClips = 0, flat = 0;
+  for (const i of shown) {
+    const all = dialSamplesOf((ds.cases[i].vars as Record<string, unknown>)[`${name}_JSON`]);
+    if (all.some((x) => x.v !== clip)) otherClips++;
+    const mine = all.filter((x) => x.v === clip && (given == null || x.t <= given));
+    if (!mine.length) continue;
+    per.set(i, mine);
+    if (mine.length >= 5 && mine.every((x) => x.d === mine[0].d)) flat++;
+    for (const x of mine) if (x.t > latest) latest = x.t;
+  }
+  const traced = [...per.keys()];
+  if (!traced.length) return refused(def, ds, totalCases, `None of the ${shown.length} respondents who saw this question has a dial position recorded${clip ? ` for clip ${clip + 1}` : ""} — the video did not play for them.`, ["table"]);
+  const duration = given ?? latest + step;
+  const bin = Math.max(step, Number(opt(def, "bin", 0)) || Math.max(step, Math.ceil(duration / 60 / step) * step));
+  const nBins = Math.max(1, Math.ceil(duration / bin - 1e-9));
+  const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
+  /* per step: each respondent counts once, with the mean of their positions in it */
+  const sumW = new Array<number>(nBins).fill(0), sumWD = new Array<number>(nBins).fill(0), n = new Array<number>(nBins).fill(0), sum = new Array<number>(nBins).fill(0), sumSq = new Array<number>(nBins).fill(0);
+  const ownMeans: number[] = [];
+  for (const i of traced) {
+    const mine = per.get(i)!;
+    const acc = new Map<number, { s: number; k: number }>();
+    for (const x of mine) { const b = Math.min(nBins - 1, Math.floor(x.t / bin + 1e-9)); const a = acc.get(b) ?? { s: 0, k: 0 }; a.s += x.d; a.k++; acc.set(b, a); }
+    for (const [b, a] of acc) { const d = a.s / a.k; sumW[b] += w(i); sumWD[b] += w(i) * d; n[b]++; sum[b] += d; sumSq[b] += d * d; }
+    ownMeans.push(mine.reduce((t, x) => t + x.d, 0) / mine.length);
+  }
+  const labels = Array.from({ length: nBins }, (_, b) => clock(b * bin));
+  const rows = labels.map((label, b) => {
+    const mean = sumW[b] ? sumWD[b] / sumW[b] : null;
+    const sd = n[b] > 1 ? Math.sqrt(Math.max(0, (sumSq[b] - (sum[b] * sum[b]) / n[b]) / (n[b] - 1))) : null;
+    const half = sd != null && n[b] > 1 ? tQuantile(0.975, n[b] - 1) * (sd / Math.sqrt(n[b])) : null;
+    return { time: label, n: n[b], mean: round(mean, 1), low: mean != null && half != null ? round(Math.max(0, mean - half), 1) : null, high: mean != null && half != null ? round(Math.min(100, mean + half), 1) : null, sd: round(sd, 1) };
+  });
+  /* a moment counts as a peak or a low only where at least half the traced respondents have a position */
+  const solid = rows.filter((r) => r.mean != null && r.n >= Math.max(2, traced.length / 2));
+  const hi = [...solid].sort((a, b) => (b.mean as number) - (a.mean as number))[0];
+  const lo = [...solid].sort((a, b) => (a.mean as number) - (b.mean as number))[0];
+  const overall = ownMeans.reduce((a, b) => a + b, 0) / ownMeans.length;
+  const insights = [`The dial averaged ${fmtNum(overall, 1)} out of 100 over the clip (n = ${traced.length} with a recorded trace; 50 is the starting position).`];
+  if (hi && lo && hi !== lo) insights.push(`It was highest at ${hi.time} (${fmtNum(hi.mean as number, 1)}) and lowest at ${lo.time} (${fmtNum(lo.mean as number, 1)}).`);
+  const warnings: string[] = [];
+  if (shown.length > traced.length) warnings.push(`${shown.length - traced.length} respondent(s) saw the question but have no dial position recorded — the video did not play for them. They are not in the trace.`);
+  if (flat) warnings.push(`${flat} respondent(s) never moved the dial. They are in the trace; the “dial never moved” quality rule flags them.`);
+  if (otherClips) warnings.push(`This is clip ${clip + 1}. ${otherClips} respondent(s) also have positions on another clip — set the clip in the analysis options to see it.`);
+  if (!given) warnings.push(`The video's length is taken as ${clock(duration)}, the last moment anybody has a position for.`);
+  return makeResult(def, ds, {
+    tables: [
+      { id: "dial_summary", title: "Dial rating — summary", columns: [{ key: "measure", label: "" }, { key: "value", label: "Value" }],
+        rows: [{ measure: "Respondents with a trace", value: traced.length }, { measure: "Mean position (0–100)", value: round(overall, 1) }, ...(hi ? [{ measure: "Highest moment", value: `${hi.time} — ${fmtNum(hi.mean as number, 1)}` }] : []), ...(lo ? [{ measure: "Lowest moment", value: `${lo.time} — ${fmtNum(lo.mean as number, 1)}` }] : [])], base: { n: traced.length } },
+      { id: "dial_trace", title: `Mean dial position over time (${bin}-second steps)`,
+        columns: [{ key: "time", label: "Time" }, { key: "n", label: "n", type: "count" }, { key: "mean", label: "Mean", type: "number", decimals: 1 }, { key: "low", label: "95% low", type: "number", decimals: 1 }, { key: "high", label: "95% high", type: "number", decimals: 1 }, { key: "sd", label: "SD", type: "number", decimals: 1 }],
+        rows, base: { n: traced.length }, notes: ["A respondent counts once per step, with the mean of their positions in it. The interval is a t interval on the unweighted respondents; the mean follows the weights when weighting is on. Positions are recorded only while the video plays."] },
+    ],
+    chart: { categories: labels, series: [{ name: "Mean dial position", values: rows.map((r) => r.mean), ci: rows.map((r) => (r.low != null && r.high != null ? [r.low, r.high] as [number, number] : null)) }], valueFormat: "number" },
+    insights, warnings, recommendedCharts: ["line", "table"], variablesUsed: [v], totalCases, validN: traced.length,
+  });
 }
 
 /* ============================================================ card sort */
@@ -761,6 +826,15 @@ export function imageMarks(def: AnalysisDefinition, ds: Dataset, totalCases: num
  * out and counted.
  */
 function treeTask(ds: Dataset, v: string, q: NonNullable<ReturnType<typeof questionOf>>, tag: string): TreeTaskResult | { refusal: string } {
+ * TREE TEST. variables[0] = the Tree Test question. From the columns each answer wrote: the five outcomes (direct
+ * and indirect success, direct and indirect failure, gave up), the success and directness rates with a 95%
+ * interval, the median time, where respondents clicked first, and where they said they would look. Answers given
+ * against an earlier version of the tree are left out and counted.
+ */
+export function treeTest(def: AnalysisDefinition, ds: Dataset, totalCases: number): AnalysisResult {
+  const v = def.variables[0];
+  const q = questionOf(ds, v);
+  if (!v || !q || q.type !== "tree_test") return refused(def, ds, totalCases, "This analysis needs a Tree Test question.", ["table"]);
   const name = q.variableName;
   const tree = treeOf(q);
   const targets = treeTargetsOf(q, tree);
@@ -769,6 +843,7 @@ function treeTask(ds: Dataset, v: string, q: NonNullable<ReturnType<typeof quest
   const stale = answered.filter((i) => Number(vars(i)[`${name}_STALE`]) === 1);
   const base = answered.filter((i) => Number(vars(i)[`${name}_STALE`]) !== 1);
   if (!base.length) return { refusal: stale.length ? `${tag ? `${q.code}: ` : ""}All ${stale.length} answers were given against an earlier version of the tree.` : `${tag ? `${q.code}: n` : "N"}obody in this selection has answered this question yet.` };
+  if (!base.length) return refused(def, ds, totalCases, stale.length ? `All ${stale.length} answers were given against an earlier version of the tree.` : "Nobody in this selection has answered this question yet.", ["table"]);
   const w = (i: number) => (ds.weighted ? ds.cases[i].weight : 1);
   const W = base.reduce((t, i) => t + w(i), 0);
   const share = (idx: number[]) => (W ? round((idx.reduce((t, i) => t + w(i), 0) / W) * 100, 1)! : 0);
@@ -839,6 +914,13 @@ function treeTask(ds: Dataset, v: string, q: NonNullable<ReturnType<typeof quest
       { id: T("tree_paths"), title: `${head}The most common paths`,
         columns: [{ key: "path", label: "Items opened ⇒ where they stopped" }, { key: "outcome", label: "Outcome" }, { key: "n", label: "n", type: "count" as const }, { key: "pct", label: "%", type: "pct" as const, decimals: 1 }],
         rows: pathRows, base: { n: base.length }, notes: [pathKeys.size > pathRows.length ? `The ${pathRows.length} most common of ${pathKeys.size} different paths.` : `All ${pathKeys.size} different paths.`] }] : []),
+  return makeResult(def, ds, {
+    tables: [
+      { id: "tree_summary", title: "Tree test — summary", columns: [{ key: "measure", label: "" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "% of respondents", type: "pct", decimals: 1 }, { key: "low", label: "95% low", type: "pct", decimals: 1 }, { key: "high", label: "95% high", type: "pct", decimals: 1 }, { key: "seconds", label: "Median seconds", type: "number", decimals: 1 }], rows: summary, base: { n: base.length },
+        notes: ["Direct means every item opened was a step on the way to the place chosen. The interval is Wilson's, on the unweighted count. Seconds run from the tree being shown to the answer, on the respondent's own device."] },
+      ...(outcomeRows.length ? [{ id: "tree_outcomes", title: "Outcomes", columns: [{ key: "outcome", label: "Outcome" }, { key: "n", label: "n", type: "count" as const }, { key: "pct", label: "%", type: "pct" as const, decimals: 1 }], rows: outcomeRows, base: { n: base.length } }] : []),
+      { id: "tree_first", title: "First click — the top-level item opened first", columns: [{ key: "item", label: "Item" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "%", type: "pct", decimals: 1 }, ...right], rows: firstRows, base: { n: base.length } },
+      { id: "tree_destinations", title: "Where respondents said they would look", columns: [{ key: "place", label: "Place" }, { key: "n", label: "n", type: "count" }, { key: "pct", label: "%", type: "pct", decimals: 1 }, ...right], rows: destRows, base: { n: base.length }, notes: ["Respondents who gave up chose no place and are not in this table."] },
     ],
     chart: hasTargets
       ? { categories: outcomeRows.map((r) => r.outcome), series: [{ name: "% of respondents", values: outcomeRows.map((r) => r.pct) }], valueFormat: "pct" }
@@ -899,4 +981,6 @@ export function treeTest(def: AnalysisDefinition, ds: Dataset, totalCases: numbe
     ? { categories: scored.map((t) => t.code), series: [{ name: "Success %", values: scored.map((t) => t.rates.success), ci: scored.map((t) => t.rates.successCI) }], valueFormat: "pct" }
     : { categories: done.map((t) => t.code), series: [{ name: "Direct %", values: done.map((t) => t.rates.direct) }], valueFormat: "pct" };
   return makeResult(def, ds, { tables, chart, insights, warnings, recommendedCharts: RECOMMENDED, variablesUsed: picked.map((p) => p.v), totalCases, validN: Math.max(...done.map((t) => t.n)) });
+    insights, warnings, recommendedCharts: ["bar_horizontal", "bar_vertical", "donut", "table"], variablesUsed: [v], totalCases, validN: base.length,
+  });
 }

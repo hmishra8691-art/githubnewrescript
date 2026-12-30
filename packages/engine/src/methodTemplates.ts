@@ -385,6 +385,7 @@ export function methodTemplateFragment(a: Omit<MethodTemplateAction, "op">, ids:
         rows: statements.map((label, i) => ({ code: `s${i + 1}`, label })),
         options: qSortLabels(piles, a.lowLabel, a.highLabel).map((o, i) => ({ ...o, meta: { capacity: caps[i] } })),
         settings: { bucketExact: true, bucketFull: "prevent", columnsLayout: Math.min(piles, 5) }, // a Q-sort lays its piles in one row whatever this says (renderer)
+        settings: { bucketExact: true, bucketFull: "prevent", columnsLayout: Math.min(piles, 5) },
         randomization: { enabled: true, scope: "rows", method: "shuffle" },
       });
       return {

@@ -48,6 +48,7 @@ const ROLE_FOR_KIND: Record<AnalysisKind, VariableRole[]> = {
   kano: ["complex", "categorical"],
   /* December 2026: the interactive question types — the question itself is the variable */
   click_map: ["complex"], reaction_timeline: ["complex"], card_sort: ["complex"], text_highlight: ["complex"], image_marks: ["complex"], tree_test: ["complex"], manova: ["scale", "numeric"], q_method: ["complex", "scale", "numeric"],
+  click_map: ["complex"], reaction_timeline: ["complex"], card_sort: ["complex"], text_highlight: ["complex"], image_marks: ["complex"], tree_test: ["complex"], manova: ["scale", "numeric"],
   /* M7 */
   correspondence: ["categorical", "multi", "scale"], tree: ["categorical", "scale", "numeric"],
 };
@@ -267,6 +268,8 @@ function Options({ def, set, variables }: { def: AnalysisDefinition; set: (o: Re
     case "tree_test": return <div className="muted" style={{ fontSize: 13 }}>Pick one tree test for its full detail, or several to compare the tasks.</div>;
     case "manova": return <>{varSel("by", "Groups", ["categorical"])}{alpha}<div className="muted" style={{ fontSize: 13 }}>Choose two or more outcomes above, and the variable whose groups are compared here.</div></>;
     case "reaction_timeline": return <>{num("bin", "Seconds per step")}{num("duration", "Video length (seconds)")}{num("clip", "Clip (0 = first; dial mode)", "0")}{varSel("by", "One line per group (dial mode)", ["categorical"])}</>;
+    case "manova": return <>{varSel("by", "Groups", ["categorical"])}{alpha}<div className="muted" style={{ fontSize: 13 }}>Choose two or more outcomes above, and the variable whose groups are compared here.</div></>;
+    case "reaction_timeline": return <>{num("bin", "Seconds per step")}{num("duration", "Video length (seconds)")}{num("clip", "Clip (0 = first; dial mode)", "0")}</>;
     case "correlation": return <>{sel("method", "Method", [["pearson", "Pearson"], ["spearman", "Spearman"], ["kendall", "Kendall"]], "pearson")}{alpha}</>;
     case "regression": return <>{sel("model", "Model", [["linear", "Linear (OLS)"], ["logistic", "Logistic (binary)"], ["ordinal", "Ordinal logistic (rating scale)"], ["multinomial", "Multinomial logistic"], ["mediation", "Mediation (Y, X, M)"]], "linear")}<label className="ax-toggle"><input type="checkbox" checked={!!o.moderation} onChange={(e) => set({ moderation: e.target.checked })} /> Moderation (interaction of first two predictors)</label>{def.options?.model === "logistic" && <label className="ax-field"><span>Target category code</span><input className="input small" value={(o.target as string | undefined) ?? ""} onChange={(e) => set({ target: e.target.value || undefined })} placeholder="last category" /></label>}</>;
     case "cluster": return <>{num("k", "Clusters (k)", "3")}{sel("method", "Method", [["kmeans", "K-means"], ["hierarchical", "Hierarchical (Ward)"]], "kmeans")}{varSel("profile", "Profile by", ["categorical"], true)}<label className="ax-toggle"><input type="checkbox" checked={o.standardize !== false} onChange={(e) => set({ standardize: e.target.checked })} /> Standardize variables</label></>;

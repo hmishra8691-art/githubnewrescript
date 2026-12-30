@@ -1247,6 +1247,17 @@ const QuestionObject = z.object({
       /** Bucket sorts as a Q-SORT: every bucket must hold exactly its capacity. */
       bucketExact: z.boolean().optional(),
       /**
+       * Tree test (`tree_test`; engine treeTest.ts). `tree` is the menu structure as indented lines; `treeTargets`
+       * the ids of the right destinations ("2.1"); `treeGiveUp` the label of the give-up choice (false = not offered).
+       */
+      tree: z.string().max(40000).optional(),
+      treeTargets: z.array(z.string()).max(50).optional(),
+      treeGiveUp: z.union([z.string().max(120), z.literal(false)]).optional(),
+      /** Video Hotspot / Annotation in DIAL mode: how often the dial's position is recorded, in seconds (default 1). */
+      dialStepSeconds: z.number().min(0.5).max(10).optional(),
+      /** Bucket sorts as a Q-SORT: every bucket must hold exactly its capacity. */
+      bucketExact: z.boolean().optional(),
+      /**
        * Card sort: "closed" (default — the researcher's piles), "open" (the respondent makes and names the piles) or
        * "hybrid" (the researcher's piles, and the respondent may add their own). Engine cardSort.ts.
        */

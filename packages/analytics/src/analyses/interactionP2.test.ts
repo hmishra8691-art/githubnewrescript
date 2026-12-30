@@ -119,6 +119,7 @@ test("dial trace: another clip is its own trace, and nobody traced is refused in
   assert.deepEqual(table(both, "dial_trace_1").rows.map((x) => x.mean), [30, 20]);
   assert.match(both.insights.join(" "), /2 clips were rated: Clip 1 65, Clip 2 25\. The chart shows Clip 1/);
   assert.match(table(both, "dial_trace").title, /— Clip 1$/);
+  assert.ok(runAnalysis(D("reaction_timeline", ["V"]), ds).warnings.some((w) => /This is clip 1\. 2 respondent\(s\) also have positions on another clip/.test(w)));
   assert.match(runAnalysis(D("reaction_timeline", ["V"]), buildDataset(def, [row(1, { v: [] })], { spec })).warnings.join(" "), /has a dial position recorded — the video did not play/);
 });
 

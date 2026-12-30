@@ -52,6 +52,12 @@ await page.click('[data-testid="tree-mode-build"]');
 /* typing a new tree drops ticks whose labels are gone; tick Returns */
 if (await page.isChecked('[data-testid="tree-target-2.2"]')) await page.click('[data-testid="tree-target-2.2"]');
 if (!(await page.isChecked('[data-testid="tree-target-2.1"]'))) await page.click('[data-testid="tree-target-2.1"]');
+await page.fill('[data-testid="tree-text"]', TREE);
+await page.waitForTimeout(200);
+assert.match(await page.textContent('[data-testid="tree-stats"]'), /7 items, 3 at the top level/);
+/* the default target (2.2) is "Contact us" in this tree: untick it, tick Returns */
+if (await page.isChecked('[data-testid="tree-target-2.2"]')) await page.click('[data-testid="tree-target-2.2"]');
+await page.click('[data-testid="tree-target-2.1"]');
 await page.waitForTimeout(200);
 let def = await h.readDef();
 let T = def.questions.find((x) => x.id === tq.id);

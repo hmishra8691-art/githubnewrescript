@@ -67,6 +67,7 @@ export const treeOf = (q: Pick<Question, "settings">): Tree => {
   const tree = parseTree(s.tree);
   return typeof s.treeSourceHash === "string" && s.treeSourceHash ? { ...tree, hash: s.treeSourceHash } : tree;
 };
+export const treeOf = (q: Pick<Question, "settings">): Tree => parseTree((q.settings as { tree?: unknown }).tree);
 /** the right destinations the question names that exist in the tree */
 export function treeTargetsOf(q: Pick<Question, "settings">, tree: Tree = treeOf(q)): string[] {
   const t = (q.settings as { treeTargets?: unknown }).treeTargets;

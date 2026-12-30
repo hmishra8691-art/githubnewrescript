@@ -1,5 +1,6 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
 import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens, isDialQuestion, dialSamplesOf, treeResult, storedDesignVersion } from "@rescript/engine";
+import { clickPointsOf, timelineReactionsOf, highlightMarksOf, passageTokens, isDialQuestion, dialSamplesOf, treeResult } from "@rescript/engine";
 import type { FlagDraft, RuleContext } from "../types.js";
 
 /**

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boxM, manova, type BoxMResult, type ManovaResult } from "./manova.js";
+import { manova, type ManovaResult } from "./manova.js";
 
 /*
  * Reference values: the same deterministic data pushed through an independent implementation (numpy's general

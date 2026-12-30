@@ -62,6 +62,7 @@ export type AnalysisKind =
   | "correspondence" | "tree"
   /* December 2026 audit, P0: results for the interactive question types that analytics could not read */
   | "click_map" | "reaction_timeline" | "card_sort" | "text_highlight" | "image_marks" | "tree_test" | "manova" | "q_method";
+  | "click_map" | "reaction_timeline" | "card_sort" | "text_highlight" | "image_marks" | "tree_test" | "manova";
 
 export const ANALYSIS_KINDS: { kind: AnalysisKind; label: string; group: string; description: string }[] = [
   { kind: "descriptive", label: "Descriptive", group: "Basics", description: "Frequencies, means, medians, spread, percentiles and confidence intervals" },
