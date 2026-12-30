@@ -3679,6 +3679,25 @@ entry says so before saying what was built.
 - Only the checks listed under Tests were run; the full unit suites of the other packages were not, because none
   of their code changed.
 
+## Capacity, first part: the respondent app against a real database on one machine (30 December, 0407)
+
+Phase 2 of the audit's roadmap. No staging deployment exists yet, so the first step ran everything locally:
+Postgres 16 with the whole chain, a stand-in for the REST layer, the respondent app's production build and a load
+generator that verifies the stored data. Results and method: `docs/LOAD-TEST-2026-12-30.md`. Kit:
+`scripts/perf/fullstack/`.
+
+**Found.** (1) Data stayed correct in every run, overload included. (2) A hard quota of 40 ended at 54: respondents
+already inside still complete. (3) The first thing to give way is quality scoring on completion — a final save costs
+448 ms against 60 ms when it reads 3,000 earlier responses instead of 50, on the app's one thread.
+
+**Not done / limits.**
+- This is not the capacity test. One 2-CPU machine ran the database, the stand-in, the app and the generator.
+- The REST layer was a stand-in written for this test, not PostgREST; Supabase's pooler, the network and the host's
+  scaling were absent. No Studio load ran beside it.
+- No product code changed. The completion cost and the quota overshoot are reported, not fixed.
+- The kit needs the `pg` package, which the workspace does not depend on; it is run from a copy outside it.
+- Nothing ran against staging or production. The staged test and the restore rehearsal are still to do.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3833,3 +3852,5 @@ Translatable task wording, Study design and the plan (0404): schema 25, engine 3
 `architect-mode-test.mjs` repaired (0405): the test stopped at one check, that the workspace places Q9 in "Block 3". The screen was right and the expectation was stale: in the demo survey as it is built today, Q9's block (Contact details) is the fourth. The repository's history is one commit at that point, so when the demo survey changed cannot be read from it. The check now takes the block's number, its title, Q9's position on its page and whether it ends the block from the engine's `listBlocks` on the definition as it stands, instead of from fixed text. Nothing under `apps/` or `packages/` changed. Run: `architect-mode-test.mjs` 48 of 48, on the 0404 builds; the six checks after the one that used to stop it had not run for several patches and all pass. Not re-run for this test-only change: the unit suites and the other browser tests.
 
 Operational safety (0406): storage 117 pass (1 new: the request-error hook reports the route pattern, drops ids and query strings, never throws). `scripts/migrate.test.mjs` 18 pass with a local Postgres 16 (9 pure; 9 against throw-away databases: the chain to 0133 on an empty database, production's missing-0124 state read as two pending files, nothing applied without `--yes`, checksums recorded and 0001–0090 back-filled, a second apply does nothing, an edited file reported, an unknown mark refused, a failing file rolled back whole, the password not in the output). The pipeline's migration steps replayed locally: 134 files, 0002 onward twice, then `migrate.mjs status --require-current` exit 0. `migration-audit` self-test 7 planted breaks. `pnpm audit:code` exit 0; public docs current; Studio, runtime and Interviews type-check clean and build. Live: three uncaught errors on the respondent app produced three log lines and one alert at a local receiver, with the route pattern and without the query string. Against the rebuilt apps: programming-audit 59/59, programming-audit-browser 31/31, p3-test 26, architect-mode 48.
+
+Capacity, first part (0407): no unit tests changed. Seven loaded runs on a local Postgres 16 (100, 250, 500 and 1,000 virtual respondents at the default peer read; 250, 500 and 1,000 with it at 50), each followed by the integrity checks: 0 acknowledged finals missing, 0 with a different status, 0 sessions with two rows, 0 of 5 quota cells differing from the completes, 0 duplicate finals miscounted (over 260 sent), 0 stale saves that changed a row (over 80 sent). Single-respondent timings at 50 / 500 / 3,000 peers on a survey with 3,223 finished responses: final save 60 / 109 / 448 ms. `pnpm audit:code` exit 0.
