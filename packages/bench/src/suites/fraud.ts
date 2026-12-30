@@ -19,7 +19,7 @@ export const fraudRedTeam: Suite = {
     const llmN = llm.reduce((s, a) => s + a.n, 0), llmDetected = llm.reduce((s, a) => s + a.n - a.PASS, 0);
     return {
       status: "measured",
-      caveat: "the attacks are simulated from a description of how each behaves, not recorded from real attackers, and the people are synthetic. No device or network signal exists yet, so nothing here tests one.",
+      caveat: "the attacks are simulated from a description of how each behaves, not recorded from real attackers, and the people are synthetic. The only device and network evidence is a hashed device signature and a hashed address per response: one attack (the device farm) is caught by them together; nothing here tests a datacenter address, a VPN, or a browser fingerprint.",
       metrics: [
         { id: "detected", label: "Attacks detected (sent to review or excluded)", value: pct(detected, n), unit: "%", better: "higher", target: 95 },
         { id: "excluded", label: "Attacks excluded outright", value: pct(excluded, n), unit: "%", better: "higher", target: 95, note: "the roadmap's threshold is on detection; this is the stricter reading" },

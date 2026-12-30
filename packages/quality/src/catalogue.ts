@@ -557,6 +557,19 @@ export const RULES: RuleDef[] = [
     params: [p("count", "Flag from this many other responses on the same signature", lvl(5, 3, 2, 1))],
   },
   {
+    /*
+     * 2026-12-30 (audit roadmap phase 5). The red-team "device farm" — many completes from a few phones behind one
+     * or two addresses, each with its own answers and human timing — scored 15 of 100 and passed: the device rule
+     * alone is a medium signal (signatures collide), and the address rule alone is informational (households share
+     * one). The two TOGETHER are a different fact: the same signature AND the same address, several times, in one
+     * survey. That is one device answering repeatedly, or one room of identical devices.
+     */
+    id: "device.same_device_same_network", category: "device", title: "Same device and same network, repeatedly",
+    description: "Other complete responses share BOTH this device signature and this (hashed) IP address. Either alone is common — the same phone model, or a shared household address; both together, several times in one survey, is one device answering repeatedly or a room of identical devices.",
+    defaultSeverity: "high", riskPoints: 20, qualityPenalty: 0, enabledIn: ALL, needs: ["device", "network", "peers"],
+    params: [p("count", "Flag from this many other responses on the same device signature and IP", lvl(4, 2, 2, 1))],
+  },
+  {
     id: "device.webdriver", category: "device", title: "Automation flag in the browser",
     description: "The browser reports it is driven by automation (navigator.webdriver).",
     defaultSeverity: "critical", riskPoints: 60, qualityPenalty: 0, enabledIn: ALL, needs: ["device"], params: [],

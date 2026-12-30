@@ -34,6 +34,8 @@ export interface Scenario {
   /** the answers the scenario fixes, in words */
   given: string[];
   expect: { shown?: string; hidden?: string; end?: string };
+  /** for "this termination must not fire": the end element that IS this rule's, so another rule's end is told apart */
+  endNode?: string;
 }
 export interface ScenarioResult extends Scenario {
   result: "pass" | "fail" | "not_testable" | "not_run"; observed: string;
@@ -342,6 +344,16 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
     let pass = true; const obs: string[] = [];
     if (s.expect.shown) { const ok = seen(s.expect.shown); pass &&= ok; obs.push(`${name(s.expect.shown)} ${ok ? "shown" : "NOT shown"}`); }
     if (s.expect.hidden) { const ok = !seen(s.expect.hidden); pass &&= ok; obs.push(`${name(s.expect.hidden)} ${ok ? "not shown" : "SHOWN"}`); }
+    /*
+     * 2026-12-30: "this termination must NOT fire" was judged by how the interview ended, so a walk screened out by
+     * a DIFFERENT termination counted as this one firing wrongly. One screener with twenty terminations produced
+     * eighteen such "differences", none of them about the rule under test. When the walk names the end element that
+     * stopped it and it is not this rule's own, the scenario says nothing about this rule: not testable, never a fail.
+     */
+    if (s.expect.end && s.expect.end.startsWith("not ") && s.endNode && w.end === s.expect.end.slice(4) && w.endNode && w.endNode !== s.endNode) {
+      out.push({ ...s, given: f.given, result: "not_testable", observed: `the interview ended ${w.end} at another rule (${w.endNode}) before this one could be shown not to fire` });
+      return;
+    }
     if (s.expect.end) { const ok = s.expect.end.startsWith("not ") ? w.end !== s.expect.end.slice(4) : w.end === s.expect.end; pass &&= ok; obs.push(`ended ${w.end}`); }
     if (w.error) { pass = false; obs.push(`engine error: ${w.error}`); }
     let replay: ScenarioReplay | undefined;
@@ -392,7 +404,7 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
         add({ id: `branch:${f.sourceId}:not`, rule, kind: "branch", met: false, expect: { hidden: first } }, f.when);
       } else if (end && end.status !== "complete") {
         add({ id: `branch:${f.sourceId}:met`, rule, kind: "branch", met: true, expect: { end: end.status } }, f.when);
-        add({ id: `branch:${f.sourceId}:not`, rule, kind: "branch", met: false, expect: { end: `not ${end.status}` } }, f.when);
+        add({ id: `branch:${f.sourceId}:not`, rule, kind: "branch", met: false, expect: { end: `not ${end.status}` }, endNode: end.sourceId }, f.when);
       }
     }
     if ("children" in f) branches(f.children);

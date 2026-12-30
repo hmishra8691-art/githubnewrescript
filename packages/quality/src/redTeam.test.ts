@@ -28,3 +28,27 @@ test("the engine is measured on it: the crude bot is caught, and the report name
   /* genuine people are the same as in the validation corpus, and must not suffer for the attackers' presence */
   assert.ok(r.flagged.genuineFalsePositive.rate <= 0.02, `genuine people flagged: ${r.flagged.genuineFalsePositive.rate}`);
 });
+
+test("same device AND same network, repeatedly: the device farm is sent to review; either alone is not enough; nobody is excluded by it", async () => {
+  const { assessSurvey } = await import("./engine.js");
+  const { def, responses } = redTeamCorpus();
+  const genuine = responses.filter((r) => r.label === "genuine").slice(0, 60).map((r) => ({ ...r.response }));
+  const flagsOf = (rows: typeof genuine, id: string) => assessSurvey(def, rows).bySession.get(id)!;
+  /* five completes on one device signature at one address */
+  const farm = genuine.map((r, i) => (i < 5 ? { ...r, deviceHash: "dev-A", ipHash: "ip-A" } : { ...r, deviceHash: `dev-${i}`, ipHash: `ip-${i}` }));
+  const a = flagsOf(farm, farm[0]!.sessionId);
+  const f = a.flags.find((x) => x.ruleId === "device.same_device_same_network");
+  assert.ok(f, "fires for a response sharing both with four others");
+  assert.match(f!.observed ?? "", /4 other complete responses share this device signature and this IP address/);
+  assert.notEqual(a.verdict, "PASS", "sent to review");
+  assert.notEqual(a.verdict, "FLAGGED", "but not excluded on this alone");
+  /* the same device signature at five different addresses (a common phone model): the combined rule is silent */
+  const model = genuine.map((r, i) => ({ ...r, deviceHash: i < 5 ? "dev-A" : `dev-${i}`, ipHash: `ip-${i}` }));
+  assert.ok(!flagsOf(model, model[0]!.sessionId).flags.some((x) => x.ruleId === "device.same_device_same_network"));
+  /* five different devices at one address (an office): silent too */
+  const office = genuine.map((r, i) => ({ ...r, deviceHash: `dev-${i}`, ipHash: i < 5 ? "ip-A" : `ip-${i}` }));
+  assert.ok(!flagsOf(office, office[0]!.sessionId).flags.some((x) => x.ruleId === "device.same_device_same_network"));
+  /* two people sharing one tablet at home: below the default count */
+  const pair = genuine.map((r, i) => (i < 2 ? { ...r, deviceHash: "dev-A", ipHash: "ip-A" } : { ...r, deviceHash: `dev-${i}`, ipHash: `ip-${i}` }));
+  assert.ok(!flagsOf(pair, pair[0]!.sessionId).flags.some((x) => x.ruleId === "device.same_device_same_network"));
+});

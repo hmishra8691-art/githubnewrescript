@@ -3787,6 +3787,38 @@ check. What was missing is narrower, and is what this patch adds.
 - Updating the benchmark baseline also takes today's better import and timing figures as the new reference;
   timings are from this machine.
 
+## Import and data quality: phase 5 of the audit's roadmap, first part (30 December, 0411)
+
+Phase 5 is four to six weeks of work by the roadmap's own estimate. This is what one sitting could establish and
+fix; it is not the phase.
+
+**Fraud: one attack closed.** The red-team "device farm" (many completes from a few phones behind one or two
+addresses, each with its own answers and human timing) scored 15 of 100 and passed: the device rule alone is a
+medium signal and the address rule alone is informational. A new rule, `device.same_device_same_network`, fires
+when several other completes share BOTH the device signature and the address (two or more at the standard
+setting), and sends the response to review. Device farm: 3 of 30 detected before, 30 of 30 now. Attacks detected
+overall: 63.3% to 73.3%. Real people wrongly excluded stays 0%; real people sent to review stays 8.8%.
+
+**Import: the behaviour figure was understating, because the test was.** In the weakest file 19 of 65 scenarios
+"differed". Eighteen were the same thing: a scenario checking that one termination does NOT fire, whose simulated
+respondent was screened out by a different termination, and which was counted as the first one firing wrongly.
+The walk now reports which end element stopped it; when it is not the rule under test, the scenario is not
+testable. That file reads 46 of 47; the corpus 99.6% (was 93.6%). No importer code changed: the imported
+terminations were right all along.
+
+**Not done / limits.**
+- Fraud detection is 73%, against a target of 90%. Click-farm workers (0 of 30), a location spoof alone (4 of 30),
+  typed language-model agents (16 of 30) and the human-paced agent in the recorded suite (0%) are untouched.
+  Nothing uses a datacenter or VPN list, a browser fingerprint beyond the coarse signature, or identity across
+  surveys in this benchmark.
+- The new rule will also send to review a household or classroom where three or more people answer on one
+  shared device. It excludes nobody on its own. It has been run on synthetic responses only.
+- 138 of the 419 import scenarios cannot be tested by the walk, a third of them. "99.6% identical" is of the 281
+  that can. Reaching the others needs a walk that steers around unrelated terminations, which was not built.
+- The corpus is still ten files with no Word, PDF or Excel source. Randomisers (5 of 6), survey options (88.6%),
+  piped text (93.8%), four unresolved references and one file that does not pass the publish check are unchanged.
+- No unit test was added for the walk's end element or the new verdict; the corpus measurement is the evidence.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3949,3 +3981,5 @@ Completion cost (0408): quality 184 pass (6 new: the remembered set equals a ful
 Security (0409): storage 122 pass (5 new, body ceiling). Studio 1,561 pass (4 new: three for the work limits' path rules, one for missing table against missing column); runtime 183. Type-check clean and builds for Studio, runtime and Interviews. `security-e2e.mjs` 10 checks on local Postgres 16: erasure dry run, wrong confirmation refused, erasure verified with a quota hold removed, every table searched for the ids and the address and nothing found, another respondent untouched, the request recorded without the address; 60 export requests pass and the 61st and 62nd are 429 while an ordinary request is not; Studio and the respondent app answer 413 to 11 MB. Before the fix the same run showed the database refusing the quota-hold delete. Content policy: five Studio suites in report mode and three with it enforced (48 + 57 + 29 checks), no violation reported. programming-audit 59/59, programming-audit-browser 31/31, `pnpm audit:code` exit 0, public docs current. Not run: the other packages' unit suites, the Interviews app's ceiling end to end, anything on staging.
 
 AI quality (0410): analytics 1,159 pass (1 new: the five falsehoods refused and seven true forms kept); the claims evaluation set 11 of 11. Engine 3,316; bench 14; Studio 1,563 (2 new for the fingerprint). `pnpm bench`: 13 of 15 measured, no regression against the previous baseline, then kept as the baseline; narrative gate 66 of 66 falsified refused (61 of 66 before the fixes), 12 of 12 true kept. `pnpm eval:ai` on the scripted provider: 67 of 67, fingerprint printed. Studio type-check clean; programming-audit 59/59; `pnpm audit:code` exit 0; public docs current. Not run: any model; the browser suites (no respondent or Studio screen changed); the other packages' unit suites.
+
+Import and data quality, first part (0411): quality 185 pass (1 new: the farm is sent to review and not excluded; a common phone model at five addresses, an office of five devices and two people on one tablet do not fire). Schema 25, import 249, bench 14, Studio 1,563; Studio type-check clean. `pnpm bench` kept as the baseline with no regression: attacks detected 73.3% (63.3%), real people wrongly excluded 0%, sent to review 8.8%; import behaviour 99.6% of 281 testable scenarios (419 built, 138 not testable). programming-audit 59/59; `pnpm audit:code` exit 0; public docs current. Not run: the browser suites, the runtime's unit tests, any real response data.

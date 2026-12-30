@@ -43,7 +43,7 @@ const shownAs = (def: SurveyDefinition, q: Question, state: ResponseState, loop:
  */
 
 export interface StructureFinding { level: "error" | "warning"; sourceId: string; message: string }
-export interface RuntimeWalk { strategy: string; seed: number; pages: number; questions: number; end: string | null; refusals: { questionId: string; code: string; message: string }[]; error: string | null; loops: number }
+export interface RuntimeWalk { strategy: string; seed: number; pages: number; questions: number; end: string | null; /** the flow's end element that stopped the walk, when one did (2026-12-30) */ endNode?: string | null; refusals: { questionId: string; code: string; message: string }[]; error: string | null; loops: number }
 export interface VerificationReport {
   structure: { checked: number; ok: number; findings: StructureFinding[] };
   runtime: {
@@ -396,6 +396,7 @@ export function walkSurvey(def: SurveyDefinition, strategy: Strategy, seed: numb
     }
     checkFixed();
     walk.end = nav.done ? (nav.endStatus ?? state.status ?? "complete") : `stopped after ${walk.pages} pages`;
+    { const last = nav.done ? nav.steps[nav.stepIndex] : undefined; walk.endNode = last && last.kind === "end" ? last.nodeId : null; }
   } catch (e) {
     walk.error = (e as Error).message;
   }
