@@ -23,7 +23,7 @@ export function importFidelity(root: string): Suite {
       const files = readdirSync(dir).flatMap((platform) => readdirSync(join(dir, platform)).map((f) => ({ platform, f, path: join(dir, platform, f) }))).sort((a, b) => a.path.localeCompare(b.path));
       const byFeature = new Map<string, { label: string; detected: number; imported: number; partial: number; unsupported: number }>();
       const cases: CaseResult[] = [];
-      let scenarios = 0, passed = 0, failed = 0, notRun = 0, unread = 0, ms = 0, deployable = 0;
+      let scenarios = 0, passed = 0, failed = 0, notRun = 0, notTestable = 0, unread = 0, ms = 0, deployable = 0;
       for (const file of files) {
         const t = Date.now();
         const a = await analyzeImport(new Uint8Array(readFileSync(file.path)), file.f, { surveyId: "bench" });
@@ -37,7 +37,7 @@ export function importFidelity(root: string): Suite {
         }
         /* no time limit to speak of: a benchmark that stops at a clock gives a different number on every run (the product itself allows 8 seconds per file and reports the rest as not run) */
         const beh = runScenarios(a.canonical, a.result, { max: 300, budgetMs: 600_000 });
-        scenarios += beh.scenarios.length; passed += beh.passed; failed += beh.failed; notRun += beh.notRun;
+        scenarios += beh.scenarios.length; passed += beh.passed; failed += beh.failed; notRun += beh.notRun; notTestable += beh.notTestable;
         unread += fid.unresolved.length;
         /* the engine's own publish check: no error means the survey could be published as imported */
         if (a.result.def && (a.result.quality?.errors.length ?? 1) === 0) deployable++;
@@ -51,11 +51,11 @@ export function importFidelity(root: string): Suite {
       for (const c of classes) cases.push({ id: `class:${c.id}`, group: "construct class", pass: c.score >= 95, detail: `${c.label}: ${c.score}% of ${c.n}` });
       return {
         status: "measured",
-        caveat: "fidelity is counted over what the importer detected, so a construct it never noticed is not in the denominator. The corpus is ten files (five Qualtrics, five Decipher), not the 300 the roadmap sets, and has no Word, PDF or Excel sources.",
+        caveat: "fidelity is counted over what the importer detected, so a construct it never noticed is not in the denominator. The corpus is ten files (five Qualtrics, five Decipher), not the 300 the roadmap sets, and has no Word, PDF or Excel sources. The behaviour figure is over the scenarios that COULD be tested: a scenario whose walk never reaches the rule, or (since 2026-12-30) is ended by a different termination first, says nothing about the rule and is counted as not testable, not as identical.",
         metrics: [
           { id: "fidelity", label: "Items imported, a partial counting half", value: score(tot), unit: "%", better: "higher", target: 98 },
           { id: "weakest_class", label: `Weakest construct class${classes[0] ? ` (${classes[0].label})` : ""}`, value: classes[0]?.score ?? 100, unit: "%", better: "higher", target: 95 },
-          { id: "behaviour", label: "Behaviour scenarios identical to the source", value: pct(passed, passed + failed), unit: "%", better: "higher", target: 99, note: `${scenarios} built, ${notRun} not run` },
+          { id: "behaviour", label: "Behaviour scenarios identical to the source", value: pct(passed, passed + failed), unit: "%", better: "higher", target: 99, note: `${scenarios} built, ${notTestable} could not be tested, ${notRun} not run` },
           { id: "deployable", label: "Files importing to a survey that passes the publish check", value: pct(deployable, files.length), unit: "%", better: "higher", target: 100 },
           { id: "unresolved", label: "References the importer could not resolve", value: unread, unit: "count", better: "lower", target: 0, tolerance: 0 },
           { id: "ms_per_file", label: "Import time per file", value: files.length ? Math.round(ms / files.length) : 0, unit: "ms", better: "lower", target: 120000, machineDependent: true },

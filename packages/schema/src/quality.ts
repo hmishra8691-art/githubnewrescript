@@ -321,6 +321,7 @@ export const QUALITY_RULE_PARAMS: Readonly<Record<string, readonly string[]>> = 
   "navigation.fingerprint_match": ["minBacks"],
   "navigation.screener_edits": [],
   "device.duplicate": ["count"],
+  "device.same_device_same_network": ["count"],
   "device.webdriver": [],
   "device.locale_timezone": ["expectedTimezonePrefix"],
   "network.duplicate_ip": ["count"],

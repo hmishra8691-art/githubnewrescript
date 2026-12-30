@@ -223,6 +223,22 @@ export function behaviourRules(ctx: RuleContext): FlagDraft[] {
         });
       }
     }
+    if (ctx.enabled("device.same_device_same_network") && ctx.response.deviceHash && ctx.response.ipHash && !ctx.disabledTelemetry.has("network") && completes.length) {
+      const n = ctx.param<number>("device.same_device_same_network", "count");
+      const both = completes.filter((p) => p.deviceHash === ctx.response.deviceHash && p.ipHash === ctx.response.ipHash).map((p) => p.sessionId);
+      if (both.length >= n) {
+        const thin = completes.length + 1 < ctx.config.evidence.minPopulation;
+        out.push({
+          ruleId: "device.same_device_same_network",
+          observed: `${both.length} other complete response${both.length === 1 ? "" : "s"} share this device signature and this IP address`,
+          expected: `< ${n}`,
+          explanation: "The same device signature at the same address answered this survey several times. A shared address or a common phone model explains one of the two; it does not explain both, repeatedly. It may still be a household or a classroom sharing one tablet — which is why this asks for a review and excludes nobody on its own.",
+          relatedSessionIds: both.slice(0, 10),
+          intensity: Math.min(1, 0.6 + both.length * 0.1),
+          ...(thin ? { role: "informational" as const, caveat: `only ${completes.length + 1} completes so far`, confidence: 0.5 } : {}),
+        });
+      }
+    }
     if (ctx.enabled("device.locale_timezone") && dev) {
       const prefix = String(ctx.param<string>("device.locale_timezone", "expectedTimezonePrefix") ?? "");
       if (prefix && dev.timezone && !dev.timezone.startsWith(prefix)) {
