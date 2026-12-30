@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
 import { openTab, switchMode } from "./lib/nav.mjs";
 import { buildMasterDemoSurvey } from "../packages/templates/dist/index.js";
+import { listBlocks } from "../packages/engine/dist/index.js";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
 let passed = 0;
@@ -368,7 +369,21 @@ await loadDef(buildMasterDemoSurvey("sandbox"));
   await (await mapRow(`question:${q9.id}`)).click();
   await page.waitForSelector('[data-testid="workspace-place"]');
   const place = await page.$eval('[data-testid="workspace-place"]', (e) => e.textContent);
-  assert.match(place, /Block 3/); assert.match(place, /3 of 3/); assert.match(place, /ends the block/);
+  /*
+   * WHICH BLOCK is read from the survey, not written here. This was a fixed "Block 3"; in the demo survey as it is
+   * built today Q9's block (Contact details) is the fourth, so the check failed on a correct screen. The engine's
+   * own list of blocks, on the definition as it stands, says the number and the title the workspace must show —
+   * so the check follows the demo survey when it changes and still catches a workspace that names the wrong block.
+   */
+  const blocksNow = listBlocks(d2.flow);
+  const q9At = blocksNow.findIndex((b) => b.pages.some((pg) => pg.node.questionIds.includes(q9.id)));
+  assert.ok(q9At >= 0, "Q9 is in a block");
+  const q9Page = blocksNow[q9At].pages.find((pg) => pg.node.questionIds.includes(q9.id)).node;
+  assert.ok(place.includes(`Block ${q9At + 1}`), `the workspace says “${place}”, the engine says Block ${q9At + 1}`);
+  if (blocksNow[q9At].title) assert.ok(place.includes(blocksNow[q9At].title), `the block's title “${blocksNow[q9At].title}” is shown`);
+  const nth = q9Page.questionIds.indexOf(q9.id) + 1, of = q9Page.questionIds.length;
+  assert.ok(place.includes(`${nth} of ${of}`), `Q9 is question ${nth} of ${of} on its page: “${place}”`);
+  assert.equal(/ends the block/.test(place), nth === of && blocksNow[q9At].pages.at(-1).node.id === q9Page.id, "“ends the block” is said exactly when Q9 is the last question of the block's last page");
   ok(`the workspace says where Q9 sits: ${place.replace(/\s+/g, " ").trim().slice(0, 70)}`);
   const chips = await page.$$eval('[data-testid="workspace-chips"] [data-testid="structure-chip"]', (e) => e.map((x) => x.dataset.chip));
   assert.ok(chips.includes("display") && chips.includes("validation"), chips.join(","));
