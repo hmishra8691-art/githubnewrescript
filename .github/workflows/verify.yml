@@ -44,7 +44,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -155,7 +155,7 @@ jobs:
           if [ -n "$off" ]; then echo "::error::tables without row-level security: $off"; exit 1; fi
           echo "anon can execute nothing but the share resolver; every table has RLS"
       # 0134: the ledger is complete after the chain, and the command that applies migrations does what it says
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: The ledger lists every migration
