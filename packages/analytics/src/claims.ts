@@ -213,7 +213,21 @@ const CAUSAL = /\b(caus(?:e|es|ed|ing)|because(?: of)?|due to|leads? to|led to|l
 /** a question or a hypothesis names a cause without asserting one: "on what drives the gap", "whether price causes churn" */
 const ASKING = /\b(?:what|which|whether|why|how|if)\b(?:\s+\w+){0,2}?\s+(?:caus\w*|driv\w+|drove|lead\w*|led|result\w*|explain\w*)\b/gi;
 const PROOF = /\b(prove[sd]?|proof|proven|conclusively|definitive(?:ly)?|undeniabl[ey]|beyond doubt|certainly causes?)\b/i;
-const TIER3 = /\b(strong(?:ly)?|huge|dramatic(?:ally)?|massive(?:ly)?|overwhelming(?:ly)?|major|sharp(?:ly)?|enormous)\b/i;
+const TIER3 = /\b(strong(?:ly)?|huge|dramatic(?:ally)?|massive(?:ly)?|overwhelming(?:ly)?|major|sharp(?:ly)?|enormous|vast(?:ly)?|very (?:large|big|substantial))\b/i;
+/*
+ * Five ways a false sentence passed this check, found on 2026-12-30 by falsifying true sentences by rule
+ * (packages/bench/src/suites/narrative.ts) and closed here:
+ *   a difference asserted without the word "significant" ("the regions are statistically different");
+ *   significance DENIED of a result that is significant;
+ *   "very large" on a moderate effect;
+ *   two groups' sample sizes printed against each other's names (directionProblem now owns a group's n too);
+ *   "longer … go with higher …" on a negative relationship, which the word "negative" elsewhere in the sentence excused.
+ */
+const SAYS_DIFFERENT = /\b(?:statistically|reliably)\s+(?:different|distinct|higher|lower|greater|larger|smaller)\b/i;
+const NEGATED_DIFFERENT = /\b(?:not|no|never|non|isn't|aren't|wasn't|weren't|nor|without)\b(?:\s+\w+){0,2}?\s+(?:statistically|reliably)\s+(?:different|distinct|higher|lower|greater|larger|smaller)\b/gi;
+const UP = "(?:longer|more|higher|greater|larger)", DOWN = "(?:shorter|less|lower|fewer|smaller)", WITH = "(?:go(?:es)? with|comes? with|(?:is|are) associated with|(?:is|are) linked to|goes? along with)";
+const SAME_WAY = new RegExp(`\\b(?:${UP}\\b[^.;]{0,40}\\b${WITH}\\s+${UP}|${DOWN}\\b[^.;]{0,40}\\b${WITH}\\s+${DOWN})\\b`, "i");
+const OPPOSITE_WAY = new RegExp(`\\b(?:${UP}\\b[^.;]{0,40}\\b${WITH}\\s+${DOWN}|${DOWN}\\b[^.;]{0,40}\\b${WITH}\\s+${UP})\\b`, "i");
 const TIER2 = /\b(substantial(?:ly)?|large|considerabl[ey]|big|marked(?:ly)?|notabl[ey])\b/i;
 const NEGATED_SIG = /\b(?:not|no|never|non|isn't|aren't|wasn't|weren't|nor|without)\b(?:\s+\w+){0,2}?\s+(?:statistically\s+)?significan(?:t|tly|ce)\b/gi;
 const SAYS_POSITIVE = /\b(positive(?:ly)?|rises?|rising|increas(?:e|es|ed|ing)|grows?|goes up|go up|move together|higher .{0,30}\bwith\b)\b/i;
@@ -243,7 +257,8 @@ function directionProblem(text: string, claim: Claim): string | null {
   const ms = mentions(text, gs);
   if (!ms.length) return null;
   /* 1. a number printed beside the wrong group. Two readings are tried: each number belongs to the group NEAREST it ("women score 3.86 against 3.07 for men"), or the numbers run in the order the groups are named ("women are more satisfied than men (3.86 against 3.07)"). Only a sentence neither reading can make true is refused. */
-  const forms = (g: ClaimGroup) => new Set(numberForms(g.value));
+  /* a group owns its value and its sample size: "210 were men" is wrong when 210 is the women's n */
+  const forms = (g: ClaimGroup) => new Set([...numberForms(g.value), ...(g.n != null ? [normNumber(String(g.n))] : [])]);
   const printed: { text: string; at: number; owners: ClaimGroup[] }[] = [];
   for (const m of low.matchAll(new RegExp(NUM.source, "g"))) {
     const n = normNumber(m[0]);
@@ -297,14 +312,19 @@ export function claimProblem(text: string, cited: readonly Claim[], verdicts: re
     const pos = SAYS_POSITIVE.test(t), neg = SAYS_NEGATIVE.test(t);
     if (signed.sign === "negative" && pos && !neg) return "the relationship is negative, not positive";
     if (signed.sign === "positive" && neg && !pos) return "the relationship is positive, not negative";
+    /* said in plain words: these read one way whatever else the sentence calls the relationship */
+    if (signed.sign === "negative" && SAME_WAY.test(t)) return "the relationship is negative: the two do not rise together";
+    if (signed.sign === "positive" && OPPOSITE_WAY.test(t)) return "the relationship is positive: the two rise together";
   }
   if (PROOF.test(t)) return "claims proof; the data can only support or fail to support";
   if (CAUSAL.test(t.replace(ASKING, " "))) return "causal wording; the results show association, not cause";
   /* significance and strength */
   const stripped = t.replace(NEGATED_SIG, " ");
-  const saysSig = /\bsignifican(?:t|tly|ce)\b/i.test(stripped);
+  const saysSig = /\bsignifican(?:t|tly|ce)\b/i.test(stripped) || SAYS_DIFFERENT.test(t.replace(NEGATED_DIFFERENT, " "));
   const known = cited.filter((c) => c.significant !== null);
   if (saysSig && known.length && known.every((c) => c.significant === false)) return "calls a result significant that is not significant";
+  const deniesSig = new RegExp(NEGATED_SIG.source, "i").test(t) || new RegExp(NEGATED_DIFFERENT.source, "i").test(t);
+  if (deniesSig && !saysSig && known.length && known.every((c) => c.significant === true)) return "calls a result not significant that is significant";
   const strengths = cited.map((c) => c.strength).filter((s): s is Strength => !!s);
   if (strengths.length) {
     const top = Math.max(...strengths.map((s) => ({ strong: 3, moderate: 2, weak: 1, none: 0 }[s])));

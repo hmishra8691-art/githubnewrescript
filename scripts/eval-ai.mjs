@@ -13,6 +13,8 @@
  *   --out <dir>          report directory (default eval-reports/)
  *   --baseline <path>    (default apps/studio/lib/eval/baseline.json)  --update-baseline  write this run into it
  *   --strict             exit non-zero on ANY failing case, not only on a regression
+ *   --strict-prompt      exit non-zero when a real-model baseline was recorded against a different prompt than the
+ *                        tree has now (every run prints "PROMPT CHANGED" for such a baseline; this makes it fail)
  *   --list               print the cases and exit
  *
  * Every case goes through the REAL /api/copilot/turn handler, loaded in-process with the Studio's own modules
@@ -27,7 +29,7 @@
  */
 import { createRequire, register } from "node:module";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -133,7 +135,13 @@ const model = mode === "fake" ? "fake" : process.env.AI_MODEL;
 const provider = mode === "fake" ? "fake" : (() => { try { return new URL(process.env.AI_API_URL).host; } catch { return "provider"; } })();
 const startedAt = new Date().toISOString();
 console.log(`Intelligent Mode evaluation — ${mode} (${model}), ${cases.length} case(s)`);
-const report = await runCases(cases, deps, { startedAt, mode, provider, model, key: `${mode === "replay" ? "live" : mode}:${model}`, ...(filter ? { filter } : {}), ...(flag("stream") ? { stream: true } : {}), notes: [...notes, ...(mode === "fake" ? ["Fake provider: the model is NOT evaluated — scripted replies stand in for it. Real-model numbers come from the first real run."] : [])] },
+const { promptFingerprint, staleLiveBaselines, PROMPT_SOURCE_PATTERN } = await imp("lib/eval/promptFingerprint.ts");
+const promptFp = promptFingerprint(
+  readdirSync(join(STUDIO, "lib/copilot")).filter((f) => PROMPT_SOURCE_PATTERN.test(f)).map((name) => ({ name, content: readFileSync(join(STUDIO, "lib/copilot", name), "utf8") })),
+  createRequire(join(ROOT, "packages/engine/package.json"))("./dist/index.js").capabilityBrief(),
+);
+console.log(`Prompt fingerprint: ${promptFp}`);
+const report = await runCases(cases, deps, { startedAt, mode, provider, model, promptFingerprint: promptFp, key: `${mode === "replay" ? "live" : mode}:${model}`, ...(filter ? { filter } : {}), ...(flag("stream") ? { stream: true } : {}), notes: [...notes, ...(mode === "fake" ? ["Fake provider: the model is NOT evaluated — scripted replies stand in for it. Real-model numbers come from the first real run."] : [])] },
   (r) => console.log(`  ${r.passed ? "pass" : "FAIL"}  ${r.id.padEnd(40)} ${r.category.padEnd(18)} $${r.costUsd.toFixed(4)}  ${r.latencyMs} ms${r.passed ? "" : `  ← ${[...r.turns.flatMap((t) => t.failed.map((f) => `t${t.index + 1}:${f}`)), ...r.budgetChecks.filter((b) => !b.ok).map((b) => `budget:${b.name}`), ...(r.error ? [r.error.slice(0, 80)] : [])].join(", ")}`}`));
 globalThis.fetch = realFetch;
 if (report.stoppedBecause) { console.error(`\nSTOPPED: ${report.stoppedBecause}. ${report.skipped.length} case(s) not run; nothing more was sent. Check EVAL_AI_API_KEY and run again.`); process.exitCode = 2; }
@@ -143,6 +151,9 @@ if (player?.misses.length) report.meta.notes.push(`Cassette misses: ${player.mis
 const baselinePath = resolve(opt("baseline") ?? join(STUDIO, "lib/eval/baseline.json"));
 const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, "utf8")) : {};
 const cmp = filter || flag("admin-subset") ? null : compareToBaseline(report, baseline);
+/* which prompt this run, and each real-model baseline, belongs to (apps/studio/lib/eval/promptFingerprint.ts) */
+const stalePrompt = staleLiveBaselines(baseline, promptFp);
+for (const b of stalePrompt) console.log(`PROMPT CHANGED: the real-model baseline ${b.key} of ${b.recordedAt.slice(0, 10)} ${b.reason}. Its results no longer describe the prompt that ships: run the real-model evaluation and --update-baseline.`);
 const outDir = resolve(opt("out") ?? join(ROOT, "eval-reports"));
 mkdirSync(outDir, { recursive: true });
 const stamp = report.meta.finishedAt.replace(/[:.]/g, "-");
@@ -163,5 +174,6 @@ const s = report.summary;
 console.log(`\nPass rate ${(s.passRate * 100).toFixed(1)} % (${s.passed}/${s.cases}) · cost $${s.costUsd.toFixed(4)} · p50 ${s.latencyMs.p50} ms · p95 ${s.latencyMs.p95} ms · repair ${(s.repairRate * 100).toFixed(1)} % · clarify ${(s.clarifyRate * 100).toFixed(1)} %`);
 console.log(`Report: ${join(outDir, "latest.md")}`);
 if (cmp?.regressions.length) { console.log(`\n${cmp.regressions.length} regression(s) against ${report.meta.key}:\n  ${cmp.regressions.join("\n  ")}`); process.exit(1); }
+if (flag("strict-prompt") && stalePrompt.length) process.exit(1);
 if (flag("strict") && s.passed < s.cases) process.exit(1);
 process.exit(0);

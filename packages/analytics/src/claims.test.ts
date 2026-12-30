@@ -190,3 +190,24 @@ test("a figure written in words is still a figure", () => {
   assert.match(claimProblem("Twenty-one men answered.", [C1])!, /number 21/);
   assert.equal(claimProblem("One group scores higher.", [C1]), null, "'one' alone is a pronoun");
 });
+
+test("five falsehoods that used to pass (found by rule-made falsification, 2026-12-30) are refused, and their true forms are kept", () => {
+  const bad: [string, string[], RegExp][] = [
+    ["The regions are statistically different.", ["C2"], /significant that is not/],
+    ["The gap is moderate in size (d = 0.52) and not statistically significant.", ["C1"], /not significant that is significant/],
+    ["The gap is very large in size (d = 0.52) and statistically significant.", ["C1"], /strong-effect word/],
+    ["Of 412 respondents, 210 were men and 202 women.", ["C1"], /printed against/],
+    ["Longer waits go with higher satisfaction, a weak negative relationship (r = -0.18).", ["C3"], /do not rise together/],
+  ];
+  for (const [text, cites, why] of bad) { const r = checkSentence(text, claims, cites, verdicts); assert.match(String(r.problem), why, text); }
+  const good: [string, string[]][] = [
+    ["The regions are not statistically different.", ["C2"]],
+    ["Women are reliably higher than men on satisfaction.", ["C1"]],
+    ["The gap is moderate in size (d = 0.52) and statistically significant.", ["C1"]],
+    ["Of 412 respondents, 210 were women and 202 men.", ["C1"]],
+    ["Women (n = 210) score 3.86 against 3.07 for men (n = 202).", ["C1"]],
+    ["Longer waits go with lower satisfaction, a weak negative relationship (r = -0.18).", ["C3"]],
+    ["Satisfaction does not differ significantly by region (p = 0.171).", ["C2"]],
+  ];
+  for (const [text, cites] of good) assert.equal(checkSentence(text, claims, cites, verdicts).problem, null, text);
+});

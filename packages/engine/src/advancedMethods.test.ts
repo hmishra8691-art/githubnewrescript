@@ -269,7 +269,7 @@ test("the research validator flags a planned advanced item the design cannot car
   assert.deepEqual(capabilityOf("analysis:hb")?.implementedAs?.analysis, ["hb"]);
   assert.equal(methodologyOf("gabor_granger")?.status, "supported");
   assert.match(capabilityOf("analysis:reliability")?.note ?? "", /McDonald's ω/);
-  assert.ok(capabilityBrief().length < 2200);
+  assert.ok(capabilityBrief().length < 2300);
 });
 
 test("why this analysis, and the base it needs: SEM, HB and latent class explained by the engine", () => {

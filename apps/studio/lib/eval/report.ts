@@ -57,6 +57,8 @@ export interface EvalMeta {
   filter?: string;
   stream?: boolean;
   notes?: string[];
+  /** a hash of the sources the assistant's instructions are built from (promptFingerprint.ts) */
+  promptFingerprint?: string;
 }
 
 export interface CategorySummary { cases: number; passed: number; passRate: number }
@@ -122,7 +124,7 @@ export function summarize(cases: CaseResult[]): EvalSummary {
 /* ------------------------------------------------------------ the baseline */
 
 /** what is kept of a run to compare the next one with */
-export interface BaselineEntry { key: string; recordedAt: string; summary: Pick<EvalSummary, "passRate" | "byCategory" | "costUsd" | "latencyMs" | "repairRate" | "clarifyRate">; passed: Record<string, boolean> }
+export interface BaselineEntry { key: string; recordedAt: string; summary: Pick<EvalSummary, "passRate" | "byCategory" | "costUsd" | "latencyMs" | "repairRate" | "clarifyRate">; passed: Record<string, boolean>; promptFingerprint?: string }
 export type Baseline = Record<string, BaselineEntry>;
 
 export interface BaselinePolicy {
@@ -139,7 +141,7 @@ export const DEFAULT_POLICY: BaselinePolicy = { passRateDrop: 0.02, casesMustKee
 
 export function baselineEntry(report: EvalReport): BaselineEntry {
   const s = report.summary;
-  return { key: report.meta.key, recordedAt: report.meta.finishedAt, summary: { passRate: s.passRate, byCategory: s.byCategory, costUsd: s.costUsd, latencyMs: s.latencyMs, repairRate: s.repairRate, clarifyRate: s.clarifyRate }, passed: Object.fromEntries(report.cases.map((c) => [c.id, c.passed])) };
+  return { key: report.meta.key, recordedAt: report.meta.finishedAt, summary: { passRate: s.passRate, byCategory: s.byCategory, costUsd: s.costUsd, latencyMs: s.latencyMs, repairRate: s.repairRate, clarifyRate: s.clarifyRate }, passed: Object.fromEntries(report.cases.map((c) => [c.id, c.passed])), ...(report.meta.promptFingerprint ? { promptFingerprint: report.meta.promptFingerprint } : {}) };
 }
 
 export interface Comparison { baseline: BaselineEntry | null; regressions: string[]; improvements: string[]; notes: string[] }
@@ -158,6 +160,7 @@ export function compareToBaseline(report: EvalReport, baseline: Baseline | null 
     if (!was && c.passed) out.improvements.push(`${c.id} now passes`);
   }
   for (const id of Object.keys(b.passed)) if (!report.cases.some((c) => c.id === id)) out.notes.push(`baseline case ${id} was not run`);
+  if (report.meta.promptFingerprint && b.promptFingerprint && report.meta.promptFingerprint !== b.promptFingerprint) out.notes.push(`the assistant's prompt sources changed since this baseline was recorded (${b.recordedAt.slice(0, 10)}): ${b.promptFingerprint} → ${report.meta.promptFingerprint}`);
   if (b.summary.costUsd > 0 && s.costUsd > b.summary.costUsd * (1 + policy.costGrowth)) out.regressions.push(`cost $${s.costUsd.toFixed(4)} > baseline $${b.summary.costUsd.toFixed(4)} + ${(policy.costGrowth * 100).toFixed(0)} %`);
   if (report.meta.mode !== "fake" && b.summary.latencyMs.p95 > 0 && s.latencyMs.p95 > b.summary.latencyMs.p95 * (1 + policy.latencyGrowth)) out.regressions.push(`p95 latency ${s.latencyMs.p95} ms > baseline ${b.summary.latencyMs.p95} ms + ${(policy.latencyGrowth * 100).toFixed(0)} %`);
   return out;

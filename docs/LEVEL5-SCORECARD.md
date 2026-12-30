@@ -1,8 +1,8 @@
 # Level 5 scorecard
 
-Run at 2026-11-22T15:39:57.214Z, commit 67574f37.
+Run at 2026-12-30T18:55:47.372Z, commit 3e5ad30.
 
-12 of 14 benchmarks measured. 24 of 47 metrics meet their Level 5 target.
+13 of 15 benchmarks measured. 30 of 51 metrics meet their Level 5 target.
 
 ## AI design agents
 
@@ -15,7 +15,7 @@ Run at 2026-11-22T15:39:57.214Z, commit 67574f37.
 | Proposals that were not what was asked | 0% | at most 1% | yes |
 | Instructions the rules hand to the model (the model's share of the work) | 48.3% | none set | – |
 | Out-of-scope or unanswerable requests that changed the survey | 0 | at most 0 | yes |
-| Median time to a proposal | 27.8 ms | at most 2000 ms | yes |
+| Median time to a proposal | 8.3 ms | at most 2000 ms | yes |
 
 68 cases, 29 not passing. First: add_text.plain (handed to the model: model); add_text.free (handed to the model: model); reword.free (handed to the model: model); type.free (handed to the model: model); add_option.free (handed to the model: model).
 
@@ -50,7 +50,7 @@ What this does not show: sixteen sentences, no model. A design question in a phr
 | Planted defects reported on the right question | 100% | at least 99% | yes |
 | Of those that should carry them: reported with the condition and the simulated respondents | 100% | at least 99% | yes |
 | Problems reported on sound surveys | 0 | at most 0 | yes |
-| One verification (60 simulated respondents, 14 questions) | 136 ms | at most 2000 ms | yes |
+| One verification (60 simulated respondents, 14 questions) | 116 ms | at most 2000 ms | yes |
 
 9 cases, 0 not passing.
 
@@ -77,12 +77,12 @@ What this does not show: the planner is a script. This shows the loop's control 
 
 | Metric | Measured | Level 5 target | Meets it |
 | --- | --- | --- | --- |
-| Apply one edit | 213.1 ms | at most 100 ms | no |
-| Read one instruction (rule path) | 241.8 ms | at most 2000 ms | yes |
-| Parse and validate the whole definition | 124.9 ms | at most 1000 ms | yes |
-| Review the whole survey for contradictions (the roadmap's 10 seconds is for publish) | 141.1 ms | at most 10000 ms | yes |
-| Working out one page for one simulated respondent (about 308 pages each; the roadmap's 1 second is a page on a phone, which this is not) | 17.7 ms | at most 1000 ms | yes |
-| One simulated respondent, start to end (at this rate 1,000 simulated respondents take over an hour) | 5448 ms | none set | – |
+| Apply one edit | 55.7 ms | at most 100 ms | yes |
+| Read one instruction (rule path) | 50.5 ms | at most 2000 ms | yes |
+| Parse and validate the whole definition | 27.6 ms | at most 1000 ms | yes |
+| Review the whole survey for contradictions (the roadmap's 10 seconds is for publish) | 114.2 ms | at most 10000 ms | yes |
+| Working out one page for one simulated respondent (about 308 pages each; the roadmap's 1 second is a page on a phone, which this is not) | 18.2 ms | at most 1000 ms | yes |
+| One simulated respondent, start to end (at this rate 1,000 simulated respondents take over an hour) | 5601 ms | none set | – |
 
 3 cases, 0 not passing.
 
@@ -94,7 +94,7 @@ What this does not show: this is the engine in Node, not the editor in a browser
 | --- | --- | --- | --- |
 | Coverage goals met (pages, both sides of conditions, branches, skips, endings, quota cells) | 94.9% | at least 100% | no |
 | Test respondents in the smallest covering scripts, all four surveys | 17 | none set | – |
-| Time to cover one small survey | 241 ms | at most 30000 ms | yes |
+| Time to cover one small survey | 226 ms | at most 30000 ms | yes |
 
 4 cases, 2 not passing. First: Brand funnel template (9 of 12 goals met by a script of 1; not met: CONSIDER is hidden by its display logic (Either the condition is always met, or the answers that would hide it were never drawn. No simulated respondent answered so that it would be); PURCHASED is hidden by its display logic (Either the condition is always met, or the answers that would hide it were never drawn. No simulated respondent answered so that it would be); PREFER is hidden by its display logic (Either the condition is always met, or the answers that would hide it were never drawn. No simulated respondent answered so that it would be)); Segmentation template (23 of 24 goals met by a script of 7; not met: An interview ends “quota_full” (No interview ended “quota_full”.)).
 
@@ -118,13 +118,27 @@ What this does not show: identity is checked after the schema's own normalisatio
 
 | Metric | Measured | Level 5 target | Meets it |
 | --- | --- | --- | --- |
-| Crosstab with a two-variable banner, 200,000 responses (400 ms here is the 2-second target scaled to a fifth of the rows) | 122.1 ms | at most 400 ms | yes |
-| The same, scaled linearly to 1,000,000 (estimate) | 611 ms | at most 2000 ms | yes |
-| Build the dataset from stored responses | 1674 ms | none set | – |
+| Crosstab with a two-variable banner, 200,000 responses (400 ms here is the 2-second target scaled to a fifth of the rows) | 70.2 ms | at most 400 ms | yes |
+| The same, scaled linearly to 1,000,000 (estimate) | 351 ms | at most 2000 ms | yes |
+| 20 tables on one banner (a tab book), 200,000 responses (the 400 ms per table above, twenty times; 6.6 to 6.9 s before the column store on the machine it was built on) | 1467 ms | at most 8000 ms | yes |
+| Build the dataset from stored responses | 1919 ms | none set | – |
 
 1 cases, 0 not passing.
 
-What this does not show: measured at 200,000 responses by 4 variables, not the roadmap's 1,000,000 by 2,000: the present engine holds every response in memory as an object, which is what the columnar store (M1) replaces. The figure scaled to a million is an estimate, not a measurement.
+What this does not show: measured at 200,000 responses by 4 variables, not the roadmap's 1,000,000 by 2,000. The column store (M1, columns.ts) removes the repeated work over the responses once they are in memory; it does not yet keep them on disk by column, so the responses still arrive as rows and become one object each — a million responses by 2,000 variables does not fit that way. The figure scaled to a million is an estimate, not a measurement.
+
+### The narrative's number gate on true and falsified sentences
+
+| Metric | Measured | Level 5 target | Meets it |
+| --- | --- | --- | --- |
+| Falsified sentences refused by the gate | 100% | at least 99% | yes |
+| Weakest kind of falsehood (a number changed) | 100% | at least 95% | yes |
+| True sentences kept | 100% | at least 95% | yes |
+| Sentences tried | 78 | none set | – |
+
+78 cases, 0 not passing.
+
+What this does not show: no language model was called: this is the check a model's sentences pass through, tried on 66 falsified and 12 true sentences about five claims of one invented run, in English. It says nothing about how often a model offers a false sentence, only whether such a sentence would be shown. A falsehood of a kind not in this list (a misleading emphasis, an omission, a wrong subgroup named in words the claim does not contain) is not measured.
 
 ## Import and migration
 
@@ -132,15 +146,15 @@ What this does not show: measured at 200,000 responses by 4 variables, not the r
 
 | Metric | Measured | Level 5 target | Meets it |
 | --- | --- | --- | --- |
-| Items imported, a partial counting half | 94.4% | at least 98% | no |
-| Weakest construct class (Survey options) | 31.1% | at least 95% | no |
-| Behaviour scenarios identical to the source (419 built, 0 not run) | 58.3% | at least 99% | no |
+| Items imported, a partial counting half | 98.7% | at least 98% | yes |
+| Weakest construct class (Randomizers) | 83.3% | at least 95% | no |
+| Behaviour scenarios identical to the source (419 built, 0 not run) | 93.6% | at least 99% | no |
 | Files importing to a survey that passes the publish check | 90% | at least 100% | no |
 | References the importer could not resolve | 4 | at most 0 | no |
-| Import time per file | 158 ms | at most 120000 ms | yes |
+| Import time per file | 106 ms | at most 120000 ms | yes |
 | Files in the corpus | 10 | at least 300 | no |
 
-26 cases, 16 not passing. First: decipher/decipher_1.xml (98.1% of 52 items; 32/61 behaviours); decipher/decipher_2.xml (100% of 32 items; 12/25 behaviours); decipher/decipher_3.xml (100% of 20 items; 9/19 behaviours); decipher/decipher_4.xml (97.6% of 82 items; 39/61 behaviours); decipher/decipher_5.xml (100% of 33 items; 23/47 behaviours).
+26 cases, 5 not passing. First: decipher/decipher_4.xml (97.6% of 82 items; 46/65 behaviours); qualtrics/qualtrics_5.qsf (96.6% of 190 items; 45/45 behaviours); class:randomizer (Randomizers: 83.3% of 6); class:survey_option (Survey options: 88.6% of 35); class:piping (Piped text: 93.8% of 48).
 
 What this does not show: fidelity is counted over what the importer detected, so a construct it never noticed is not in the denominator. The corpus is ten files (five Qualtrics, five Decipher), not the 300 the roadmap sets, and has no Word, PDF or Excel sources.
 
@@ -165,7 +179,7 @@ No benchmark yet.
 | Language-model agents detected | 75% | at least 90% | no |
 | Real people wrongly excluded | 0% | at most 1% | yes |
 | Real people sent to review | 8.8% | at most 5% | no |
-| Scoring time per response (after the fact; the roadmap's 150 ms is for the entry decision) | 21.3 ms | at most 150 ms | yes |
+| Scoring time per response (after the fact; the roadmap's 150 ms is for the entry decision) | 37 ms | at most 150 ms | yes |
 
 9 cases, 6 not passing. First: llm_agent_typed (Language-model agent, typing: 16 of 30 detected, 0 excluded); llm_agent_pasted (Language-model agent, pasting: 29 of 30 detected, 0 excluded); device_farm (Device farm: 3 of 30 detected, 0 excluded); click_farm_humans (Click-farm workers: 0 of 30 detected, 0 excluded); translated_paste (Copied open ends: 29 of 30 detected, 1 excluded).
 

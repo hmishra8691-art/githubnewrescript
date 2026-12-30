@@ -3750,6 +3750,43 @@ missing column — is passed over.
 - The seven policy-helper functions callable through the API, the dependency advisories and the security
   contact address are unchanged.
 
+## AI quality: phase 4 of the audit's roadmap (30 December, 0410)
+
+**Corrections to the audit.** It said prompt versions were not tracked and that narratives were not checked
+against the numbers in an evaluation. Both existed: the narrative and interpretation prompts carry a version
+hash recorded with every call, and `claims.test.ts` is an evaluation set with release criteria for the sentence
+check. What was missing is narrower, and is what this patch adds.
+
+**Built.**
+1. A benchmark of the narrative's number gate (`analytics.narrative_gate`): 12 true sentences about five claims
+   and the same sentences falsified by rule in nine ways. It found five kinds of false sentence that passed the
+   gate — a difference asserted without the word "significant", significance denied of a significant result,
+   "very large" on a moderate effect, two groups' sample sizes swapped, and "longer … go with higher …" on a
+   negative relationship — 5 of 66 falsified sentences. All five are closed in `claims.ts`; the benchmark now
+   reads 66 of 66 refused and 12 of 12 true sentences kept, and the hand-written evaluation set still passes.
+2. A prompt fingerprint for the assistant's evaluation: a hash of the guides, the prompt builder and the
+   capability brief, printed by every run and stored with a baseline; a real-model baseline recorded against
+   another prompt is reported on every run, and `--strict-prompt` fails on it.
+3. The four task methods of December (tree test, prototype test, website task, journey map) are in the capability
+   registry as methodologies, so the brief the assistant reads names them and the public capabilities page
+   lists them.
+4. The benchmark baseline and scorecard are regenerated: 13 of 15 benchmarks measured.
+
+**Not done / limits.**
+- The real-model evaluation has still not been run. It needs a provider key as a repository secret; the steps
+  are in the runbook, section 9. Until then there is no figure for the assistant's quality with a model, and no
+  real-model baseline for the fingerprint to guard.
+- The gate benchmark is five claims of one invented run, in English, falsified in nine ways. A falsehood of
+  another kind (an omission, a misleading emphasis, a subgroup named in words the claim does not hold) is not
+  measured, and nothing here measures how often a model offers a false sentence.
+- The fingerprint is coarse: any edit to a guide file changes it, including a comment.
+- The four methods' registry entries describe what the question types and plan methods do; no model has been
+  asked to use them, so whether the assistant proposes them well is unmeasured.
+- The research guide's size cap went from 8,100 to 8,200 characters and the brief's from 2,200 to 2,300 to make
+  room for the four names.
+- Updating the benchmark baseline also takes today's better import and timing figures as the new reference;
+  timings are from this machine.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3910,3 +3947,5 @@ Capacity, first part (0407): no unit tests changed. Seven loaded runs on a local
 Completion cost (0408): quality 184 pass (6 new: the remembered set equals a full read at each of 30 successive completions while reading at most 2 rows; test and live never mix and the response itself is excluded but kept; a scored response's fingerprints join the set; what the short read cannot see is corrected when the time is up; 0 switches it off and a burst larger than the window forces a full read; converted answers are remembered per answers object and per definition). Runtime 183 pass; runtime and Studio type-check clean; runtime builds. Fraud benchmark unchanged (63.3 / 29.3 / 75 / 0 / 8.8). Load kit on local Postgres 16, before and after at 100 and 150 virtual respondents, integrity checks zero in all four. programming-audit 59/59, programming-audit-browser 31/31, `pnpm audit:code` exit 0, public docs current. The runbook's quota check was run against the local test database (no rows). Not run: the other packages' unit suites (no code of theirs changed), Studio's browser suites, anything on staging.
 
 Security (0409): storage 122 pass (5 new, body ceiling). Studio 1,561 pass (4 new: three for the work limits' path rules, one for missing table against missing column); runtime 183. Type-check clean and builds for Studio, runtime and Interviews. `security-e2e.mjs` 10 checks on local Postgres 16: erasure dry run, wrong confirmation refused, erasure verified with a quota hold removed, every table searched for the ids and the address and nothing found, another respondent untouched, the request recorded without the address; 60 export requests pass and the 61st and 62nd are 429 while an ordinary request is not; Studio and the respondent app answer 413 to 11 MB. Before the fix the same run showed the database refusing the quota-hold delete. Content policy: five Studio suites in report mode and three with it enforced (48 + 57 + 29 checks), no violation reported. programming-audit 59/59, programming-audit-browser 31/31, `pnpm audit:code` exit 0, public docs current. Not run: the other packages' unit suites, the Interviews app's ceiling end to end, anything on staging.
+
+AI quality (0410): analytics 1,159 pass (1 new: the five falsehoods refused and seven true forms kept); the claims evaluation set 11 of 11. Engine 3,316; bench 14; Studio 1,563 (2 new for the fingerprint). `pnpm bench`: 13 of 15 measured, no regression against the previous baseline, then kept as the baseline; narrative gate 66 of 66 falsified refused (61 of 66 before the fixes), 12 of 12 true kept. `pnpm eval:ai` on the scripted provider: 67 of 67, fingerprint printed. Studio type-check clean; programming-audit 59/59; `pnpm audit:code` exit 0; public docs current. Not run: any model; the browser suites (no respondent or Studio screen changed); the other packages' unit suites.
