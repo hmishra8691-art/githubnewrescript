@@ -11,6 +11,8 @@
  *   M5 reference  code that says "migration NNNN (some_table…)" names a migration that exists, and the table (the
  *                 part before any dot) appears in that file — so a renumbered migration cannot leave messages
  *                 pointing at someone else's file
+ *   M6 recorded   every migration from 0134 on records ITSELF in schema_marks. A file pasted into a SQL editor by hand
+ *                 then still leaves its row, and `scripts/migrate.mjs status` can say what a database is missing
  * (Whether every table is classified for tenancy is scripts/tenancy-audit.mjs's job, not repeated here.)
  *
  *   node scripts/migration-audit.mjs              (exit 1 on any finding)
@@ -24,6 +26,8 @@ import { fileURLToPath } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CODE_DIRS = ["apps", "packages"];
+/** from this migration on, a file must write its own row (M6); 0091–0133 mostly do, 0093–0096 were back-filled by 0098 */
+const FIRST_SELF_RECORDED = 134;
 const SKIP = new Set(["node_modules", ".next", "dist", ".turbo", "coverage"]);
 
 function walk(dir, out = []) {
@@ -58,7 +62,9 @@ export function audit(root) {
     if (!m) continue;
     const sql = readFileSync(join(dir, f), "utf8");
     if (byNum.get(m[1]) === f) sqlOf.set(m[1], sql.toLowerCase());
-    for (const mk of sql.matchAll(/schema_marks\s*\([^)]*\)\s*values\s*\(\s*'(\d{4})'/gi)) if (mk[1] !== m[1]) findings.push(`M4 ${f}: records itself in schema_marks as ${mk[1]}`);
+    const marks = [...sql.matchAll(/schema_marks\s*\([^)]*\)\s*values\s*\(\s*'(\d{4})'/gi)];
+    for (const mk of marks) if (mk[1] !== m[1]) findings.push(`M4 ${f}: records itself in schema_marks as ${mk[1]}`);
+    if (Number(m[1]) >= FIRST_SELF_RECORDED && !marks.some((mk) => mk[1] === m[1])) findings.push(`M6 ${f}: does not record itself in schema_marks (insert into public.schema_marks (migration, note) values ('${m[1]}', …))`);
   }
   for (const d of CODE_DIRS) for (const file of walk(join(root, d))) {
     const src = readFileSync(file, "utf8");
@@ -84,9 +90,11 @@ function selfTest() {
     w("supabase/migrations/0002_clash.sql", "select 1;");
     w("supabase/migrations/0005_gap.sql", "select 1;");
     w("supabase/migrations/Bad-Name.sql", "select 1;");
+    w("supabase/migrations/0134_marked.sql", "select 1;\ninsert into public.schema_marks (migration, note) values ('0134', 'ok');");
+    w("supabase/migrations/0135_unmarked.sql", "select 1;");
     w("apps/a/lib/x.ts", 'const a = "needs migration 0001 (things)"; const b = "needs migration 0002 (missing_table)"; const c = "needs migration 0009 (ghost_table)"; /* a plain mention: migration 0001 is fine */');
     const { findings } = audit(root);
-    const want = [/^M1 Bad-Name\.sql/, /^M2 0002/, /^M3 the numbers skip from 0002 to 0005/, /^M4 0002_more\.sql: records itself in schema_marks as 0003/, /^M5 .*migration 0002 has missing_table/, /^M5 .*migration 0009, which does not exist/];
+    const want = [/^M1 Bad-Name\.sql/, /^M2 0002/, /^M3 the numbers skip from 0002 to 0005/, /^M4 0002_more\.sql: records itself in schema_marks as 0003/, /^M5 .*migration 0002 has missing_table/, /^M5 .*migration 0009, which does not exist/, /^M6 0135_unmarked\.sql: does not record itself/];
     const missed = want.filter((re) => !findings.some((f) => re.test(f)));
     const extra = findings.filter((f) => !want.some((re) => re.test(f)));
     if (missed.length || extra.length) { console.error("migration-audit self-test FAILED", { missed: missed.map(String), extra, findings }); process.exit(1); }

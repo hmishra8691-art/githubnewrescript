@@ -60,3 +60,35 @@ test("health: critical failure is down, other failure degraded, a hung check tim
   assert.match(down.checks[0].detail!, /timed out/);
   assert.equal(scrub("see https://x.test/a?token=zzz&b=2 for bob@x.io"), "see https://x.test/a?…&… for [email]");
 });
+
+test("every uncaught error: Next's onRequestError reports the route pattern, not the address, and never throws", async () => {
+  const { requestErrorReporter, routeOfPath } = await import("./observe.js");
+  resetErrorDedupe();
+  const sent: { url: string; body: Record<string, unknown> }[] = [];
+  const fetchImpl = async (url: string, init: { body: string }) => { sent.push({ url, body: JSON.parse(init.body) }); return {}; };
+  const lines: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); };
+  try {
+    const hook = requestErrorReporter("studio", { env: { ERROR_WEBHOOK_URL: "http://alerts.test/hook" }, fetchImpl: fetchImpl as never });
+    await hook(new Error("relation does not exist"), { path: "/api/surveys/0b1f6c1e-1111-4222-8333-444455556666/draft?token=abc", method: "POST" }, { routePath: "/api/surveys/[id]/draft", routeType: "route" });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].body.app, "studio");
+    assert.equal(sent[0].body.route, "/api/surveys/[id]/draft");
+    assert.equal(sent[0].body.method, "POST");
+    assert.equal(sent[0].body.status, 500);
+    assert.match(String(sent[0].body.incident), /^inc_/);
+    assert.ok(!JSON.stringify(sent[0].body).includes("0b1f6c1e") && !JSON.stringify(sent[0].body).includes("abc"));
+    assert.ok(lines.some((l) => l.startsWith("[rescript:error] ") && l.includes('"route":"/api/surveys/[id]/draft"')));
+
+    /* no pattern from Next: the address is reduced to its shape */
+    await hook(new Error("render failed"), { path: "/s/acme/9f8e7d6c-1111-4222-8333-444455556666/12345?rid=secretvalue", method: "GET" }, {});
+    assert.equal(sent[1].body.route, "/s/acme/[…]/[…]");
+    assert.equal(routeOfPath("/a/averyveryverylongopaquetokenvalue123/b#frag"), "/a/[…]/b");
+
+    /* a reporter that cannot report still returns */
+    const dead = requestErrorReporter("runtime", { env: { ERROR_WEBHOOK_URL: "http://alerts.test/hook" }, fetchImpl: (async () => { throw new Error("offline"); }) as never });
+    await dead("a string, not an Error", undefined, undefined);
+    await requestErrorReporter("runtime", { env: {} })(null);
+  } finally { console.error = orig; }
+});
