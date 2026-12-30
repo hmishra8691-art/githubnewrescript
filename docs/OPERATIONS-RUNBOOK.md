@@ -112,7 +112,87 @@ does not take a lock against two people applying at once, and does not back anyt
 erasure path does not reach. It is not a migration: dropping is permanent and is the owner's decision. Run its
 first part, read it, then decide.
 
-## 6. Not in place yet
+## 6. The capacity test on staging
+
+`docs/LOAD-TEST-2026-12-30.md` is the one-machine test. This is the one that answers "how many respondents":
+the real REST layer, the real pooler, the host's scaling. Nothing here touches production.
+
+**Set up once.**
+
+1. Staging database: the staging project, on the same migrations as production (`pnpm db:status` against it ends
+   `pending   0`).
+2. Staging respondent app: in the hosting dashboard create a second project from the same repository with root
+   directory `apps/runtime`, in the region nearest the staging database. Give it the staging project's
+   `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (from the staging project's API settings — never production's),
+   and `RUNTIME_RATE_LIMIT=off` while the test runs, because the load comes from a few addresses.
+3. A staging Studio pointed at the same database, or the SQL in `scripts/perf/fullstack/seed.mjs`, to publish a
+   test survey with a quota and a live link. Export the survey's definition to a file.
+
+**Run.** From a machine outside the host (one machine drives about 1,500 virtual respondents):
+
+```
+node scripts/perf/respondent-load.mjs --url https://<staging respondent app> --client <client> --study <study> \
+  --def survey.json --mode live --vus 1000 --think 20000 --ramp 120 --duration 900
+```
+
+Steps of 100, 500, 1,000, 2,500, 5,000 and 10,000 virtual respondents, 15 minutes each, with a 20-second pause;
+then 10,000 arriving at once (`--ramp 0`); then two hours at 10,000.
+
+**Watch.** The script's save P50 / P95 / P99 and error rate. On the database: CPU, connections in use, slowest
+statements. On the host: function duration and concurrency.
+
+**Pass.** Save P95 under 500 ms, P99 under 2 s, errors under 0.1%, database CPU under 70% sustained. Afterwards,
+against the staging database, each of these returns nothing:
+
+```sql
+-- a session with two rows
+select session_id from public.responses where survey_id = '<survey>' group by 1 having count(*) > 1;
+-- a quota cell whose count differs from the completes recorded against it
+select * from (
+  select c.quota_id, c.cell_id, c.is_test, c.count,
+         (select count(*) from public.responses r
+           where r.survey_id = c.survey_id and r.is_test = c.is_test and r.deleted_at is null
+             and r.quota_cells @> jsonb_build_array(jsonb_build_object('quotaId', c.quota_id, 'cellId', c.cell_id))) as recorded
+    from public.quota_counts c where c.survey_id = '<survey>') x
+ where count <> recorded;
+```
+
+**If it fails at the current database size**, raise the staging database one size, repeat the failing step, and
+record the size that passes. That size, with a margin, is what production needs before fieldwork of that volume.
+
+**Afterwards.** Set `RUNTIME_RATE_LIMIT` back, and delete the test survey's responses.
+
+## 7. Rehearsing a restore
+
+Nobody has restored this database from a backup. Until someone has, the recovery time is unknown and the backup
+is unproven.
+
+1. In production's SQL editor, run the counts and keep the result with the time you ran it:
+
+   ```sql
+   select now() as taken_at,
+          (select count(*) from public.responses)        as responses,
+          (select count(*) from public.surveys)          as surveys,
+          (select count(*) from public.survey_versions)  as versions,
+          (select count(*) from public.profiles)         as profiles,
+          (select count(*) from public.schema_marks)     as migrations,
+          (select max(last_saved_at) from public.responses) as newest_response;
+   ```
+
+2. In the database host's dashboard, open the production project's backups. Note which kind exists: daily
+   backups, or point-in-time recovery (an add-on). Note the time of the newest backup.
+3. Restore that backup **into a new project**, never over production. Note the time you start and the time the
+   new project is ready.
+4. In the new project's SQL editor run the same counts. Compare: everything created before the backup's time must
+   be there; the difference from step 1 is what a real incident at that moment would have lost.
+5. Run `pnpm db:status` against the new project: it must end `pending   0`.
+6. Record four numbers in this section: the backup's age when you started (the data you would lose), the time
+   the restore took (how long you would be down), the row counts, and the date. Then delete the scratch project.
+
+Storage buckets (uploads, recordings, exports) are not in a database backup. Whether they are backed up at all
+is a separate question for the storage provider and is not answered here.
+
+## 8. Not in place yet
 
 | Missing | Why it matters |
 | --- | --- |
