@@ -3698,6 +3698,28 @@ already inside still complete. (3) The first thing to give way is quality scorin
 - The kit needs the `pg` package, which the workspace does not depend on; it is run from a copy outside it.
 - Nothing ran against staging or production. The staged test and the restore rehearsal are still to do.
 
+## Completion cost: earlier responses remembered between completions (30 December, 0408)
+
+The load test's first bottleneck (0407). `loadPeersCached` in `packages/quality/src/server.ts`; `comparablePeer`
+in `similarity.ts`; `assessAndStore` uses both. The runbook gains the staging capacity test and the restore
+rehearsal (sections 6 and 7). Measurements: `docs/LOAD-TEST-2026-12-30.md`, "The fix".
+
+**Not done / limits.**
+- Throughput on the test machine roughly doubled; the machine is still overloaded at 250 virtual respondents.
+  The comparison itself (about 90 ms against 3,000 responses) is still on the respondent's request.
+- For up to 60 seconds an instance can compare against a response that was just binned, or miss one that left
+  "in progress" without a completion time or was stamped by a server clock more than five seconds behind.
+  Instances do not share what they remember.
+- The fraud benchmark calls the scoring function directly, so "detection unchanged" shows the comparison is the
+  same given the same responses; the equivalence of the remembered set to a full read is shown by the unit tests,
+  not by the benchmark.
+- The hard-quota overshoot is unchanged: no decision has been made on what a hard quota should mean.
+- The staging capacity test and the restore rehearsal are written as steps; neither has been run. No staging
+  deployment of the respondent app exists.
+- Phase 1 items that need a person, checked on 30 December: production's ledger is complete (134 of 134). Not
+  verifiable from here: the alert address, the synthetic check's secrets, the repository rules. The two leftover
+  copies of old data are still in production.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3854,3 +3876,5 @@ Translatable task wording, Study design and the plan (0404): schema 25, engine 3
 Operational safety (0406): storage 117 pass (1 new: the request-error hook reports the route pattern, drops ids and query strings, never throws). `scripts/migrate.test.mjs` 18 pass with a local Postgres 16 (9 pure; 9 against throw-away databases: the chain to 0133 on an empty database, production's missing-0124 state read as two pending files, nothing applied without `--yes`, checksums recorded and 0001–0090 back-filled, a second apply does nothing, an edited file reported, an unknown mark refused, a failing file rolled back whole, the password not in the output). The pipeline's migration steps replayed locally: 134 files, 0002 onward twice, then `migrate.mjs status --require-current` exit 0. `migration-audit` self-test 7 planted breaks. `pnpm audit:code` exit 0; public docs current; Studio, runtime and Interviews type-check clean and build. Live: three uncaught errors on the respondent app produced three log lines and one alert at a local receiver, with the route pattern and without the query string. Against the rebuilt apps: programming-audit 59/59, programming-audit-browser 31/31, p3-test 26, architect-mode 48.
 
 Capacity, first part (0407): no unit tests changed. Seven loaded runs on a local Postgres 16 (100, 250, 500 and 1,000 virtual respondents at the default peer read; 250, 500 and 1,000 with it at 50), each followed by the integrity checks: 0 acknowledged finals missing, 0 with a different status, 0 sessions with two rows, 0 of 5 quota cells differing from the completes, 0 duplicate finals miscounted (over 260 sent), 0 stale saves that changed a row (over 80 sent). Single-respondent timings at 50 / 500 / 3,000 peers on a survey with 3,223 finished responses: final save 60 / 109 / 448 ms. `pnpm audit:code` exit 0.
+
+Completion cost (0408): quality 184 pass (6 new: the remembered set equals a full read at each of 30 successive completions while reading at most 2 rows; test and live never mix and the response itself is excluded but kept; a scored response's fingerprints join the set; what the short read cannot see is corrected when the time is up; 0 switches it off and a burst larger than the window forces a full read; converted answers are remembered per answers object and per definition). Runtime 183 pass; runtime and Studio type-check clean; runtime builds. Fraud benchmark unchanged (63.3 / 29.3 / 75 / 0 / 8.8). Load kit on local Postgres 16, before and after at 100 and 150 virtual respondents, integrity checks zero in all four. programming-audit 59/59, programming-audit-browser 31/31, `pnpm audit:code` exit 0, public docs current. The runbook's quota check was run against the local test database (no rows). Not run: the other packages' unit suites (no code of theirs changed), Studio's browser suites, anything on staging.

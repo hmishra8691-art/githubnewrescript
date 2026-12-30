@@ -1,4 +1,5 @@
 import test from "node:test";
+import { loadPeersCached, rememberAssessed, resetPeerCache, peerCacheMs } from "./server.js";
 import assert from "node:assert/strict";
 import { SurveyDefinition } from "@rescript/schema";
 import { QualityConfig } from "@rescript/schema";
@@ -51,6 +52,7 @@ function fakeDb(tables: Record<string, any[]>) {
       neq(k: string, v: any) { filters.push((r) => r[k] !== v); return b; },
       is(k: string, v: any) { filters.push((r) => (r[k] === undefined ? null : r[k]) === v); return b; },
       gt(k: string, v: any) { filters.push((r) => String(r[k]) > String(v)); return b; },
+      gte(k: string, v: any) { filters.push((r) => r[k] != null && String(r[k]) >= String(v)); return b; },
       in(k: string, vs: any[]) { filters.push((r) => vs.includes(r[k])); return b; },
       not(k: string, _op: string, _v: any) { filters.push((r) => r[k] !== null && r[k] !== undefined); return b; },
       order(k: string, o?: { ascending?: boolean }) { rows = [...rows].sort((a, c) => (String(a[k]) < String(c[k]) ? -1 : 1) * (o?.ascending === false ? -1 : 1)); return b; },
@@ -83,6 +85,8 @@ const def = SurveyDefinition.parse({
   ],
   flow: [{ type: "page", id: "p1", questionIds: ["q1", "q2", "q3"] }, { type: "end", id: "e", status: "complete" }],
 });
+
+test.beforeEach(() => resetPeerCache());
 
 const row = (i: number, over: any = {}) => ({
   id: `id${i}`, survey_id: "S1", session_id: `sess${String(i).padStart(3, "0")}`, respondent_id: null, status: "complete", is_test: false,
@@ -325,4 +329,90 @@ test("two surveys do not share a draft, and the oldest is dropped past the limit
   assert.equal(draftReadStats.full, 45);
   await loadDraftDefinition(db, "S0"); // dropped when the 41st arrived: downloaded again
   assert.equal(draftReadStats.full, 46);
+});
+
+/* ------------------------------------------------------------------ peers remembered between completions */
+
+test("remembered peers: every completion in a run gets exactly what a full read would give, while reading only what finished since", async () => {
+  const table: any[] = Array.from({ length: 40 }, (_, i) => row(i));
+  const db = fakeDb({ responses: table });
+  const T0 = 1_800_000_000_000;
+  const first = await loadPeersCached(db, "S1", false, "sess039", 25, { ttlMs: 60_000, now: T0 });
+  assert.equal(first.how, "full");
+  assert.deepEqual(first.peers.map((p) => p.sessionId), (await loadPeers(db, "S1", false, "sess039", 25)).map((p) => p.sessionId));
+  const reads: number[] = [];
+  for (let i = 40; i < 70; i++) {
+    table.push(row(i, i % 7 === 0 ? { status: "screened" } : {}));
+    const got = await loadPeersCached(db, "S1", false, `sess${String(i).padStart(3, "0")}`, 25, { ttlMs: 60_000, now: T0 + (i - 39) * 1000 });
+    const want = await loadPeers(db, "S1", false, `sess${String(i).padStart(3, "0")}`, 25);
+    assert.equal(got.how, "delta");
+    assert.deepEqual(got.peers.map((p) => p.sessionId), want.map((p) => p.sessionId), `completion ${i}`);
+    reads.push(got.read);
+  }
+  assert.ok(Math.max(...reads) <= 2, `each short read returns the new response and at most the one in the overlap, not the window: ${reads.join(",")}`);
+});
+
+test("remembered peers: test and live never mix, in-progress rows never appear, and the response itself is excluded but kept for the next one", async () => {
+  const table: any[] = [row(0), row(1, { is_test: true }), row(2, { status: "in_progress", completed_at: null })];
+  const db = fakeDb({ responses: table });
+  const a = await loadPeersCached(db, "S1", false, "sess000", 10, { ttlMs: 60_000, now: 1 });
+  assert.deepEqual(a.peers.map((p) => p.sessionId), []);
+  table.push(row(3));
+  const b = await loadPeersCached(db, "S1", false, "sess003", 10, { ttlMs: 60_000, now: 2 });
+  assert.deepEqual(b.peers.map((p) => p.sessionId), ["sess000"], "the first response is a peer of the second");
+  const t = await loadPeersCached(db, "S1", true, "none", 10, { ttlMs: 60_000, now: 3 });
+  assert.deepEqual(t.peers.map((p) => p.sessionId), ["sess001"]);
+});
+
+test("remembered peers: a scored response's fingerprints join the set; a later row without them does not erase them", async () => {
+  const table: any[] = [row(0), row(1)];
+  const db = fakeDb({ responses: table });
+  await loadPeersCached(db, "S1", false, "sess001", 10, { ttlMs: 60_000, now: 1 });
+  rememberAssessed("S1", false, "sess001", { SYSTEM_TOTAL_DURATION: 77 } as never);
+  table.push(row(2));
+  const got = await loadPeersCached(db, "S1", false, "sess002", 10, { ttlMs: 60_000, now: 2 });
+  assert.equal(got.how, "delta");
+  assert.equal(got.peers.find((p) => p.sessionId === "sess001")?.system?.SYSTEM_TOTAL_DURATION, 77);
+});
+
+test("remembered peers: what the short read cannot see is corrected when the time is up", async () => {
+  const table: any[] = [row(0), row(1), row(2)];
+  const db = fakeDb({ responses: table });
+  await loadPeersCached(db, "S1", false, "sess002", 10, { ttlMs: 60_000, now: 0 });
+  table[0].deleted_at = "2026-12-30T00:00:00Z";                                 // binned after it was remembered
+  table.push(row(3, { status: "abandoned", completed_at: null }));              // left in_progress with no completion time
+  const within = await loadPeersCached(db, "S1", false, "sess002", 10, { ttlMs: 60_000, now: 30_000 });
+  assert.deepEqual(within.peers.map((p) => p.sessionId).sort(), ["sess000", "sess001"], "within the time: the binned one lingers, the abandoned one is not seen");
+  const after = await loadPeersCached(db, "S1", false, "sess002", 10, { ttlMs: 60_000, now: 61_000 });
+  assert.equal(after.how, "full");
+  assert.deepEqual(after.peers.map((p) => p.sessionId).sort(), ["sess001", "sess003"]);
+});
+
+test("remembered peers: 0 switches it off; more new responses than the window holds forces a full read; the setting is bounded", async () => {
+  const table: any[] = Array.from({ length: 6 }, (_, i) => row(i));
+  const db = fakeDb({ responses: table });
+  assert.equal((await loadPeersCached(db, "S1", false, "x", 4, { ttlMs: 0, now: 1 })).how, "full");
+  assert.equal((await loadPeersCached(db, "S1", false, "x", 4, { ttlMs: 0, now: 2 })).how, "full");
+  await loadPeersCached(db, "S1", false, "x", 4, { ttlMs: 60_000, now: 3 });
+  for (let i = 6; i < 14; i++) table.push(row(i));
+  const burst = await loadPeersCached(db, "S1", false, "x", 4, { ttlMs: 60_000, now: 4 });
+  assert.equal(burst.how, "full");
+  assert.deepEqual(burst.peers.map((p) => p.sessionId), (await loadPeers(db, "S1", false, "x", 4)).map((p) => p.sessionId));
+  assert.equal(peerCacheMs({}), 60_000);
+  assert.equal(peerCacheMs({ QUALITY_PEER_CACHE_MS: "0" }), 0);
+  assert.equal(peerCacheMs({ QUALITY_PEER_CACHE_MS: "nonsense" }), 60_000);
+  assert.equal(peerCacheMs({ QUALITY_PEER_CACHE_MS: "99999999" }), 600_000);
+});
+
+test("a peer's comparable answers are remembered per answers object and per definition, and equal a fresh conversion", async () => {
+  const { comparable, comparablePeer } = await import("./similarity.js");
+  const def = { questions: [{ id: "q1", type: "single_select", options: [], rows: [], columns: [] }, { id: "q2", type: "multi_select", options: [], rows: [], columns: [] }] } as unknown as SurveyDefinition;
+  const answers = { q1: 2, q2: [2, 1] };
+  const first = comparablePeer(def, answers);
+  assert.deepEqual(first, comparable(def, answers));
+  assert.equal(comparablePeer(def, answers), first, "the same object the second time");
+  const def2 = JSON.parse(JSON.stringify(def)) as SurveyDefinition;
+  const other = comparablePeer(def2, answers);
+  assert.notEqual(other, first, "another definition object: converted again");
+  assert.deepEqual(other, first);
 });

@@ -38,6 +38,21 @@ export function comparable(def: SurveyDefinition, answers: Record<string, unknow
   return { items };
 }
 
+/**
+ * `comparable` of a PEER's answers, remembered on the answers object. A server instance keeps a survey's peers
+ * between completions (`loadPeersCached`), so the same answers objects come back; converting 3,000 of them again
+ * for every completion was a tenth of the scoring time. Exact: the value is recomputed whenever the survey
+ * definition object is a different one, and a peer's stored answers are never edited in place.
+ */
+const peerComparable = new WeakMap<object, { def: SurveyDefinition; value: ComparableAnswers }>();
+export function comparablePeer(def: SurveyDefinition, answers: Record<string, unknown>): ComparableAnswers {
+  const hit = peerComparable.get(answers);
+  if (hit && hit.def === def) return hit.value;
+  const value = comparable(def, answers);
+  peerComparable.set(answers, { def, value });
+  return value;
+}
+
 /** How common each (item, value) is among peers — for weighting agreements. */
 export function valueFrequencies(peers: ComparableAnswers[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -163,7 +178,7 @@ export function similarityRules(ctx: RuleContext, mySystem: Partial<Record<strin
   const empty: ClusterInfo = { clusterId: null, similarityScore: 0, similarSessionIds: [], clusterRisk: 0, size: 1, sharedSignals: [] };
   if (!others.length) return { flags, cluster: empty, similarityScore: 0, similarIds: [], answerSignature: sig };
 
-  const peerComparables = others.map((p) => ({ p, c: comparable(ctx.def, p.answers) }));
+  const peerComparables = others.map((p) => ({ p, c: comparablePeer(ctx.def, p.answers) }));
   const freq = valueFrequencies([me, ...peerComparables.map((x) => x.c)]);
   const minQ = ctx.param<number>("duplicate.answers", "minQuestions");
   const dupThr = ctx.param<number>("duplicate.answers", "similarity");

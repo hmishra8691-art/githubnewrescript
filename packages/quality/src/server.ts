@@ -109,6 +109,99 @@ export async function loadPeers(db: any, surveyId: string, isTest: boolean, excl
   return (data ?? []).map(rowToPeer);
 }
 
+/* ------------------------------------------------------------------ peers, remembered between completions
+ *
+ * Load test of 2026-12-30 (docs/LOAD-TEST-2026-12-30.md): reading up to `maxPeers` earlier responses WITH THEIR
+ * ANSWERS on every completion was the first thing to give way — 448 ms a completion on a survey with 3,000
+ * finished responses, against 60 ms when 50 are read, on the app server's one thread. A busy survey reads the
+ * same rows again and again: between two completions only a handful are new.
+ *
+ * So one server instance remembers a survey's peers for a short time. Within that time a completion reads only
+ * the responses that FINISHED since the last read (by `completed_at`, with a few seconds of overlap for clocks
+ * that disagree), merges them in and keeps the newest `maxPeers` by start time — the same set the full read
+ * returns. After the time is up the next completion reads everything again, so anything the short read cannot see
+ * is corrected within that time:
+ *     a response binned or restored, a response that left `in_progress` without a completion time,
+ *     a completion stamped by a server whose clock is further behind than the overlap.
+ * `rememberAssessed` puts a just-scored response's fingerprints into the remembered set, which is what a full
+ * read would have fetched for it.
+ *
+ *   QUALITY_PEER_CACHE_MS   how long to remember (default 60000; 0 = read everything every time, as before)
+ *
+ * Nothing is shared between instances; each keeps its own, and at most PEER_CACHE_SURVEYS surveys.
+ */
+interface PeerCacheEntry { peers: PeerRecord[]; loadedAt: number; watermark: string | null; maxPeers: number }
+const peerCache = new Map<string, PeerCacheEntry>();
+const PEER_CACHE_SURVEYS = 12;
+const WATERMARK_OVERLAP_MS = 5_000;
+export const peerCacheMs = (env: Record<string, string | undefined> = process.env): number => {
+  const n = Number(env.QUALITY_PEER_CACHE_MS ?? "60000");
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, 600_000) : 60_000;
+};
+export const resetPeerCache = () => peerCache.clear();
+const newestFirst = (a: PeerRecord, b: PeerRecord) => String(b.startedAt ?? "").localeCompare(String(a.startedAt ?? ""));
+const latestCompletion = (peers: PeerRecord[], floor: string | null): string | null =>
+  peers.reduce<string | null>((m, p) => (p.completedAt && (!m || p.completedAt > m) ? p.completedAt : m), floor);
+
+/**
+ * `loadPeers`, remembering. Returns what `loadPeers` returns (see the note above for the bounded exceptions);
+ * `how` says whether everything was read ("full"), only what finished since ("delta"), and how many rows came back.
+ */
+export async function loadPeersCached(db: any, surveyId: string, isTest: boolean, excludeSessionId: string, maxPeers: number, opts: { ttlMs?: number; now?: number } = {}): Promise<{ peers: PeerRecord[]; how: "full" | "delta"; read: number }> {
+  const ttl = opts.ttlMs ?? peerCacheMs();
+  const now = opts.now ?? Date.now();
+  if (ttl <= 0) { const peers = await loadPeers(db, surveyId, isTest, excludeSessionId, maxPeers); return { peers, how: "full", read: peers.length }; }
+  const key = `${surveyId}|${isTest ? "t" : "l"}`;
+  const hit = peerCache.get(key);
+  if (hit && now - hit.loadedAt < ttl && hit.maxPeers >= maxPeers && hit.watermark) {
+    const since = new Date(Date.parse(hit.watermark) - WATERMARK_OVERLAP_MS).toISOString();
+    const { data, error } = await db
+      .from("responses")
+      .select(PEER_COLUMNS)
+      .eq("survey_id", surveyId)
+      .eq("is_test", isTest)
+      .is("deleted_at", null)
+      .neq("status", "in_progress")
+      .gte("completed_at", since)
+      .order("started_at", { ascending: false })
+      .limit(maxPeers);
+    if (error) throw new Error(`loadPeers: ${error.message}`);
+    const fresh: PeerRecord[] = (data ?? []).map(rowToPeer);
+    if (fresh.length < maxPeers) {
+      const byId = new Map(hit.peers.map((p) => [p.sessionId, p]));
+      /* a remembered fingerprint is kept when the row has none yet (it is scored a moment after it is stored) */
+      for (const p of fresh) byId.set(p.sessionId, p.system ? p : { ...p, system: byId.get(p.sessionId)?.system ?? null });
+      hit.peers = [...byId.values()].sort(newestFirst).slice(0, hit.maxPeers);
+      hit.watermark = latestCompletion(fresh, hit.watermark);
+      return { peers: hit.peers.filter((p) => p.sessionId !== excludeSessionId).slice(0, maxPeers), how: "delta", read: fresh.length };
+    }
+    /* more finished since the last read than the window holds: the remembered set is of no use — read everything */
+  }
+  /* everything, INCLUDING the response being scored: the next completion needs it as a peer */
+  const { data, error } = await db
+    .from("responses")
+    .select(PEER_COLUMNS)
+    .eq("survey_id", surveyId)
+    .eq("is_test", isTest)
+    .is("deleted_at", null)
+    .neq("status", "in_progress")
+    .order("started_at", { ascending: false })
+    .limit(maxPeers + 1);
+  if (error) throw new Error(`loadPeers: ${error.message}`);
+  const all: PeerRecord[] = (data ?? []).map(rowToPeer);
+  peerCache.delete(key);
+  peerCache.set(key, { peers: all, loadedAt: now, watermark: latestCompletion(all, null), maxPeers: maxPeers + 1 });
+  while (peerCache.size > PEER_CACHE_SURVEYS) peerCache.delete(peerCache.keys().next().value as string);
+  return { peers: all.filter((p) => p.sessionId !== excludeSessionId).slice(0, maxPeers), how: "full", read: all.length };
+}
+
+/** after a response is scored: its fingerprints join the remembered set, as a full read would have fetched them */
+export function rememberAssessed(surveyId: string, isTest: boolean, sessionId: string, system: PeerRecord["system"]): void {
+  const hit = peerCache.get(`${surveyId}|${isTest ? "t" : "l"}`);
+  const p = hit?.peers.find((x) => x.sessionId === sessionId);
+  if (p) p.system = system ?? null;
+}
+
 /** Prior assessments of the same external respondent in other surveys (longitudinal, opt-in). */
 export async function loadHistory(db: any, respondentId: string | null | undefined, surveyId: string): Promise<HistoryRecord[]> {
   if (!respondentId) return [];
@@ -131,10 +224,11 @@ export async function loadHistory(db: any, respondentId: string | null | undefin
 export async function assessAndStore(db: any, def: SurveyDefinition, row: any): Promise<QualityAssessment> {
   const config = resolveConfig(def);
   const response = rowToResponse(row);
-  const peers = await loadPeers(db, row.survey_id, !!row.is_test, row.session_id, config.maxPeers);
+  const { peers } = await loadPeersCached(db, row.survey_id, !!row.is_test, row.session_id, config.maxPeers);
   const history = config.privacy.longitudinal ? await loadHistory(db, row.respondent_id, row.survey_id) : [];
   const a = assess({ def, response, peers, history });
   await db.from("responses").update({ quality: a, quality_computed_at: a.computedAt }).eq("id", row.id);
+  rememberAssessed(row.survey_id, !!row.is_test, row.session_id, a.system);
   return a;
 }
 
