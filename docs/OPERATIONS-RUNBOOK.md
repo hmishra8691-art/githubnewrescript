@@ -219,8 +219,35 @@ an administrator, the respondent app's session and save routes with someone else
 their expiry, uploads, the import routes with hostile files, and the AI routes with instructions hidden in
 survey text. Findings go through SECURITY.md's table.
 
-## 9. Not in place yet
-## 8. Not in place yet
+## 9. Measuring the assistant with a real model (phase 4)
+
+Everything about the assistant that can be measured without a model is measured on every change: the
+instruction benchmarks, the planted-defect verifier, the narrative's number gate. What has never been measured is
+the assistant with a real model behind it. The harness for that exists (`pnpm eval:ai`, 67 cases through the real
+turn route); it needs a key, and only a person can supply one.
+
+**Run it.**
+
+1. Repository → Settings → Secrets and variables → Actions: add the secret `EVAL_AI_API_KEY` (a key of the model
+   provider, created for evaluation only, with a spending limit). Optionally the variables `EVAL_AI_API_URL` and
+   `EVAL_AI_MODEL`.
+2. Actions → AI eval → Run workflow. Tick "record" to keep the replies as a cassette; leave the cost cap at 5.
+3. Read the report in the run's artifacts: pass rate by category, cost, latency, and each failing case.
+4. To make that run the reference, run locally with the same three variables in your shell and
+   `pnpm eval:ai --update-baseline`, then commit `apps/studio/lib/eval/baseline.json` (and the cassette, so the
+   run can be re-scored offline with `--replay`).
+
+**After that, the baseline knows which prompt it measured.** Each run prints a prompt fingerprint — a hash of
+the guides, the prompt builder and the capability brief. A real-model baseline stores it. When the prompt sources
+change, every later run prints `PROMPT CHANGED` for that baseline, and `pnpm eval:ai --strict-prompt` fails. The
+rule to hold to: a change to the assistant's instructions is not finished until the real-model evaluation has
+been run again and the baseline updated.
+
+**The narrative's number gate** is measured without a model (`pnpm bench --only narrative_gate`): true sentences
+and the same sentences falsified by rule. A falsified sentence that passes is a gap in the gate; add the case to
+`packages/analytics/src/claims.test.ts` and close it.
+
+## 10. Not in place yet
 
 | Missing | Why it matters |
 | --- | --- |

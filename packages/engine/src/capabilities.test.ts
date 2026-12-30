@@ -18,7 +18,7 @@ test("the brief the model reads and the page the docs print come from the regist
   const brief = capabilityBrief();
   assert.match(brief, /^CAPABILITIES \(from the registry\)\. Methodologies: /);
   for (const m of METHODOLOGIES) assert.ok(brief.includes(m.name), m.name);
-  assert.ok(brief.length < 2200, `brief ${brief.length}`);
+  assert.ok(brief.length < 2300, `brief ${brief.length}`);
   const md = capabilityMarkdown();
   for (const h of ["## Methodologies", "## Analytical procedures", "## Qualitative support", "## Question types", "## Exports and documents"]) assert.ok(md.includes(h), h);
   const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");

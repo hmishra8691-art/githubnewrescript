@@ -43,7 +43,8 @@ test("chosen by the request: research briefs, hypotheses, methodology, mixed and
 test("sizes and caching: the system prompt is under its cap; the guides are bounded and ride in the cached prefix", () => {
   assert.ok(COPILOT_SYSTEM_PROMPT.length < 14_800, `${COPILOT_SYSTEM_PROMPT.length}`);
   /* 2026-12-02: + how a grid's rows are named in a plan (the live eval's staged build named rows SAT_FOOD and needed a repair) (was < 8,000) */
-  assert.ok(COPILOT_RESEARCH_GUIDE.length < 8_100, `research guide ${COPILOT_RESEARCH_GUIDE.length}`);
+  /* 2026-12-30: + the four task methods named in the capability brief — tree test, prototype test, website task, journey map (was < 8,100) */
+  assert.ok(COPILOT_RESEARCH_GUIDE.length < 8_200, `research guide ${COPILOT_RESEARCH_GUIDE.length}`);
   /* 3,000 → 5,600 (2026-10-18): the moderated-study guide (create_qual_guide / update_qual_guide) rides at its end; still sent only with qualitative requests, in the cached prefix */
   assert.ok(COPILOT_QUAL_GUIDE.length < 5_600, `qualitative guide ${COPILOT_QUAL_GUIDE.length}`);
   const prompt = copilotUserPrompt({ ...base, message: "Design a mixed-methods study: qualitative interviews first, then a survey" });

@@ -50,3 +50,31 @@ test("Markdown: the fake-provider caveat, the categories, the failures with the 
   assert.match(md, /op_present:update_question/);
   assert.match(md, /I could not \\\| do that/);
 });
+
+test("prompt fingerprint: stable for the same sources in any order, different when a guide or the brief changes", async () => {
+  const { promptFingerprint, PROMPT_SOURCE_PATTERN } = await import("./promptFingerprint.ts");
+  const a = [{ name: "methodsGuide.ts", content: "one" }, { name: "prompt.ts", content: "two" }];
+  const fp = promptFingerprint(a, "brief");
+  assert.match(fp, /^[0-9a-f]{16}$/);
+  assert.equal(promptFingerprint([...a].reverse(), "brief"), fp);
+  assert.equal(promptFingerprint([{ name: "methodsGuide.ts", content: "one\r\n".replace("\r\n", "") }, a[1]], "brief"), fp);
+  assert.notEqual(promptFingerprint([{ name: "methodsGuide.ts", content: "one." }, a[1]], "brief"), fp);
+  assert.notEqual(promptFingerprint(a, "brief with a new method"), fp);
+  for (const f of ["methodsGuide.ts", "guideSelect.ts", "prompt.ts", "qualStudyGuide.ts"]) assert.ok(PROMPT_SOURCE_PATTERN.test(f), f);
+  for (const f of ["methodsGuide.test.ts", "client.ts", "runner.ts"]) assert.ok(!PROMPT_SOURCE_PATTERN.test(f), f);
+});
+
+test("prompt fingerprint: a real-model baseline recorded against another prompt, or before fingerprints, is reported; a fake one never is", async () => {
+  const { staleLiveBaselines } = await import("./promptFingerprint.ts");
+  const baseline = {
+    "fake:fake": { key: "fake:fake", recordedAt: "2026-10-22T00:00:00Z" },
+    "live:model-a": { key: "live:model-a", recordedAt: "2026-12-01T00:00:00Z", promptFingerprint: "aaaaaaaaaaaaaaaa" },
+    "live:model-b": { key: "live:model-b", recordedAt: "2026-12-02T00:00:00Z", promptFingerprint: "bbbbbbbbbbbbbbbb" },
+    "live:model-c": { key: "live:model-c", recordedAt: "2026-11-01T00:00:00Z" },
+  };
+  const stale = staleLiveBaselines(baseline, "aaaaaaaaaaaaaaaa");
+  assert.deepEqual(stale.map((s) => s.key), ["live:model-b", "live:model-c"]);
+  assert.match(stale[0].reason, /bbbbbbbbbbbbbbbb.*aaaaaaaaaaaaaaaa/);
+  assert.match(stale[1].reason, /before prompts were fingerprinted/);
+  assert.deepEqual(staleLiveBaselines(null, "x"), []);
+});

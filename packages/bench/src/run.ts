@@ -7,6 +7,7 @@ import { sourceRoundTrip } from "./suites/source.js";
 import { pathCoverage } from "./suites/coverage.js";
 import { agentLoopScripted } from "./suites/loop.js";
 import { verifierPlanted } from "./suites/verifier.js";
+import { narrativeGate } from "./suites/narrative.js";
 import { recordedAutomation } from "./suites/recorded.js";
 import { speechProviders } from "./suites/speech.js";
 
@@ -16,5 +17,5 @@ import { speechProviders } from "./suites/speech.js";
  * not measure, and the scorecard says "No benchmark yet" for it instead of leaving it out.
  */
 export function allSuites(root: string): Suite[] {
-  return [agentInstructions, agentOperations, agentDesign, verifierPlanted, agentLoopScripted, agentModel, programmingPerf, pathCoverage, sourceRoundTrip(root), analyticsPerf, importFidelity(root), speechProviders, fraudRedTeam, recordedAutomation(root)];
+  return [agentInstructions, agentOperations, agentDesign, verifierPlanted, agentLoopScripted, agentModel, programmingPerf, pathCoverage, sourceRoundTrip(root), analyticsPerf, narrativeGate, importFidelity(root), speechProviders, fraudRedTeam, recordedAutomation(root)];
 }
