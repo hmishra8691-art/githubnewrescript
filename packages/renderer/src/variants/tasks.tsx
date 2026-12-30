@@ -199,7 +199,16 @@ export function SiteTask(p: QRProps) {
   };
   const say = (o: SiteAnswer["outcome"]) => { const next = outcome === o ? null : o; setOutcome(next); emit(next, opened, pasted); };
 
-  if (!url) return <div className="rs-geo-note" data-testid="rs-site-empty">There is no website to open.</div>;
+  /*
+   * No address set (the Studio names this as a problem): there is nothing to open, so "finished" cannot be said —
+   * but the respondent is not left at a dead end on a required question: the give-up choice still answers it.
+   */
+  if (!url) return (
+    <div className="rs-site" data-testid="rs-site-empty">
+      <div className="rs-geo-note">There is no website to open.</div>
+      {giveUp && <div className="rs-site-outcome"><button type="button" className={`rs-site-choice ${outcome === "gave_up" ? "on" : ""}`} aria-pressed={outcome === "gave_up"} data-testid="rs-site-giveup" disabled={ro} onClick={() => say("gave_up")}>{giveUp}</button></div>}
+    </div>
+  );
   let host = url; try { host = new URL(url).host; } catch { /* shown whole */ }
 
   return (
