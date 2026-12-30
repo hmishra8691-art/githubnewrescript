@@ -144,7 +144,7 @@ async function handle(req, body) {
     const out = one(r.rows[0].j); if (total != null) out.headers = { "content-range": `0-0/${total}` }; return out;
   }
   const ret = prefer.includes("return=representation");
-  const finish = (rowsJson, okStatus) => { if (!ret) return { status: okStatus === 201 ? 201 : 204 }; const o = one(rowsJson); if (o.status === 200) o.status = okStatus; return o; };
+  const finish = (rowsJson, okStatus) => { const n = prefer.includes("count=exact") ? JSON.parse(rowsJson).length : null; const h = n == null ? undefined : { "content-range": `*/${n}` }; if (!ret) return { status: okStatus === 201 ? 201 : 204, headers: h }; const o = one(rowsJson); if (o.status === 200) o.status = okStatus; o.headers = h; return o; };
   if (req.method === "POST") {
     const parsed = JSON.parse(body || "{}"); const rows = Array.isArray(parsed) ? parsed : [parsed];
     const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];

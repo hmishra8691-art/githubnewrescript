@@ -3720,6 +3720,36 @@ rehearsal (sections 6 and 7). Measurements: `docs/LOAD-TEST-2026-12-30.md`, "The
   verifiable from here: the alert address, the synthetic check's secrets, the repository rules. The two leftover
   copies of old data are still in production.
 
+## Security: phase 3 of the audit's roadmap (30 December, 0409)
+
+**Built.** (1) A ceiling on request bodies in all three apps' middleware (`@rescript/storage/bodyLimit`): 10 MB,
+200 MB on routes that receive files, by the declared length. (2) Expensive requests counted per signed-in account
+in the one guard every signed-in route passes (`requireUser`): model calls, imports, exports, analysis runs, in
+the database-backed limiter that already guarded sign-in. (3) An end-to-end security test against a real
+Postgres (`scripts/perf/fullstack/security-e2e.mjs`). (4) The runbook's section 8.
+
+**A defect found by the end-to-end test and fixed.** Erasing a respondent never deleted their quota hold.
+`quota_holds` has no `survey_id` column; the delete filtered on one, the database refused it with "column … does
+not exist", and the route's error test read that as "this table is not in this database" and reported 0 removed.
+For a respondent who arrived through the recruitment exchange the hold stayed and the erasure could never
+verify. The hold is now scoped through the survey's recruitment projects, and only a missing table — never a
+missing column — is passed over.
+
+**Not done / limits.**
+- No penetration test. Nothing here was attacked by anyone independent, and nothing was certified.
+- The Studio's full content security policy is still report-only by default. With it enforced, three browser
+  suites (134 checks) passed with no violation; that is not a week of real use, so the switch is left to a person.
+- The body ceiling reads the declared length. A request with no declared length passes, and a host's own limit
+  may be lower.
+- The work limits are per account, generous, and allow the request when the count cannot be taken. They do not
+  cover the public API's keys (those have their own limits) or routes outside the four groups.
+- The end-to-end test ran against a stand-in for the REST layer, not PostgREST. It planted rows in quota_holds,
+  listfill_allocations, response_reviews, response_edits and mail_deliveries; not in balance_claims or
+  participation_ledger (the test's rows did not satisfy their constraints), and it uploaded no media, so the
+  storage side of an erasure is still unproven.
+- The seven policy-helper functions callable through the API, the dependency advisories and the security
+  contact address are unchanged.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3878,3 +3908,5 @@ Operational safety (0406): storage 117 pass (1 new: the request-error hook repor
 Capacity, first part (0407): no unit tests changed. Seven loaded runs on a local Postgres 16 (100, 250, 500 and 1,000 virtual respondents at the default peer read; 250, 500 and 1,000 with it at 50), each followed by the integrity checks: 0 acknowledged finals missing, 0 with a different status, 0 sessions with two rows, 0 of 5 quota cells differing from the completes, 0 duplicate finals miscounted (over 260 sent), 0 stale saves that changed a row (over 80 sent). Single-respondent timings at 50 / 500 / 3,000 peers on a survey with 3,223 finished responses: final save 60 / 109 / 448 ms. `pnpm audit:code` exit 0.
 
 Completion cost (0408): quality 184 pass (6 new: the remembered set equals a full read at each of 30 successive completions while reading at most 2 rows; test and live never mix and the response itself is excluded but kept; a scored response's fingerprints join the set; what the short read cannot see is corrected when the time is up; 0 switches it off and a burst larger than the window forces a full read; converted answers are remembered per answers object and per definition). Runtime 183 pass; runtime and Studio type-check clean; runtime builds. Fraud benchmark unchanged (63.3 / 29.3 / 75 / 0 / 8.8). Load kit on local Postgres 16, before and after at 100 and 150 virtual respondents, integrity checks zero in all four. programming-audit 59/59, programming-audit-browser 31/31, `pnpm audit:code` exit 0, public docs current. The runbook's quota check was run against the local test database (no rows). Not run: the other packages' unit suites (no code of theirs changed), Studio's browser suites, anything on staging.
+
+Security (0409): storage 122 pass (5 new, body ceiling). Studio 1,561 pass (4 new: three for the work limits' path rules, one for missing table against missing column); runtime 183. Type-check clean and builds for Studio, runtime and Interviews. `security-e2e.mjs` 10 checks on local Postgres 16: erasure dry run, wrong confirmation refused, erasure verified with a quota hold removed, every table searched for the ids and the address and nothing found, another respondent untouched, the request recorded without the address; 60 export requests pass and the 61st and 62nd are 429 while an ordinary request is not; Studio and the respondent app answer 413 to 11 MB. Before the fix the same run showed the database refusing the quota-hold delete. Content policy: five Studio suites in report mode and three with it enforced (48 + 57 + 29 checks), no violation reported. programming-audit 59/59, programming-audit-browser 31/31, `pnpm audit:code` exit 0, public docs current. Not run: the other packages' unit suites, the Interviews app's ceiling end to end, anything on staging.

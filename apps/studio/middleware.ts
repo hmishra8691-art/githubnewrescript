@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { originVerdict, studioSecurityHeaders } from "./lib/securityHeaders";
+import { bodyVerdict, readBodyLimits, tooLargeBody } from "@rescript/storage/bodyLimit";
 
 /**
  * PAGE ROUTING FOR SIGNED-OUT VISITORS.
@@ -63,6 +64,12 @@ export function middleware(req: NextRequest) {
   const verdict = originVerdict(process.env, { method: req.method, pathname, origin: req.headers.get("origin"), host: req.headers.get("x-forwarded-host") ?? req.headers.get("host") });
   if (verdict.reason === "report_only" || !verdict.allowed) console.warn(`[rescript:origin] ${verdict.allowed ? "would refuse" : "refused"} ${req.method} ${pathname} from ${String(verdict.origin).slice(0, 120)}`);
   if (!verdict.allowed) return secured(req, NextResponse.json({ error: "This request did not come from the Studio.", code: "cross_origin" }, { status: 403 }));
+
+  /* a ceiling on the request body (audit 2026-12-30, gap 13): decided from the declared length, before any handler */
+  if (pathname.startsWith("/api/")) {
+    const size = bodyVerdict(readBodyLimits(process.env, "STUDIO"), { method: req.method, pathname, contentLength: req.headers.get("content-length") });
+    if (!size.allowed) { const r = tooLargeBody(size); console.warn(`[rescript:body] refused ${req.method} ${pathname}: ${size.declaredBytes} bytes declared, ${size.limitBytes} allowed`); return secured(req, NextResponse.json(r.body, { status: r.status })); }
+  }
 
   // never interfere with the API beyond that: those routes answer 401 in JSON, which is
   // what a client can actually act on. A redirect would turn every expired

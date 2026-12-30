@@ -25,6 +25,10 @@
       "types": "./dist/tenancy.d.ts",
       "default": "./dist/tenancy.js"
     },
+    "./bodyLimit": {
+      "types": "./dist/bodyLimit.d.ts",
+      "default": "./dist/bodyLimit.js"
+    },
     "./observe": {
       "types": "./dist/observe.d.ts",
       "default": "./dist/observe.js"

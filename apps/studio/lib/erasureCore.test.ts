@@ -90,3 +90,12 @@ test("identifiers are validated, and the record's fingerprint is stable and unre
   assert.notEqual(f, fingerprint(a, "other key"));
   assert.ok(!f.includes("ana") && /^[0-9a-f]{32}$/.test(f));
 });
+
+test("only a missing table may be passed over; a missing column is a fault and is not mistaken for one", async () => {
+  const { missingTable } = await import("./erasureCore.ts");
+  assert.equal(missingTable('relation "public.quota_holds" does not exist'), true);
+  assert.equal(missingTable("Could not find the table 'public.quota_holds' in the schema cache"), true);
+  assert.equal(missingTable("column quota_holds.survey_id does not exist"), false);
+  assert.equal(missingTable("Could not find the 'survey_id' column of 'quota_holds' in the schema cache"), false);
+  assert.equal(missingTable("permission denied for table quota_holds"), false);
+});

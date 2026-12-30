@@ -48,6 +48,12 @@ export const SESSION_TABLES: [table: string, column: "session_id" | "response_id
 /** what the cascade on responses removes — checked afterwards, not deleted by hand */
 export const CASCADE_TABLES: [string, "response_id"][] = [["response_reviews", "response_id"], ["response_edits", "response_id"], ["media_objects", "response_id"], ["media_deliveries", "response_id"], ["assessment_results", "response_id"]];
 
+/**
+ * "This TABLE is not in this database" (an older database, before the migration that adds it) — the one database
+ * error the erasure may pass over. A missing COLUMN reads "column x.y does not exist" and is not this.
+ */
+export const missingTable = (message: string): boolean => /relation "[^"]+" does not exist|could not find the table/i.test(message);
+
 export function normaliseIdentifier(raw: unknown): ErasureIdentifier | null {
   const r = raw as { kind?: unknown; value?: unknown } | null;
   const kind = r?.kind;

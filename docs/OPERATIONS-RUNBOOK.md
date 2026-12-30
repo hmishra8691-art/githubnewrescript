@@ -192,6 +192,34 @@ is unproven.
 Storage buckets (uploads, recordings, exports) are not in a database backup. Whether they are backed up at all
 is a separate question for the storage provider and is not answered here.
 
+## 8. Security settings and checks (phase 3)
+
+**In the code, on by default.**
+
+| Control | What it does | Switch |
+| --- | --- | --- |
+| Request body ceiling | Each app refuses, before any handler, a request that declares more than 10 MB (200 MB on routes that receive files) | `<APP>_MAX_BODY_MB`, `<APP>_MAX_FILE_BODY_MB` |
+| Work limits | Expensive requests are counted per signed-in account: model calls 120, imports 60, exports 60, analysis runs 300, each per five minutes; over the limit is 429 | `STUDIO_WORK_LIMITS=off` |
+
+**For you to switch on: the Studio's full content security policy.** It is sent as report-only by default. With
+it enforced, three Studio browser suites (134 checks) passed with no violation reported, and five suites in the
+default mode reported none. Those suites do not cover everything a customer does (embedded media from other
+sites, custom fonts, integrations). So: set `STUDIO_CSP=enforce` on staging first, use the Studio for a few days,
+and read the host's logs for `[rescript:csp]`. If a legitimate source is blocked, add its origin to
+`STUDIO_CSP_EXTRA`. Then set it in production. `STUDIO_CSP=report` puts it back.
+
+**Erasure, proved against a real database.** `scripts/perf/fullstack/security-e2e.mjs` erases a respondent
+through the real route and then searches every table for the response, the session, the invitation and the
+address. Run it after any change to responses, invitations or the tables beside them.
+
+**An independent penetration test** has not been done and cannot be done from inside. What to give a tester:
+the three apps on staging, a workspace administrator and an ordinary member account, a live survey link, the
+public API with a key, and this list of what to try first — another workspace's survey by id, a member acting as
+an administrator, the respondent app's session and save routes with someone else's session id, share links past
+their expiry, uploads, the import routes with hostile files, and the AI routes with instructions hidden in
+survey text. Findings go through SECURITY.md's table.
+
+## 9. Not in place yet
 ## 8. Not in place yet
 
 | Missing | Why it matters |

@@ -29,6 +29,43 @@ export const RATE_BUCKETS = {
   verify: { bucket: "signup.verify", windowSeconds: 300, limit: 20 },
 } as const satisfies Record<string, RateBucket>;
 
+/**
+ * EXPENSIVE WORK BY A SIGNED-IN ACCOUNT (platform audit 2026-12-30, gap 15). The buckets above guard the doors
+ * before sign-in; nothing limited what an account could ask for once inside, and the costly routes — a model call,
+ * an import, an export, an analysis run — were as open to a script with a session as a save is. These are counted
+ * per account in the same table, and checked in one place (`requireUser`), so a new route under one of these
+ * paths is covered without anyone remembering to.
+ *
+ * Generous on purpose, like the rest: a person working fast does not reach them; a loop does. A request that
+ * cannot be counted is allowed.
+ */
+export const EXPENSIVE_BUCKETS = {
+  /** anything that calls a language or speech model */
+  ai: { bucket: "work.ai", windowSeconds: 300, limit: 120 },
+  /** reading a survey, a data file or a document in */
+  import: { bucket: "work.import", windowSeconds: 300, limit: 60 },
+  /** building a file to download */
+  export: { bucket: "work.export", windowSeconds: 300, limit: 60 },
+  /** running or changing an analysis */
+  analytics: { bucket: "work.analytics", windowSeconds: 300, limit: 300 },
+} as const satisfies Record<string, RateBucket>;
+
+const WRITES = /^(POST|PUT|PATCH)$/i;
+const AI_PATH = /^\/api\/(ai\/(?!health)|copilot\/(turn|ask|task|tasks|operations|workflow|output)(\/|$)|help\/ask$|designs\/interpret$|account\/ai\/test$)|^\/api\/surveys\/[^/]+\/qual\/(ask|synthesis|session-analysis)$/;
+const IMPORT_PATH = /^\/api\/import\/(analyze|continuity|portfolio|quotas|custom-logic)$|^\/api\/localization\/import$|^\/api\/surveys\/[^/]+\/(import-data|data\/import|media\/import)$|^\/api\/import\/sessions\/[^/]+\/intelligent$/;
+const EXPORT_PATH = /^\/api\/(surveys\/[^/]+\/(export\/[^/]+|qual\/export)|simulation\/export|localization\/export)$/;
+const ANALYTICS_PATH = /^\/api\/surveys\/[^/]+\/analytics(\/|$)/;
+
+/** the bucket a request counts against, or null for the ordinary ones. Exports count whatever the method. */
+export function expensiveBucketFor(method: string, pathname: string): RateBucket | null {
+  if (EXPORT_PATH.test(pathname)) return EXPENSIVE_BUCKETS.export;
+  if (!WRITES.test(method)) return null;
+  if (AI_PATH.test(pathname)) return EXPENSIVE_BUCKETS.ai;
+  if (IMPORT_PATH.test(pathname)) return EXPENSIVE_BUCKETS.import;
+  if (ANALYTICS_PATH.test(pathname)) return EXPENSIVE_BUCKETS.analytics;
+  return null;
+}
+
 export type RateVerdict = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 /** What the database answered, as a verdict. Anything that is not a clear "over the limit" is allowed. */
@@ -40,5 +77,7 @@ export function verdictFrom(row: unknown, error: unknown): RateVerdict {
   return { allowed: false, retryAfterSeconds: Number.isFinite(wait) && wait > 0 ? Math.min(Math.ceil(wait), 3600) : 60 };
 }
 
+export const tooManyWorkMessage = (retryAfterSeconds: number): string =>
+  `That is more of these requests than one account may make in a few minutes. Try again in ${retryAfterSeconds < 90 ? `${retryAfterSeconds} seconds` : `${Math.ceil(retryAfterSeconds / 60)} minutes`}.`;
 export const tooManyMessage = (retryAfterSeconds: number): string =>
   `Too many requests from this network just now. Try again in ${retryAfterSeconds < 90 ? `${retryAfterSeconds} seconds` : `${Math.ceil(retryAfterSeconds / 60)} minutes`}.`;
