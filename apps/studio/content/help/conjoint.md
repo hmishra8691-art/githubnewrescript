@@ -18,7 +18,7 @@ When you need to know how people trade features and price against each other, si
 
 ## How to set it up
 1. Not sure which design fits? **Research Tools** → **Study design** → **Recommend a methodology** recommends one from your objective, with the sample and length it needs.
-2. Open **Research Tools** → **Design Generators** (**Research Design Generators**).
+2. Open **Research Tools** → **Design Generators** (**Research Design Generators**). The methods are in groups that open one at a time; **Find a method…** searches all of them. Each method opens with a worked sample — **Use this sample as a starting point** fills the guided set-up with it, to be replaced with your own attributes and levels.
 3. Choose the conjoint type, then add attributes with **+ attribute** and their levels with **+ level**. Add **+ prohibition** for combinations that cannot exist.
 4. Set the experimental settings — tasks per respondent, alternatives per task, versions, a None option — and click **Generate Design File**. Review its balance and efficiency.
 5. The design appears under **Attached design files**; add the conjoint tasks to the survey where they should run.

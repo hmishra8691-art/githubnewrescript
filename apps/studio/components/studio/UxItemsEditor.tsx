@@ -25,7 +25,7 @@ import { duplicateUxItem, DUPLICATE_NOTE } from "@/lib/scripts/manage.ts";
  *   question   Properties → "Styles, animations & scripts"
  *   option     Live View → option → Properties
  *   page/block the flow's page / block editor
- *   survey     Research tools → Branding
+ *   survey     Survey tools → Branding
  */
 export type UxScope =
   | { kind: "question"; questionId: string }
@@ -114,7 +114,7 @@ export function useUxItemActions() {
   return { write, remove, duplicate };
 }
 
-/** one existing behaviour / style / animation by id, editable in place (Research tools → All code) */
+/** one existing behaviour / style / animation by id, editable in place (Survey tools → All code) */
 export function UxItemEditorById({ id }: { id: string }) {
   const s = useStudio();
   const { write, remove, duplicate } = useUxItemActions();

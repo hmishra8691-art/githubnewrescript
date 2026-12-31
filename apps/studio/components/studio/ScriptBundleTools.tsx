@@ -5,7 +5,7 @@ import type { CodeRow } from "@/lib/scripts/inventory.ts";
 import { exportScripts, importScripts, parseBundle, type ImportOutcome } from "@/lib/scripts/bundle.ts";
 
 /**
- * S3b item 4 (audit MM-08) — Research tools → All code → "Export / import scripts". Export the selected scripts (or
+ * S3b item 4 (audit MM-08) — Survey tools → All code → "Export / import scripts". Export the selected scripts (or
  * every script) as a `rescript-scripts` JSON bundle; import one into this survey: questions are matched by CODE, every
  * item passes its gate, what is imported arrives SWITCHED OFF with a review note, and what could not be mapped or was
  * refused is listed (lib/scripts/bundle.ts).

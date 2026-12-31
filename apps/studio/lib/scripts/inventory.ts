@@ -1,5 +1,5 @@
 /**
- * S3b item 3 (audit MM-09 overview, MM-11 logs) — EVERY PIECE OF CODE IN THE SURVEY, one row each, for Research tools →
+ * S3b item 3 (audit MM-09 overview, MM-11 logs) — EVERY PIECE OF CODE IN THE SURVEY, one row each, for Survey tools →
  * All code. Pure: the panel adds the live health (S1c route) per row.
  *
  * The items are the script audit log's (`scriptItems`, engine scriptAudit.ts), so the list, the audit log and the

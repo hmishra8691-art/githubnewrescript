@@ -387,7 +387,7 @@ export function IntelligentView() {
     /*
      * SIMULATED TEST RESPONDENTS (2026-11-09): "generate 100 test responses and test every path" runs through the real
      * engine here, in the browser — nothing saved — and the answer says what broke. The full report (journeys,
-     * downloads, saving as TEST data) is waiting in Research tools → Tests.
+     * downloads, saving as TEST data) is waiting in Survey tools → Tests.
      */
     /* "did the AI's script run? which scripts are validated?" — the script lifecycle check (2026-11-09, phase 4) */
     if (scriptStatusQuestion(t) && s.def.scripts.length) {
@@ -486,7 +486,7 @@ export function IntelligentView() {
         const report = runSimulation(s.def, sim.config);
         setPendingSimulation({ config: sim.config, report });
         const a = simulationAnswer(s.def, report);
-        copilot.local(t, { kind: "answer", category: "testing", understood: sim.understood, answer: `${a.answer} Every respondent's journey, the Excel / CSV downloads and “Save as test data” are in Research tools → Tests.`, sections: a.sections, detected: [{ what: "read as", value: "simulate test respondents" }, { what: "respondents", value: String(sim.config.count) }] }, heard);
+        copilot.local(t, { kind: "answer", category: "testing", understood: sim.understood, answer: `${a.answer} Every respondent's journey, the Excel / CSV downloads and “Save as test data” are in Survey tools → Tests.`, sections: a.sections, detected: [{ what: "read as", value: "simulate test respondents" }, { what: "respondents", value: String(sim.config.count) }] }, heard);
       } catch (e) {
         copilot.local(t, { kind: "answer", category: "testing", understood: sim.understood, answer: `The simulation could not run: ${(e as Error).message}`, sections: [], detected: [] }, heard);
       }

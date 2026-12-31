@@ -78,6 +78,8 @@ export function buildMenuGroups(nav: NavEntry[], opts: { analyticsHref?: string 
   const order: { key: string; label: string; navGroup: string }[] = [
     { key: "programming", label: "Programming", navGroup: "Programming" },
     { key: "research", label: "Research Tools", navGroup: "Research tools" },
+    /* 2026-12-31: the tools that work on the survey itself, out of Research Tools (see studioNav.ts) */
+    { key: "survey-tools", label: "Survey Tools", navGroup: "Survey tools" },
     { key: "results", label: "Results", navGroup: "Results" },
     { key: "management", label: "Management", navGroup: "Management" },
   ];

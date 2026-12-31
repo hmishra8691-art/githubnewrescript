@@ -12,9 +12,9 @@ Each logic script shows a stage, with the evidence for it:
 - **Validated** — a passing test case checks the variable the script writes.
 
 ## How to set it up
-1. Open **Research Tools** → **Scripts** and click **Check scripts**.
+1. Open **Survey Tools** → **Scripts** and click **Check scripts**.
 2. Read the stage on each script card. A stage is marked stale as soon as the survey changes; check again.
-3. To validate a script, add a test case in **Research Tools** → **Tests** whose expected variables include what the script writes.
+3. To validate a script, add a test case in **Survey Tools** → **Tests** whose expected variables include what the script writes.
 
 ## Common mistakes
 Treating “written by the AI” as “working” — only Validated means a test confirmed the result.

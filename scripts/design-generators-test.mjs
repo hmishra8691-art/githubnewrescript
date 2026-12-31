@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
-import { openTab, switchMode } from "./lib/nav.mjs";
+import { openTab, openMethod, allMethods, switchMode } from "./lib/nav.mjs";
 import { STUDY_METHODOLOGIES } from "../packages/engine/dist/index.js";
 
 /* every study methodology is listed beside the 8 design-file methods (counted from the registry, 2026-11-10) */
@@ -47,12 +47,12 @@ const attachedCount = () => p.$$eval('h3.sec:has-text("Attached design files") ~
 console.log("\n1 — the method library");
 await openTab(p, "Design Generators");
 await p.waitForSelector('[data-testid="design-workspace"] [data-testid="method-library"]');
-const names = await p.$$eval('[data-testid="method-library"] .ml-name', (n) => n.map((x) => x.textContent));
+/* 2026-12-31: the groups fold, one open at a time — the whole list is read group by group */
+const { names, groups } = await allMethods(p);
 assert.equal(names.length, 8 + STUDY_METHODS, `${names.length} methods (8 design-file methods incl. partial-profile CBC + every study methodology)`);
 for (const want of ["Choice-based conjoint (CBC)", "MaxDiff (best–worst scaling)", "Adaptive CBC (ACBC)", "Menu-based conjoint (MBC)", "Rating-based conjoint (CVA)", "Custom experimental design", "Van Westendorp Price Sensitivity Meter"]) assert.ok(names.includes(want), want);
-const groups = await p.$$eval('[data-testid="method-library"] .ml-group-h', (h) => h.map((x) => x.childNodes[0].textContent));
 assert.ok(groups.includes("Pricing & price sensitivity") && groups.includes("Product & concept testing") && groups.includes("Brand research"), groups.join("|"));
-const cName = await contrast('[data-testid="method-library"] .ml-name'), cDesc = await contrast('[data-testid="method-library"] .ml-desc'), cHead = await contrast('[data-testid="method-library"] .ml-group-h');
+const cName = await contrast('[data-testid="method-library"] .ml-name'), cDesc = await contrast('[data-testid="method-library"] .ml-desc'), cHead = await contrast('[data-testid="method-library"] .ml-fold-label');
 assert.ok(cName >= 7 && cDesc >= 4.5 && cHead >= 4.5, `name ${cName.toFixed(1)} desc ${cDesc.toFixed(1)} heading ${cHead.toFixed(1)}`);
 ok(`${names.length} methods in ${groups.length} groups; contrast — names ${cName.toFixed(1)}:1, descriptions ${cDesc.toFixed(1)}:1, headings ${cHead.toFixed(1)}:1`);
 
@@ -127,7 +127,7 @@ assert.match(await p.textContent('[data-testid="dm-guided"] [data-testid="design
 ok("“4 ads in sequence, balance carry-over” → Williams design → generated, carry-over balanced");
 
 console.log("\n6 — a study methodology → Study design");
-await p.click('[data-testid="method-study:van_westendorp"]');
+await openMethod(p, "study:van_westendorp");
 await p.waitForSelector('[data-testid="study-method-van_westendorp"] [data-testid="dm-study-sample"] .dm-qs li');
 assert.ok((await p.$$eval('[data-testid="dm-study-sample"] .dm-qs li', (l) => l.length)) >= 4);
 await p.click('[data-testid="dm-open-study"]');

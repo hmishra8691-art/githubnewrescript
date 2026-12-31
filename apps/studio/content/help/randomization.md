@@ -22,4 +22,4 @@ Blocks or elements of the flow:
 - Forgetting to anchor “None of these” at the bottom.
 
 ## Check it
-Research Tools → Tests → simulated respondents report how often each item came first, so you can see the randomization is balanced.
+Survey Tools → Tests → simulated respondents report how often each item came first, so you can see the randomization is balanced.

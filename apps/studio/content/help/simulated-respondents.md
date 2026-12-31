@@ -9,7 +9,7 @@ related: test-and-preview, script-status, billing-test-vs-live
 Simulated respondents walk the real survey — logic, quotas, scripts, randomization — and report what happened: endings, questions never reached, conditions that never fired, validation that accepted invalid answers, and randomization balance. Test cases record a respondent's answers and what must happen, and keep checking it after every change.
 
 ## How to set it up
-1. Open **Research Tools** → **Tests**.
+1. Open **Survey Tools** → **Tests**.
 2. Under **Simulated respondents**, say what to simulate (Intelligent) or set **Respondents**, profiles, distributions and expectations (Manual), then run.
 3. Read **Endings**, **Coverage**, **Validation probes** and **Expected vs actual**; open any respondent's journey.
 4. **Download Excel** / **Download CSV**, or **Save as test data** to analyse them as test responses. **Clear** removes them.

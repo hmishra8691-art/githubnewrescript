@@ -7,7 +7,7 @@ status: available
 
 **Branding** decides how respondents see the survey — never what it asks or stores. It lives in the survey definition as `branding`, so the look travels with the survey: into Preview, the test link, the live link and every language version.
 
-Open it from **Research Tools → Branding**. The workspace has three parts:
+Open it from **Survey Tools → Branding**. The workspace has three parts:
 
 - **Start from** — four ways to get a whole look at once: **A preset** (eight ready-made looks), **Your brand** (colours read from your website, a brand-guidelines PDF, your logo, or one brand colour), **Describe it** (tell the AI the look you want) and **Workspace theme** (your team's saved looks; not in the sandbox).
 - **The setting groups** — Colours, Text, Page & logo, Style & answers, Background, Buttons & navigation, Respondent experience, Phone & tablet, AI interviewer, and Code & custom. One group is shown at a time; **Show everything** lays them all out on one page, and **Find a setting** searches them.
@@ -37,7 +37,7 @@ A preset is **written into the survey**: after applying it, every value it set i
 ## Set it up in the builder
 
 ::: steps Apply a preset, then make it yours
-1. **Open Branding** — Research Tools → **Branding**.
+1. **Open Branding** — Survey Tools → **Branding**.
 2. **Start from → A preset** — point at a preset to preview it; click to apply.
 3. **Adjust the groups** — e.g. **Colours** for your primary colour, **Page & logo** for the logo.
 4. **Check the preview** — switch between computer, tablet and phone; read **Just changed**.

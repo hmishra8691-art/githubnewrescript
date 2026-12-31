@@ -9,6 +9,7 @@ import { runSimulation } from "@rescript/templates";
 import { useStudio } from "./store";
 import { useCommands } from "./CommandContext";
 import { takePendingMethodology } from "../../lib/intelligent/methodologyRequest";
+import { inputsFromFields } from "../../lib/studyTransfer";
 import { HeardNote, VoiceButton } from "../intelligent/VoiceButton";
 import { MethodLibrary, type LibraryGroup } from "./MethodLibrary";
 import type { HeardTranscript } from "../../lib/intelligent/voice";
@@ -35,20 +36,7 @@ registerBuiltinDesignGenerators();
  *                    review, modify, regenerate and export
  */
 type Fields = Record<string, string>;
-
-function inputsFrom(m: Methodology, f: Fields): MethodInputs {
-  const out: MethodInputs = {};
-  for (const i of m.inputs) {
-    const v = (f[i.key] ?? "").trim();
-    if (!v) continue;
-    if (i.kind === "attributes") out.attributes = parseAttributes(v);
-    else if (i.kind === "prices") out.prices = parsePrices(v);
-    else if (i.kind === "list") (out as Record<string, unknown>)[i.key] = parseList(v);
-    else if (i.kind === "number") (out as Record<string, unknown>)[i.key] = Number(v);
-    else (out as Record<string, unknown>)[i.key] = v;
-  }
-  return out;
-}
+const inputsFrom = inputsFromFields;
 
 export function StudyDesignPanel() {
   const s = useStudio();
@@ -62,7 +50,9 @@ export function StudyDesignPanel() {
   const cmd = useCommands();
   const libraryGroups = React.useMemo<LibraryGroup[]>(() => METHOD_FAMILIES.map((f) => ({ key: f.key, label: f.label, methods: STUDY_METHODOLOGIES.filter((x) => methodFamily(x) === f.key).map((x) => ({ id: x.id, name: x.name, description: `${x.fit} ${CATEGORY_NAMES[x.category]}` })) })), []);
   const detailRef = React.useRef<HTMLDivElement>(null);
-  const [fields, setFields] = React.useState<Fields>({});
+  /* 2026-12-31: a sample carried over from Design Generators arrives with its values in the boxes, and says so */
+  const [fields, setFields] = React.useState<Fields>(() => ({ ...(pending?.fields ?? {}) }));
+  const [fromSample, setFromSample] = React.useState<string | null>(pending?.fields && Object.keys(pending.fields).length ? pending.sample ?? "the sample" : null);
   const [sample, setSample] = React.useState("");
   const [minutes, setMinutes] = React.useState("");
   const [preview, setPreview] = React.useState<null | { ok: boolean; next: ReturnType<typeof applySurveyActions>["def"] | null; results: string[]; errors: string[]; warnings: string[]; designs: number; questions: number; tests: string[]; crosstabs: number; sim: { produced: number; ok: boolean; problems: string[]; endings: Record<string, number> } | null }>(null);
@@ -72,6 +62,8 @@ export function StudyDesignPanel() {
   const family = METHOD_FAMILIES.find((f) => f.key === methodFamily(m))!;
   /* a newly chosen method is read from its top: the details panel scrolls on its own, so reset it */
   React.useEffect(() => { detailRef.current?.scrollTo?.({ top: 0 }); }, [methodId]);
+  /* …except when a sample was carried in: its values are in the set-up, so that is what opens */
+  React.useEffect(() => { if (!pending?.fields) return; const d = detailRef.current, el = d?.querySelector<HTMLElement>("#sd-setup"); if (d && el) d.scrollTo?.({ top: el.offsetTop - 8 }); }, [pending]);
   /* the chosen method is visible in the list when the panel opens (or a recommendation chooses one): the LIST scrolls, not the page */
   const listRef = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
@@ -226,6 +218,12 @@ export function StudyDesignPanel() {
           )}
 
           <div id="sd-setup" className="sd-setup">
+            {fromSample && (
+              <div className="auth-note info sd-from-sample" data-testid="sd-from-sample">
+                <span><b>Started from {fromSample}.</b> Every value below is the sample's — replace them with your own, then build and check. Nothing has been added to the survey yet.</span>
+                <button type="button" className="btn tiny" data-testid="sd-clear-sample" onClick={() => { setFields({}); setFromSample(null); setPreview(null); }}>Start empty instead</button>
+              </div>
+            )}
       <section className="sd-step">
             <b>3. Inputs</b>
             <div className="sd-grid">

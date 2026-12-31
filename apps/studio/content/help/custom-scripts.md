@@ -9,7 +9,7 @@ related: calculations, validation-rules, troubleshoot-script-not-running, script
 Logic scripts run your own JavaScript at chosen moments — when a page loads, when an answer changes, on validate, on submit, at completion — to read and set answers, calculations and embedded data, flag a respondent or add a validation error. They run in a sandbox with a fixed API, not on the respondent's page.
 
 ## How to set it up
-1. Open **Research Tools** → **Scripts** and click **+ script**.
+1. Open **Survey Tools** → **Scripts** and click **+ script**.
 2. Name it, choose its scope (survey, page or question) and event (on_load, on_change, on_submit, on_validate, on_complete).
 3. Write the code with the API: `get(ref)`, `set(ref, value)`, `getCalc`/`setCalc`, `getEmbedded`/`setEmbedded`, `expr("Q1+Q2")`, `pipe("{{Q1}}")`, `flag(name)`, `log(...)`, `error(message, ref)`.
 4. Optionally limit when it runs with **Run only when**.

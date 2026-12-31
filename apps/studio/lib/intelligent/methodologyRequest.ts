@@ -25,6 +25,8 @@ export function methodologyAnswer(r: MethodologyRecommendation): { answer: strin
 }
 
 /* the objective (from Intelligent Mode) and/or the method picked in Design Generators → Methods */
-let pending: { objective: string; methodId?: string } | null = null;
-export function setPendingMethodology(p: { objective: string; methodId?: string } | null): void { pending = p; }
-export function takePendingMethodology(): { objective: string; methodId?: string } | null { const p = pending; pending = null; return p; }
+let pending: { objective: string; methodId?: string; fields?: Record<string, string>; sample?: string } | null = null;
+/** `fields` and `sample` (2026-12-31): a sample carried over from Design Generators arrives with its values in the boxes */
+export interface PendingMethodology { objective: string; methodId?: string; fields?: Record<string, string>; sample?: string }
+export function setPendingMethodology(p: PendingMethodology | null): void { pending = p; }
+export function takePendingMethodology(): PendingMethodology | null { const p = pending; pending = null; return p; }

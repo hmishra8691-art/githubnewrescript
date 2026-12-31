@@ -10,7 +10,7 @@
  */
 import assert from "node:assert/strict";
 import { chromium } from "./lib/playwright.mjs";
-import { openTab, switchMode } from "./lib/nav.mjs";
+import { openTab, openMethod, allMethods, switchMode } from "./lib/nav.mjs";
 
 const STUDIO = process.env.STUDIO_URL ?? "http://localhost:3000";
 let passed = 0;
@@ -29,7 +29,7 @@ const rowsPerTask = (scope) => p.$$eval(`${scope} [data-testid="design-task"]`, 
 console.log("\n1 — the library");
 await openTab(p, "Design Generators");
 await p.waitForSelector('[data-testid="design-workspace"] [data-testid="method-library"]');
-const names = await p.$$eval('[data-testid="method-library"] .ml-name', (n) => n.map((x) => x.textContent));
+const { names } = await allMethods(p);
 assert.ok(names.includes("Partial-profile CBC") && names.includes("Kano model (feature classification)"), names.join(" | "));
 const order = names.indexOf("Partial-profile CBC") - names.indexOf("Choice-based conjoint (CBC)");
 assert.equal(order, 1, "listed right after CBC");
@@ -67,7 +67,7 @@ assert.match(api.error, /Describe the design/);
 ok("“partial profile … 5 attributes per task” → CBC with 5 per task, read by the rules (sandbox); a too-short request refused");
 
 console.log("\n4 — the Kano model");
-await p.click('[data-testid="method-study:kano"]');
+await openMethod(p, "study:kano");
 await p.waitForSelector('[data-testid="study-method-kano"] [data-testid="dm-study-sample"] .dm-qs li');
 const qs = await p.$$eval('[data-testid="dm-study-sample"] .dm-qs li', (l) => l.map((x) => x.textContent));
 assert.ok(qs.length === 3 && /HAD each/.test(qs[0]) && /did NOT have/.test(qs[1]) && /important/.test(qs[2]), qs.join(" | "));

@@ -6,7 +6,7 @@ const NAV = [
   { key: "questions", label: "Questions", group: "Programming" },
   { key: "logic", label: "Logic", group: "Programming" },
   { key: "designs", label: "Design Generators", group: "Research tools" },
-  { key: "tests", label: "Tests", group: "Research tools" },
+  { key: "tests", label: "Tests", group: "Survey tools" },
   { key: "data", label: "Data", group: "Results" },
   { key: "fieldwork", label: "Fieldwork", group: "Results" },
   { key: "project", label: "Project", group: "Management" },
@@ -15,18 +15,20 @@ const NAV = [
 
 test("the groups are the sidebar's four, in order, with every NAV entry and the analytics link after Data", () => {
   const g = buildMenuGroups(NAV, { analyticsHref: "/analytics?survey=x" });
-  assert.deepEqual(g.map((x) => x.label), ["Programming", "Research Tools", "Results", "Management"]);
+  assert.deepEqual(g.map((x) => x.label), ["Programming", "Research Tools", "Survey Tools", "Results", "Management"]);
+  assert.deepEqual(g[1].items.map((i) => i.key), ["designs"], "Research Tools holds the research methods");
+  assert.deepEqual(g[2].items.map((i) => i.key), ["tests"], "the survey's own tools have their own group");
   assert.deepEqual(g[0].items.map((i) => i.key), ["questions", "logic"]);
-  assert.deepEqual(g[2].items.map((i) => i.key), ["data", "analytics", "fieldwork"]);
-  assert.equal(g[2].items[1].href, "/analytics?survey=x");
+  assert.deepEqual(g[3].items.map((i) => i.key), ["data", "analytics", "fieldwork"]);
+  assert.equal(g[3].items[1].href, "/analytics?survey=x");
   const all = g.flatMap((x) => x.items.map((i) => i.key)).filter((k) => k !== "analytics");
   assert.deepEqual(all, NAV.map((n) => n.key), "nothing lost, nothing invented");
   for (const i of g.flatMap((x) => x.items)) assert.ok(i.description, `${i.key} has a description`);
-  assert.equal(buildMenuGroups(NAV)[2].items.length, 2, "no analytics link without a href");
+  assert.equal(buildMenuGroups(NAV)[3].items.length, 2, "no analytics link without a href");
   // a NAV group the menubar does not name still gets a home
   const extra = buildMenuGroups([...NAV, { key: "zzz", label: "Zzz", group: "Experimental" }]);
-  assert.equal(extra[4].label, "Experimental");
-  assert.equal(extra[4].items[0].key, "zzz");
+  assert.equal(extra[5].label, "Experimental");
+  assert.equal(extra[5].items[0].key, "zzz");
 });
 
 test("groupOfTab finds the owner; every real tab key has a description", () => {

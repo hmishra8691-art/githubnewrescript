@@ -752,7 +752,7 @@ export const DOC_EXAMPLES: DocExample[] = [
       ] },
     ],
     tryIt: "Switch the language above the survey to French: the question and answer texts change, the codes and the stored answers do not. Answer in either language — STAGE is stored as the same code.",
-    builder: { tab: "Translation", sub: "Translate", caption: "Research Tools → Translation → Translate: each element's source text beside its translation, with its status (AI, edited, reviewed, approved)." },
+    builder: { tab: "Translation", sub: "Translate", caption: "Survey Tools → Translation → Translate: each element's source text beside its translation, with its status (AI, edited, reviewed, approved)." },
   },
 
   /* ---------------------------------------------------------------- phase 4 · the gaps: interviewer, navigation, engagement, analysis */
