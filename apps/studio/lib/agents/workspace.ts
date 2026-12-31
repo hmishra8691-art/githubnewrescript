@@ -30,14 +30,15 @@ export interface AgentDef {
 
 export const AGENTS: AgentDef[] = [
   { id: "design", name: "Research design", role: "Turns the brief into a design: structure, blocks, method designs, rotation and quotas", stage: "design", availability: "active",
-    kinds: ["gen.design", "gen.skeleton", "gen.methods_design", "gen.randomization", "gen.quotas"] },
+    /* copilot.part (2026-12-31): one part of a research study — framework, hypotheses, sampling, questionnaire, logic, analysis plan */
+    kinds: ["gen.design", "gen.skeleton", "gen.methods_design", "gen.randomization", "gen.quotas", "copilot.part"] },
   { id: "writer", name: "Questionnaire writer", role: "Writes and reworks questions in batches, and repairs what the final check finds", stage: "design", availability: "active",
-    kinds: ["gen.batch", "gen.batch_repair", "gen.edit_batch", "gen.repair", "copilot.generate", "copilot.rework", "copilot.turn", ""] },
+    kinds: ["gen.batch", "gen.batch_repair", "gen.edit_batch", "gen.repair", "copilot.generate", "copilot.rework", "copilot.turn", "copilot.repair_coverage", ""] },
   { id: "logic", name: "Logic", role: "Adds skip, display and branch logic over the questions written", stage: "design", availability: "active", kinds: ["gen.logic"] },
   { id: "translation", name: "Translation", role: "Translates the questionnaire into a target language, batch by batch", stage: "design", availability: "active", kinds: ["translation.prepare", "translation.batch"] },
   { id: "assessment", name: "Assessment", role: "Sets scoring and answer keys for exams and scored question sets", stage: "design", availability: "active", kinds: ["assessment.settings"] },
   { id: "validation", name: "Validation", role: "Checks every deliverable against its completion criteria before a task may complete", stage: "design", availability: "active", deterministic: true,
-    kinds: ["gen.validate", "copilot.check", "assessment.validate", "translation.verify"] },
+    kinds: ["gen.validate", "copilot.check", "copilot.coverage", "assessment.validate", "translation.verify"] },
   { id: "analysis", name: "Analysis", role: "Writes the analysis plan, runs every planned analysis on the data, and verifies findings and hypothesis verdicts", stage: "analyze", availability: "active", deterministic: true,
     kinds: ["gen.analysis_plan", "analysis.check", "analysis.apply", "analysis.verify"] },
   { id: "writing", name: "Report writing", role: "Writes the findings storyline from the latest verified run, then hands it to the deck and Word report", stage: "act", availability: "active", deterministic: true,

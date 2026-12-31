@@ -30,6 +30,7 @@
 import * as dns from "node:dns";
 import * as http from "node:http";
 import * as https from "node:https";
+import * as zlib from "node:zlib";
 import { hexToRgb, rgbToHex, type RGB } from "./paletteFromImage.ts";
 
 /* ============================================================ URL validation */
@@ -100,21 +101,78 @@ export function isPrivateAddress(ip: string): boolean {
 
 /** DNS-resolve a hostname and refuse if ANY resolved address is private — closes the "public DNS name, private answer" gap a bare hostname check misses. */
 async function resolveSafeAddress(hostname: string, isAllowed: (ip: string) => boolean): Promise<string> {
+  return (await resolveSafeAddresses(hostname, isAllowed))[0];
+}
+
+/**
+ * Every address the name has that may be connected to, IPv4 FIRST (2026-12-31). A name like google.com has both
+ * kinds, and the resolver may list IPv6 first; a serverless function usually has no IPv6 route out, so connecting to
+ * that first address fails although the site is perfectly reachable over IPv4. The fetch tries the next address when
+ * the first cannot be connected to.
+ */
+async function resolveSafeAddresses(hostname: string, isAllowed: (ip: string) => boolean): Promise<string[]> {
   // a literal IP given as the "hostname" skips DNS but still gets the same check
   if (/^[\d.]+$/.test(hostname) || hostname.includes(":")) {
-    if (!isAllowed(hostname)) throw new Error("That address isn't reachable from here.");
-    return hostname;
+    if (!isAllowed(hostname)) throw new ScrapeError("blocked_address", "That address isn't reachable from here.");
+    return [hostname];
   }
-  const results = await dns.promises.lookup(hostname, { all: true, verbatim: true });
-  if (!results.length) throw new Error("That host name doesn't resolve to anything.");
-  const safe = results.find((r) => isAllowed(r.address));
-  if (!safe) throw new Error("That address isn't reachable from here.");
-  return safe.address;
+  let results: { address: string; family: number }[];
+  try { results = await dns.promises.lookup(hostname, { all: true, verbatim: true }); } catch (e) { throw scrapeErrorOf(e); }
+  if (!results.length) throw new ScrapeError("dns", "that host name doesn't resolve to anything");
+  /* only addresses that pass the guard are ever connected to; a name with none is refused */
+  const safe = orderAddresses(results.filter((r) => isAllowed(r.address)));
+  if (!safe.length) throw new ScrapeError("blocked_address", "That address isn't reachable from here.");
+  return safe;
+}
+
+/** IPv4 before IPv6, each kind in the resolver's order, no repeats */
+export function orderAddresses(results: { address: string; family?: number }[]): string[] {
+  const is4 = (r: { address: string; family?: number }) => r.family === 4 || !r.address.includes(":");
+  return [...new Set([...results.filter(is4), ...results.filter((r) => !is4(r))].map((r) => r.address))];
 }
 
 /* ============================================================ safe fetching */
 
 export interface FetchedPage { html: string; finalUrl: string }
+
+/**
+ * WHY A FETCH FAILED, as a code (2026-12-31). Every failure used to be a sentence that the route matched with
+ * regular expressions, and anything it did not match became "Couldn't reach that site." — which is what a
+ * certificate error, a name that does not exist, a refused connection and a bug in this file all looked like.
+ */
+export type ScrapeFailure = "blocked_address" | "dns" | "tls" | "refused" | "network" | "timeout" | "status" | "not_html" | "too_large" | "redirects" | "invalid";
+export class ScrapeError extends Error {
+  code: ScrapeFailure;
+  status?: number;
+  /** a few response headers and the first bytes of an error page — enough to tell a bot check from a sign-in wall */
+  headers?: Record<string, string>;
+  snippet?: string;
+  constructor(code: ScrapeFailure, message: string, extra: { status?: number; headers?: Record<string, string>; snippet?: string } = {}) {
+    super(message); this.name = "ScrapeError"; this.code = code;
+    if (extra.status !== undefined) this.status = extra.status;
+    if (extra.headers) this.headers = extra.headers;
+    if (extra.snippet) this.snippet = extra.snippet;
+  }
+}
+/** a socket or DNS error as a ScrapeError */
+export function scrapeErrorOf(e: unknown): ScrapeError {
+  if (e instanceof ScrapeError) return e;
+  const x = (e ?? {}) as { code?: string; message?: string };
+  const c = String(x.code ?? ""), m = String(x.message ?? e ?? "");
+  if (c === "ENOTFOUND" || c === "EAI_AGAIN" || c === "ENODATA" || /doesn't resolve/i.test(m)) return new ScrapeError("dns", "that host name doesn't resolve to anything");
+  if (/^CERT_|^ERR_TLS|DEPTH_ZERO_SELF_SIGNED|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_SSL|EPROTO/.test(c) || /certificate|self.signed|altname|SSL routines|handshake/i.test(m)) return new ScrapeError("tls", `the site's security certificate was not accepted (${c || m.slice(0, 80)})`);
+  if (c === "ECONNREFUSED") return new ScrapeError("refused", "the site refused the connection");
+  if (c === "ETIMEDOUT" || /timed out/i.test(m)) return new ScrapeError("timeout", "timed out reaching that site");
+  if (/isn't reachable|reachable from here/i.test(m)) return new ScrapeError("blocked_address", "That address isn't reachable from here.");
+  if (/too large/i.test(m)) return new ScrapeError("too_large", m);
+  if (/too many redirects/i.test(m)) return new ScrapeError("redirects", "too many redirects");
+  if (/isn't a web page/i.test(m)) return new ScrapeError("not_html", m);
+  if (c === "ECONNRESET" || c === "EPIPE" || c === "EHOSTUNREACH" || c === "ENETUNREACH" || /socket hang up/i.test(m)) return new ScrapeError("network", `the connection to the site was cut (${c || "socket closed"})`);
+  return new ScrapeError("network", m.slice(0, 160) || "the site could not be reached");
+}
+
+/** how this tool introduces itself: a browser-compatible string that still says what it is */
+export const SCRAPE_USER_AGENT = "Mozilla/5.0 (compatible; ResLens-ThemeImport/1.1; reads a page's colours and fonts at a researcher's request)";
 
 /**
  * Fetch a URL's HTML, refusing anything that isn't allowed at every hop.
@@ -141,6 +199,10 @@ export async function fetchHtmlSafely(startUrl: string, opts: {
   /** defaults to text/html — a stylesheet fetch passes `/text\/css|octet-stream/i` (or omits the check with `null`) since it isn't fetching a page. */
   allowedContentType?: RegExp | null;
   accept?: string;
+  /** extra request headers (a second attempt sends a fuller, browser-like set) */
+  headers?: Record<string, string>;
+  /** TEST SEAM, with isAddressAllowed: accept a fixture server's self-signed certificate. Never set from a request. */
+  insecureTls?: boolean;
 } = {}): Promise<FetchedPage> {
   const isAllowed = opts.isAddressAllowed ?? ((ip: string) => !isPrivateAddress(ip));
   const maxRedirects = opts.maxRedirects ?? 5;
@@ -152,24 +214,39 @@ export async function fetchHtmlSafely(startUrl: string, opts: {
   let current = startUrl;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const validated = validateScrapeUrl(current);
-    if (!validated.ok) throw new Error(validated.error);
+    if (!validated.ok) throw new ScrapeError(/reachable/i.test(validated.error) ? "blocked_address" : "invalid", validated.error);
     const url = validated.url;
-    const address = await resolveSafeAddress(url.hostname, isAllowed);
+    const addresses = (await resolveSafeAddresses(url.hostname, isAllowed)).slice(0, 3);
     const lib = url.protocol === "https:" ? https : http;
 
-    const result = await new Promise<{ status: number; location?: string; body?: string; contentType: string }>((resolve, reject) => {
+    const once = (address: string) => new Promise<{ status: number; location?: string; body?: string; contentType: string }>((resolve, reject) => {
       const req = lib.request({
         protocol: url.protocol,
         hostname: url.hostname,
         // connect to the address we already validated, not whatever a
-        // second DNS lookup might answer at connect time
-        lookup: (_host, _opts2, cb) => cb(null, address, address.includes(":") ? 6 : 4),
+        // second DNS lookup might answer at connect time.
+        //
+        // THE FAULT BEHIND "Couldn't reach that site." (found 2026-12-31). Node 20 and later ask this function for
+        // ALL addresses (`all: true`, part of how they pick IPv4 or IPv6) and expect a LIST back. This answered
+        // with one address in the older form, so Node read the address as undefined and every request to a host
+        // NAME failed with ERR_INVALID_IP_ADDRESS before a single byte was sent — google.com included. A literal
+        // IP address never calls this function, and the tests used 127.0.0.1, so they passed. Both forms now.
+        lookup: ((_host: string, o: unknown, cb: (err: Error | null, a: unknown, f?: number) => void) => {
+          const family = address.includes(":") ? 6 : 4;
+          if (o && typeof o === "object" && (o as { all?: boolean }).all) cb(null, [{ address, family }]);
+          else cb(null, address, family);
+        }) as never,
+        ...(url.protocol === "https:" ? { servername: url.hostname, ...(opts.insecureTls && opts.isAddressAllowed ? { rejectUnauthorized: false } : {}) } : {}),
         port: url.port || (url.protocol === "https:" ? 443 : 80),
         path: `${url.pathname}${url.search}`,
         method: "GET",
         headers: {
-          "user-agent": "Rescript-Survey/1.0 (brand theme import; +https://rescript.example/about-brand-import)",
+          "user-agent": SCRAPE_USER_AGENT,
           accept,
+          "accept-language": "en;q=0.9,*;q=0.5",
+          /* many servers compress whatever is asked; say what can be read and read it (below) */
+          "accept-encoding": "gzip, deflate, br",
+          ...(opts.headers ?? {}),
         },
         timeout: timeoutMs,
       }, (res) => {
@@ -180,39 +257,60 @@ export async function fetchHtmlSafely(startUrl: string, opts: {
           return;
         }
         const contentType = String(res.headers["content-type"] ?? "");
+        /* the body, decompressed as it arrives, never past the cap (a small compressed file cannot expand without limit) */
+        const enc = String(res.headers["content-encoding"] ?? "").toLowerCase().trim();
+        const decoded = enc === "gzip" || enc === "x-gzip" ? res.pipe(zlib.createGunzip()) : enc === "deflate" ? res.pipe(zlib.createInflate()) : enc === "br" ? res.pipe(zlib.createBrotliDecompress()) : res;
+        const read = (cap: number, done: (text: string) => void, over: () => void) => {
+          let bytes = 0, ended = false;
+          const chunks: Buffer[] = [];
+          decoded.on("data", (chunk: Buffer) => {
+            if (ended) return;
+            bytes += chunk.length;
+            if (bytes > cap) { ended = true; over(); return; }
+            chunks.push(chunk);
+          });
+          decoded.on("end", () => { if (!ended) { ended = true; done(Buffer.concat(chunks).toString("utf8")); } });
+          decoded.on("error", (e: Error) => { if (!ended) { ended = true; reject(scrapeErrorOf(e)); } });
+          if (decoded !== res) res.on("error", (e: Error) => { if (!ended) { ended = true; reject(scrapeErrorOf(e)); } });
+        };
         if (status < 200 || status >= 300) {
-          res.resume();
-          reject(new Error(`the site responded with ${status}`));
+          /* an error page is read a little (never more): its headers and first words tell a bot check from a sign-in wall from a missing page */
+          const hs: Record<string, string> = {};
+          for (const k of ["server", "cf-mitigated", "cf-ray", "www-authenticate", "retry-after", "x-datadome", "x-amzn-waf-action", "content-type"]) { const v = res.headers[k]; if (v) hs[k] = String(Array.isArray(v) ? v[0] : v).slice(0, 120); }
+          const fail = (snippet: string) => reject(new ScrapeError("status", `the site responded with ${status}`, { status, headers: hs, snippet }));
+          read(20_000, (t) => fail(t.slice(0, 4000)), () => { req.destroy(); fail(""); });
           return;
         }
         if (allowedContentType && !allowedContentType.test(contentType) && contentType) {
           res.resume();
-          reject(new Error(`that URL isn't a web page (${contentType.split(";")[0]})`));
+          reject(new ScrapeError("not_html", `that URL isn't a web page (${contentType.split(";")[0]})`));
           return;
         }
-        let bytes = 0;
-        const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer) => {
-          bytes += chunk.length;
-          if (bytes > maxBytes) { req.destroy(); reject(new Error("that page is too large to analyze")); return; }
-          chunks.push(chunk);
-        });
-        res.on("end", () => resolve({ status, body: Buffer.concat(chunks).toString("utf8"), contentType }));
-        res.on("error", reject);
+        read(maxBytes, (text) => resolve({ status, body: text, contentType }), () => { req.destroy(); reject(new ScrapeError("too_large", "that page is too large to analyze")); });
       });
-      req.on("timeout", () => req.destroy(new Error("timed out reaching that site")));
-      req.on("error", reject);
+      req.on("timeout", () => req.destroy(new ScrapeError("timeout", "timed out reaching that site")));
+      req.on("error", (e) => reject(scrapeErrorOf(e)));
       req.end();
     });
+    /* the next address only when this one could not be CONNECTED to — an answer of any kind is the site's answer */
+    let result: Awaited<ReturnType<typeof once>> | null = null;
+    for (let i = 0; i < addresses.length && !result; i++) {
+      try { result = await once(addresses[i]); }
+      catch (e) {
+        const err = scrapeErrorOf(e);
+        if (i === addresses.length - 1 || !(err.code === "network" || err.code === "refused" || err.code === "timeout")) throw err;
+      }
+    }
+    if (!result) throw new ScrapeError("network", "the site could not be reached");
 
     if (result.location) {
-      if (hop === maxRedirects) throw new Error("too many redirects");
+      if (hop === maxRedirects) throw new ScrapeError("redirects", "too many redirects");
       current = new URL(result.location, url).toString();
       continue;
     }
     return { html: result.body ?? "", finalUrl: url.toString() };
   }
-  throw new Error("too many redirects");
+  throw new ScrapeError("redirects", "too many redirects");
 }
 
 /* ================================================== pure HTML/CSS analysis */

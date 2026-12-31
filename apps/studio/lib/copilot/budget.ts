@@ -32,7 +32,15 @@ export interface OutputBudget {
 export const DEFAULT_MAX_OUTPUT_TOKENS = 32_000;
 /** the expected size per kind — the reservation, and the cost preview */
 const EXPECTED: Record<BudgetKind, number> = { edit: 2500, review: 3000, ux: 3500, generate: 8000, plan: 2000, item: 4000, repair: 2500, coverage: 8000, narrative: 1200, summary: 1800 };
-/** the wait per kind: generation and anything that builds a questionnaire get the provider's full five minutes */
+/**
+ * the wait per kind: generation and anything that builds a questionnaire get the provider's full five minutes.
+ *
+ * 2026-12-31 — WHAT THESE NUMBERS MEASURE. For a streamed call (every Intelligent Mode call is asked to stream) this
+ * is how long the provider may be SILENT, not how long the whole answer may take: each piece that arrives starts the
+ * clock again, and the call as a whole is bounded by the request's own deadline (780 s). It used to be the whole
+ * answer's clock, which an "edit" of 13,000 tokens could not meet at 180 s however often it was asked again
+ * (packages/ai, "an answer that is still being written is not cut").
+ */
 const TIMEOUT: Record<BudgetKind, number> = { edit: 180_000, review: 180_000, ux: 180_000, generate: 300_000, plan: 180_000, item: 300_000, repair: 180_000, coverage: 300_000, narrative: 120_000, summary: 180_000 };
 
 /** the configured ceiling: AI_MAX_OUTPUT_TOKENS, or the default; never below the expected size of the largest call */

@@ -94,7 +94,8 @@ export async function taskForTurn(a: TurnTaskArgs): Promise<Response | null> {
   console.warn("[rescript:copilot]", JSON.stringify({ event: "planned as a durable task", surveyId: a.surveyId, taskId: t.id, planner: plan.planner, reason: d.reason, mode: a.mode ?? null, kind: d.estimate.kind, units, steps: plan.steps, outputTokens: d.estimate.outputTokens, durable: store.durable }));
   return NextResponse.json({
     ok: true, stage: "task", created: true, durable: store.durable, task: viewOf(t),
-    reply: answer(NOTICES.plannedAsTask(lang, plan.steps, units, what)),
+    /* a research study is counted in its parts, which the plan on the right names — not in questions */
+    reply: answer(NOTICES.plannedAsTask(lang, plan.steps, d.estimate.kind === "research" ? 0 : units, what)),
     context: { mode: "task", task: { reason: d.reason, reasons: d.estimate.reasons, kind: d.estimate.kind, taskKind: t.kind, planner: plan.planner, units, steps: plan.steps, outputTokens: d.estimate.outputTokens }, modelCalled: plan.usage.calls > 0, promptChars: 0, cached: false },
     usage: { charge: plan.usage.charge },
   });

@@ -569,10 +569,16 @@ async function turn(req: NextRequest, authed: Awaited<ReturnType<typeof requireU
    * is a new part, so the page replaces what it showed instead of appending a second copy. With the fake
    * provider the scripted reply is what the stand-in "writes".
    */
+  /*
+   * 2026-12-31: a call whose text is not shown to the page is still asked to stream, so that the provider's clock
+   * measures silence and not the length of the answer (packages/ai, "an answer that is still being written is not
+   * cut"). The text goes nowhere. Not with the fake provider, which answers at once.
+   */
+  const quiet: { onText?: (d: string) => void } = fakeProvider ? {} : { onText: () => {} };
   const live = (field: "reply" | "summary", part: string, scripted?: unknown): { onText?: (d: string) => void; fakeStream?: FakeStreamScript } => {
     const fs = fakeStreamSeam ? { ...fakeStreamSeam.script, ...(scripted != null && typeof scripted === "object" ? { text: JSON.stringify(scripted) } : {}) } : undefined;
     const out = sink;
-    if (!out?.streaming) return fs ? { fakeStream: fs } : {};
+    if (!out?.streaming) return fs ? { fakeStream: fs } : quiet;
     const x = new JsonTextExtractor([field], (d) => out.text(d, part));
     return { onText: (d: string) => x.push(d), ...(fs ? { fakeStream: fs } : {}) };
   };
@@ -646,7 +652,7 @@ async function turn(req: NextRequest, authed: Awaited<ReturnType<typeof requireU
          */
         const retryText = (c: boolean) => planText(c) + planRetryPrompt();
         const m2 = await measured({ ...consent, estimateText: COPILOT_SYSTEM_PROMPT + retryText(false), maxTokens: pb.expectedTokens, operation: "copilot_plan_retry" }, retryText(false),
-          () => fitting((c) => shared("plan_retry", retryText(c), () => model(() => completeJson(...copilotCall(retryText(c), stableExtra), pb.maxTokens, { timeoutMs: pb.timeoutMs, deadline, schema: CHANGE_PLAN_SCHEMA, continuations: pb.continuations, operation: "copilot_plan_retry", onEvent })))));
+          () => fitting((c) => shared("plan_retry", retryText(c), () => model(() => completeJson(...copilotCall(retryText(c), stableExtra), pb.maxTokens, { timeoutMs: pb.timeoutMs, deadline, schema: CHANGE_PLAN_SCHEMA, continuations: pb.continuations, operation: "copilot_plan_retry", onEvent, ...quiet })))));
         if (m2.ok) charge += m2.event?.customerCharge ?? 0;
         const second = fakes.length ? fakes[1] ?? null : m2.ok ? m2.value : null;
         const plan2 = coerceChangePlan(second, { maxQuestions });
@@ -887,7 +893,7 @@ async function turn(req: NextRequest, authed: Awaited<ReturnType<typeof requireU
     console.warn("[rescript:copilot]", JSON.stringify({ event: "asked although the essentials were given; asking once more to build", surveyId, essentials }));
     try {
       const m2 = await measured({ ...consent, estimateText: COPILOT_SYSTEM_PROMPT + again, maxTokens: budget.expectedTokens, operation: `copilot_${mode}_build_now` }, again,
-        () => model(() => completeJson(...copilotCall(again, stableExtra), maxTokens, { timeoutMs: budget.timeoutMs, deadline, schema: COPILOT_REPLY_SCHEMA, continuations: budget.continuations, operation: `copilot_${mode}_build_now`, onEvent })));
+        () => model(() => completeJson(...copilotCall(again, stableExtra), maxTokens, { timeoutMs: budget.timeoutMs, deadline, schema: COPILOT_REPLY_SCHEMA, continuations: budget.continuations, operation: `copilot_${mode}_build_now`, onEvent, ...quiet })));
       if (m2.ok) {
         charge += m2.event?.customerCharge ?? 0;
         const c2 = coerceCopilotReply(m2.value);
@@ -980,7 +986,7 @@ async function turn(req: NextRequest, authed: Awaited<ReturnType<typeof requireU
       const rb = outputBudget("repair");
       sink?.progress({ stage: "repair", label: "Correcting refused actions" });
       const m = await measured({ ...consent, estimateText: COPILOT_SYSTEM_PROMPT + repairPromptText, maxTokens: rb.expectedTokens, operation: `copilot_${mode}_repair` }, repairPromptText,
-        () => model(() => completeJson(...copilotCall(repairPromptText, stableExtra), rb.maxTokens, replyCallOptions({ timeoutMs: rb.timeoutMs, deadline, continuations: rb.continuations, operation: `copilot_${mode}_repair`, onEvent }))));
+        () => model(() => completeJson(...copilotCall(repairPromptText, stableExtra), rb.maxTokens, replyCallOptions({ timeoutMs: rb.timeoutMs, deadline, continuations: rb.continuations, operation: `copilot_${mode}_repair`, onEvent, ...quiet }))));
       if (m.ok) {
         charge += m.event?.customerCharge ?? 0;
         const raw2 = repairFake ?? m.value;
@@ -1035,7 +1041,7 @@ async function turn(req: NextRequest, authed: Awaited<ReturnType<typeof requireU
         const cb = outputBudget("coverage");
         sink?.progress({ stage: "coverage", label: "Connecting the research coverage" });
         const m = await measured({ ...consent, estimateText: COPILOT_SYSTEM_PROMPT + coveragePrompt, maxTokens: cb.expectedTokens, operation: `copilot_${mode}_coverage` }, coveragePrompt,
-          () => model(() => completeJson(...copilotCall(coveragePrompt, stableExtra), cb.maxTokens, { timeoutMs: cb.timeoutMs, deadline, schema: COPILOT_REPLY_SCHEMA, continuations: cb.continuations, operation: `copilot_${mode}_coverage`, onEvent })));
+          () => model(() => completeJson(...copilotCall(coveragePrompt, stableExtra), cb.maxTokens, { timeoutMs: cb.timeoutMs, deadline, schema: COPILOT_REPLY_SCHEMA, continuations: cb.continuations, operation: `copilot_${mode}_coverage`, onEvent, ...quiet })));
         if (m.ok) {
           charge += m.event?.customerCharge ?? 0;
           const raw3 = nextFake ?? m.value;

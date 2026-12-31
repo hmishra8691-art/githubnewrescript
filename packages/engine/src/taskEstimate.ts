@@ -25,7 +25,7 @@
 import { isLongBrief, scopeCategories } from "./requestScope.js";
 import { describeBrief, readResearchBrief } from "./researchBrief.js";
 
-export type TaskEstimateKind = "generate" | "translate" | "per_question" | "rework_all" | "brief" | "multi" | "single";
+export type TaskEstimateKind = "generate" | "translate" | "per_question" | "rework_all" | "brief" | "multi" | "research" | "single";
 
 export interface TaskEstimate {
   /** true: plan first and run as a durable task */
@@ -118,7 +118,11 @@ const DELIVERABLES: [string, RegExp][] = [
   ["deck", /\b(?:deck|slides?|presentation|pptx|powerpoint)\b/i],
   ["document", /\bword (?:doc|document|file)\b|\bdocx\b/i],
   ["translation", TRANSLATE],
-  ["analysis_plan", /\banalysis (?:plan|framework)\b|\bcrosstabs?\b|\bbanners?\b/i],
+  ["analysis_plan", /\b(?:statistical )?analysis (?:plan|framework)\b|\bstatistical (?:analysis|tests?|plan)\b|\bcrosstabs?\b|\bbanners?\b|विश्लेषण योजना/i],
+  /* the parts of a research study (2026-12-31) — see rule 2b */
+  ["framework", /\b(?:research|conceptual|theoretical|study) (?:framework|model)\b|\bresearch design\b|\bconstructs?\b.{0,40}\bvariables?\b|रिसर्च फ्रेमवर्क|शोध ढांचा/i],
+  ["hypotheses", /\bhypothes[ei]s\b|परिकल्पना|हाइपोथीसिस|हाइपोथिसिस/i],
+  ["sampling", /\bsampl(?:e|ing) (?:plan|strategy|design|frame|size)\b|\bsampling\b|सैंपलिंग/i],
   ["conjoint_maxdiff", /\bmax[- ]?diff\b|\bconjoint\b|\bcbc\b|\bbest[- ]worst\b/i],
   ["quotas_logic", /\bquotas?\b|\bskip logic\b|\bbranching\b|\bpiping\b|\brandomi[sz]\w*\b/i],
 ];
@@ -187,6 +191,28 @@ export function estimateTaskSize(input: TaskEstimateInput): TaskEstimate {
     return out({ task, kind: task ? (PER_Q.test(t) ? "per_question" : "rework_all") : "single", reason: input.force ? "forced" : task ? "per_question" : "small", units, outputTokens, steps: task ? Math.ceil(units / 10) + 2 : 1, ...(input.force ? { forced: true } : {}) });
   }
 
+  /*
+   * 2b. THE PARTS OF A RESEARCH STUDY, ASKED FOR TOGETHER (2026-12-31). "Develop the research framework, the
+   * hypotheses and a statistical analysis plan, then design the questionnaire" names several things that depend on
+   * each other, and none of the other rules sees it: no count, no "every question", often not a long brief — so it
+   * ran as ONE model call that had to write all of them (production, 31 December: an answer of 13,000 tokens, cut
+   * four times at 180 s). Two or more of framework / hypotheses / sampling / analysis plan, or one of them with a
+   * questionnaire to build, is a task: one step per part, in the order they depend on each other.
+   *
+   * "Add a hypothesis about price sensitivity" names one part and builds nothing else: a single turn, as before.
+   */
+  const STUDY_PARTS = ["framework", "hypotheses", "sampling", "analysis_plan"];
+  const study = deliverables.filter((d) => STUDY_PARTS.includes(d));
+  const buildsSurvey = /\b(?:create|build|design|generate|draft|write|prepare|develop|make)\b.{0,80}\b(?:survey|questionnaire|questions)\b|\b(?:survey|questionnaire)\b.{0,40}\b(?:design|create|build|develop)\b|(?:सर्वे|प्रश्नावली).{0,30}(?:बनाओ|बना\s*दो|बनाइए|बनाएं|डिजाइन|तैयार)/i.test(t);
+  /* a count large enough to be a generation task is one: that task writes the research design as its first step */
+  if (!(requested && requested >= TASK_MIN_QUESTIONS) && !TRANSLATE.test(t) && GEN.test(t) && (study.length >= 2 || (study.length === 1 && buildsSurvey && study[0] !== "analysis_plan"))) {
+    const parts = [...study, ...(buildsSurvey ? ["survey"] : []), ...(buildsSurvey && deliverables.includes("quotas_logic") ? ["quotas_logic"] : [])];
+    const units = buildsSurvey ? Math.max(requested ?? 0, 20) : Math.max(1, study.length);
+    const outputTokens = study.length * 1500 + (buildsSurvey ? units * 200 : 0);
+    reasons.push(`a research study in parts: ${parts.join(", ")}`);
+    return out({ task: true, kind: "research", reason: input.force ? "forced" : "research_study", units, outputTokens, steps: parts.length + 1, ...(input.force ? { forced: true } : {}) });
+  }
+
   /* 3. a requested count of new questions */
   if (requested && (GEN.test(t) || n < 3 || deliverables.includes("survey"))) {
     const per = 190 + extrasPerQ;
@@ -207,7 +233,8 @@ export function estimateTaskSize(input: TaskEstimateInput): TaskEstimate {
   }
 
   /* 5. several heavy deliverables in one request */
-  const heavy = deliverables.filter((d) => d !== "survey" && d !== "quotas_logic");
+  /* the three study parts added on 2026-12-31 have their own rule (2b) and are not counted here, so this rule reads requests as it did */
+  const heavy = deliverables.filter((d) => d !== "survey" && d !== "quotas_logic" && d !== "framework" && d !== "hypotheses" && d !== "sampling");
   if (heavy.length >= 3 && (GEN.test(t) || n >= 10) && scopeCategories(t).length >= 2) {
     const units = Math.max(n, requested ?? 0, 10);
     const outputTokens = units * 150 + heavy.length * 1500;
