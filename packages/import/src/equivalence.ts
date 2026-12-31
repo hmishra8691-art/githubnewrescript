@@ -381,6 +381,9 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
       out.push({ ...s, given: f.given, result: "not_testable", observed: `the interview ended ${w.end} at another rule (${w.endNode}) before this one was reached` });
       return;
     }
+      out.push({ ...s, given: f.given, result: "not_testable", observed: `the interview ended ${w.end} at another rule (${w.endNode}) before this one could be shown not to fire` });
+      return;
+    }
     if (s.expect.end) { const ok = s.expect.end.startsWith("not ") ? w.end !== s.expect.end.slice(4) : w.end === s.expect.end; pass &&= ok; obs.push(`ended ${w.end}`); }
     if (w.error) { pass = false; obs.push(`engine error: ${w.error}`); }
     let replay: ScenarioReplay | undefined;
@@ -442,6 +445,8 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
         const earlier = endBranches.slice(0, endBranches.findIndex((b) => b.sourceId === f.sourceId)).map((b) => b.when);
         add({ id: `branch:${f.sourceId}:met`, rule, kind: "branch", met: true, expect: { end: end.status }, endNode: end.sourceId }, f.when, earlier);
         add({ id: `branch:${f.sourceId}:not`, rule, kind: "branch", met: false, expect: { end: `not ${end.status}` }, endNode: end.sourceId }, f.when, earlier);
+        add({ id: `branch:${f.sourceId}:met`, rule, kind: "branch", met: true, expect: { end: end.status } }, f.when);
+        add({ id: `branch:${f.sourceId}:not`, rule, kind: "branch", met: false, expect: { end: `not ${end.status}` }, endNode: end.sourceId }, f.when);
       }
     }
     if ("children" in f) branches(f.children);
