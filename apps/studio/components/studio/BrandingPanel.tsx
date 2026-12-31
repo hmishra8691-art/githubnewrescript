@@ -1162,7 +1162,7 @@ function ScriptCodeField({ code, refusal, onRefusal, onSave, def, label, header,
   );
 }
 
-/** one Scripts-panel logic script, editable (the Scripts panel's list, and Research tools → All code in place) */
+/** one Scripts-panel logic script, editable (the Scripts panel's list, and Survey tools → All code in place) */
 export function LogicScriptCard({ index: i, refusal, setRefusal }: { index: number; refusal?: string[]; setRefusal(errs: string[] | undefined): void }) {
   const s = useStudio();
   const sc = s.def.scripts[i];

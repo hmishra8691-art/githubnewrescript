@@ -100,8 +100,8 @@ export function LiveExample({ ex }: { ex: LiveExampleData }) {
   React.useEffect(() => setMounted(true), []);
   const where = ex.builder.tab === "Questions" && ex.builder.question
     ? `Programming → Questions → ${ex.builder.question}${ex.builder.section ? ` → Properties` : ""}`
-    : ex.builder.tab === "Branding" ? `Research Tools → Branding${ex.builder.group ? ` → ${BRANDING_GROUP[ex.builder.group] ?? ex.builder.group}` : ""}`
-    : ex.builder.tab === "Translation" ? `Research Tools → Translation${ex.builder.sub ? ` → ${ex.builder.sub}` : ""}`
+    : ex.builder.tab === "Branding" ? `Survey Tools → Branding${ex.builder.group ? ` → ${BRANDING_GROUP[ex.builder.group] ?? ex.builder.group}` : ""}`
+    : ex.builder.tab === "Translation" ? `Survey Tools → Translation${ex.builder.sub ? ` → ${ex.builder.sub}` : ""}`
     : `Programming → ${ex.builder.tab}`;
   return (
     <section className="docs-ex" data-testid="docs-example" data-example={ex.id} aria-label={`Example: ${ex.title}`}>

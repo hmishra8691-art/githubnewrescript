@@ -2,6 +2,12 @@
  * THE STUDIO'S MENU (moved here 2026-11-09 from Studio.tsx, unchanged): every tool, its label and its group. One list
  * for the Studio's menubar and for Help, which describes where things are from this same list — so a renamed tab is
  * renamed in Help's answers too.
+ *
+ * 2026-12-31: Research tools held two different things — ways of doing research (Study design, Design Generators,
+ * Qualitative) and tools that work on the survey itself (Branding, Assets, Translation, Scripts, All code, Tests).
+ * The second set is now its own group, "Survey tools", next to Programming; Research tools is the research methods
+ * only. Keys, labels and order are unchanged, so every link (?tab=), test and Help answer that names a tool still
+ * finds it. Older comments in the code that say "Survey tools → Branding" mean Survey tools → Branding.
  */
 export interface StudioNavEntry { key: string; label: string; icon: string; group: string }
 
@@ -25,25 +31,25 @@ export const STUDIO_NAV: StudioNavEntry[] = [
    * EDITING_TABS: its data are Data-module records gated at the routes, not the questionnaire.
    */
   { key: "qualitative", label: "Qualitative", icon: "notes", group: "Research tools" },
-  { key: "branding", label: "Branding", icon: "branding", group: "Research tools" },
-  { key: "assets", label: "Assets", icon: "assets", group: "Research tools" },
+  { key: "branding", label: "Branding", icon: "branding", group: "Survey tools" },
+  { key: "assets", label: "Assets", icon: "assets", group: "Survey tools" },
   /*
    * Translation & Localization — every language version of the survey (text
    * and audio) over the one language-neutral definition. In Research tools
    * beside Branding: it changes what a respondent reads and hears, never what
    * the survey asks or stores. In EDITING_TABS: a translation is authorship.
    */
-  { key: "localization", label: "Translation", icon: "layers", group: "Research tools" },
-  { key: "scripts", label: "Scripts", icon: "scripts", group: "Research tools" },
+  { key: "localization", label: "Translation", icon: "layers", group: "Survey tools" },
+  { key: "scripts", label: "Scripts", icon: "scripts", group: "Survey tools" },
   /* S3b: every piece of code in the survey in one list, each editable in place (beside Scripts: Research tools is where survey code lives) */
-  { key: "allcode", label: "All code", icon: "scripts", group: "Research tools" },
+  { key: "allcode", label: "All code", icon: "scripts", group: "Survey tools" },
   /*
    * §55/§56. In Research tools rather than Programming, and deliberately NOT
    * in EDITING_TABS: a reviewer checking whether a programmer's change broke
    * path C must not have to take the edit lock away from them to do it. The
    * route gates it on `survey.edit` without the lock, for the same reason.
    */
-  { key: "tests", label: "Tests", icon: "check", group: "Research tools" },
+  { key: "tests", label: "Tests", icon: "check", group: "Survey tools" },
   { key: "data", label: "Data", icon: "data", group: "Results" },
   /* 2026-11-09: multi-wave tracking — uploaded waves and this survey's live data, mapped, tested and composition-checked */
   { key: "tracker", label: "Wave tracker", icon: "chart", group: "Results" },

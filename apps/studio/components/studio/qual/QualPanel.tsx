@@ -1,6 +1,7 @@
 "use client";
 import { writeUrlParam } from "@/components/studio/usePlace";
 import React from "react";
+import { QUAL_STAGES, QUAL_TABS, qualTabLabel, stageOfQualTab, type QualTab } from "../../../lib/qual/stages";
 import "./qual.css";
 import { guideMinutes, lintQualStudy, measurementOf } from "@rescript/engine";
 import {
@@ -56,11 +57,8 @@ import { ClipPlayer } from "./ClipPlayer";
  * by link, a back room of observers, recording per speaker → one transcript.
  */
 
-type Tab = "plan" | "guide" | "ai" | "booking" | "sessions" | "transcripts" | "coding" | "themes" | "report" | "synthesis" | "board" | "fromsurvey" | "diary" | "double" | "highlights" | "groups" | "live" | "alerts" | "analysis";
-const TABS: { key: Tab; label: string }[] = [
-  { key: "plan", label: "Plan" }, { key: "guide", label: "Guide" }, { key: "ai", label: "AI interviews" }, { key: "booking", label: "Booking" }, { key: "sessions", label: "Sessions" }, { key: "transcripts", label: "Transcripts" },
-  { key: "coding", label: "Coding" }, { key: "themes", label: "Themes" }, { key: "analysis", label: "Session analysis" }, { key: "synthesis", label: "Synthesis" }, { key: "board", label: "Board" }, { key: "fromsurvey", label: "From the survey" }, { key: "diary", label: "Diary" }, { key: "double", label: "Double coding" }, { key: "highlights", label: "Highlights" }, { key: "groups", label: "Group sessions" }, { key: "live", label: "Live sessions" }, { key: "alerts", label: "Alerts & panels" }, { key: "report", label: "Report" },
-];
+type Tab = QualTab;
+const TABS = QUAL_TABS;
 const STATUS_BADGE: Record<string, string> = { ai_suggested: "warning", human_reviewed: "success", rejected: "error" };
 const STATUS_WORD: Record<string, string> = { ai_suggested: "AI-suggested", human_reviewed: "Reviewed", rejected: "Rejected" };
 const segKey = (s: { sourceId: string; id?: string; segmentId?: string }) => `${s.sourceId}|${s.segmentId ?? s.id}`;
@@ -107,12 +105,21 @@ export function QualPanel() {
     <div className="ql" data-testid="qual-panel" data-sandbox={api.sandbox ? "1" : "0"}>
       <div className="ql-head">
         <h2>Qualitative research</h2>
-        <div className="ql-tabs" role="tablist">
-          {TABS.map((t) => <button key={t.key} type="button" role="tab" className="ql-tab" aria-selected={tab === t.key} data-testid={`qual-tab-${t.key}`} onClick={() => setTab(t.key)}>{t.label}</button>)}
-        </div>
         <span className="grow" />
         {busy && <span className="chip" data-testid="qual-busy">{busy}…</span>}
       </div>
+      {/* 2026-12-31: the nineteen tools in the five stages of a study, in order — see lib/qual/stages.ts */}
+      <nav className="ql-stages" role="tablist" aria-label="Qualitative study, stage by stage" data-testid="qual-stages" data-stage={stageOfQualTab(tab).key}>
+        {QUAL_STAGES.map((st, i) => (
+          <div key={st.key} className={`ql-stage${stageOfQualTab(tab).key === st.key ? " on" : ""}`} role="group" aria-label={st.label} data-testid={`qual-stage-${st.key}`}>
+            <button type="button" className="ql-stage-h" tabIndex={-1} onClick={() => { if (stageOfQualTab(tab).key !== st.key) setTab(st.tabs[0]); }} title={st.hint} data-testid={`qual-stage-open-${st.key}`}><span className="ql-stage-n" aria-hidden="true">{i + 1}</span>{st.label}</button>
+            <div className="ql-tabs">
+              {st.tabs.map((k) => <button key={k} type="button" role="tab" className="ql-tab" aria-selected={tab === k} data-testid={`qual-tab-${k}`} onClick={() => setTab(k)}>{qualTabLabel(k)}</button>)}
+            </div>
+          </div>
+        ))}
+      </nav>
+      <p className="ql-stage-hint" data-testid="qual-stage-hint"><b>{stageOfQualTab(tab).label}.</b> {stageOfQualTab(tab).hint}</p>
       <p className="ql-muted">Plan moderated interviews and focus groups, keep session records and recordings, import or transcribe transcripts, and code them with AI assistance and human review. Run live human-moderated sessions in the browser (Live sessions: video, a waiting room, a back room for observers, recording per speaker), or let an AI moderator run one-to-one interviews (AI interviews).</p>
       {error && <div className={`alert ${error.status === 403 ? "warning" : "error"}`} data-testid="qual-error" data-status={error.status ?? ""}>{error.text}</div>}
       {note && <div className="alert success" data-testid="qual-note">{note}</div>}

@@ -3882,6 +3882,48 @@ offers an approved pattern first where the workspace has no history. Two audit-l
   never shared when it is not tokens, but it is not removed from the workspace's own table either.
 - Migration 0135 has run on local Postgres 16 only. It is not applied to staging or production.
 
+## UI/UX brief, phase 1: lists that fold, samples that reach the study, scrolling, the qualitative lifecycle (31 December, 0414)
+
+The brief ("UI/UX Enhancement, Feature Improvements & Intelligent Mode Integration") sets four phases. This is its phase 1, UI/UX and navigation. Phases 2 (website analysis for Branding; Vendors & Redirects), 3 (Intelligent Mode) and 4 (QA) are not started.
+
+What was already there, found by reading the code first: Design Generators already had a sample, a guided set-up and "describe it" for every choice design, and a worked sample for every study method; Study design already built a study from a method in one undoable step; Qualitative already had all nineteen tools and a tab that brings the survey's results into the qualitative plan. None of that was rebuilt.
+
+### 1. Design Generators: the method list folds
+- **One group open at a time.** The list showed all 20 groups and 105 methods open at once. Each group is now a heading with a plus and its count; opening one closes the one that was open, and clicking the open one closes it. The first group is open when the screen opens.
+- **The group of the chosen method opens by itself**, also when the choice comes from Intelligent Mode. **A search shows every group that has a match**, open; clearing it returns to the one open group.
+- Headings are buttons (keyboard, `aria-expanded`, `aria-controls`). The same component still draws Study design's list, unfolded, as before.
+
+### 2. From a sample to the study
+- **A study method's sample can be added to the survey as it stands.** The button first builds it on a copy and shows a confirmation: how many questions, their codes, how many design files, any warning from the builder, and that the product, brands and prices are the sample's. Only the second click adds it, as one undoable edit. Cancel adds nothing. If the sample cannot be added to this survey, the reason is shown and nothing is added.
+- **A study method's sample can be carried into Study design** with its values in the boxes, and Study design says so, opens at the set-up, and offers "Start empty instead". The old button, which opens Study design empty, is kept.
+- **A choice design's sample can be carried into the study built around that design** (CBC, MaxDiff, ACBC, menu-based, rating-based): its attributes or items arrive in that study method's boxes.
+- **The guided set-up says where its values came from** — the sample, or what was described — with "Start empty instead", and the sample lists the four steps from sample to study.
+
+### 3. Study design scrolls from anywhere
+- **Cause, measured:** both columns carried `overscroll-behavior: contain`. A column is a scroll container even when it has nothing left to scroll, so the wheel over either column never reached the page; the only place it worked was the strip to the right of them. With the old rule, at 1500×900, 1280×720 and 1920×1080 the page moved 0 px from over either column; without it the page moves.
+- The rule is removed. Each column still scrolls by itself first.
+
+### 4. Qualitative as a study's lifecycle
+- The nineteen tools, unchanged, in five stages in order: **Planning** (Plan, From the survey, Board), **Discussion guides** (Guide), **Participants & booking** (Booking, Alerts & panels), **Interviews & sessions** (AI interviews, Live sessions, Group sessions, Diary, Sessions), **Transcripts & analysis** (Transcripts, Coding, Double coding, Themes, Highlights, Session analysis, Synthesis, Report). The stage in use is marked and described in one line.
+- Tool keys are unchanged, so `?qual=` links, alert links and existing tests still reach each tool.
+
+### 5. Research Tools holds research methods only
+- **Survey Tools** is a new menu group: Branding, Assets, Translation, Scripts, All code, Tests. Research Tools is now Study design, Design Generators and Qualitative. Keys, labels and order are unchanged; Help answers follow the menu because they read the same list. Help articles, docs pages and messages that named the old path are updated (28 files).
+
+**Not done / limits**
+- **Phases 2, 3 and 4 of the brief are not started.** Nothing in Branding's website analysis, Vendors & Redirects or Intelligent Mode was changed here. "Couldn't reach that site." is still what Branding says.
+- **Intelligent Mode cannot yet do the two new things by request** (add a method's sample as it is; carry a sample into Study design). It can already build a method's study in its own way. This belongs to the brief's phase 3.
+- **Study design's own method list does not fold.** It is the same component and could; suites that click a method there would need the same change the Design Generators suites got. With that list open, the wheel over it scrolls the list to its end (about 3,400 px) before the page moves. That is how two scrolling columns behave; it is not the "nothing moves" fault, but it is still a long list.
+- **All nineteen qualitative tools are still on screen at once**, grouped, not hidden behind their stage. That keeps every tool one click away and every existing link and test working; it is less compact than showing one stage at a time.
+- **Which tool belongs to which stage is my reading**, as is the split between Research Tools and Survey Tools; the brief's words were short on both. "Alerts & panels" is under Participants & booking because panels are where participants come from; alerts are also about sessions.
+- **Mixed-method support was not extended.** "From the survey" already existed and is now under Planning.
+- **Adding a sample twice** is not blocked: the builder gives the second copy its own question codes (tested for all methods), so the survey would hold the method twice.
+- **Touch and trackpad scrolling were not tested**, only the mouse wheel in headless Chromium at three window sizes. No other browser was used.
+- **A comma inside a level is dropped** when a design sample is carried into Study design ("$1,099" becomes "$1099"), because the boxes separate levels with commas.
+- **Three suites fail for reasons that predate this patch and were left:** `platform-audit-nov10-test` stops at Survey Settings (a group added since, "Adaptive challenges"; its Study design layout checks pass), `test-cases-test` expects Tests right after Scripts (All code sits between), and `qual-synthesis-test` passes its nine qualitative steps and then fails in Intelligent Mode, where "summarise the themes" is answered as a settings request once the study has data. The last one is a real fault in Intelligent Mode's reading, not in this patch; it is for phase 3.
+- **`menubar-test` had been failing since 25 December** (Vendors & Redirects was added without updating it). Its expectations are brought up to date here along with the new group.
+- **Not run:** the other qualitative suites that need a database, a media server or a live model; a deployed Studio; any real survey.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -4050,3 +4092,5 @@ Import and data quality, first part (0411): quality 185 pass (1 new: the farm is
 Remaining items (0412): import 250 pass (1 new: three terminations in order — "must not fire" passes when a later rule ended the walk, "must fire" passes with the earlier rule steered around, no difference reported, and the walk names its end element). Corpus through the scenario runner: 279 identical, 1 different, 139 not testable. `security-e2e.mjs` 11 checks on local Postgres 16 with all seven tables planted and cleared and the Interviews app answering 413. `pnpm bench` kept as the baseline, no regression; bench 14; `pnpm audit:code` exit 0. Not run: the other packages' unit suites, the browser suites.
 
 Controlled learning, first slice (0413): import 255 pass (5 new, the gate); Studio 1,567 (4 new: opt-in, three workspaces, two are not enough, opting out); access 137. `platform-patterns-sql-test.sql` 12 checks on a clean database (a sentence refused as a key and as a choice, a workspace id refused as a voter, approval refused at two workspaces and at two against two, a repeated vote counted once, approval and version, opt-out, retire, row-level security on with no policy, nothing executable by a browser role, sharing off by default); 0135 applied twice. `patterns-e2e.mjs` 12 checks through the real routes on local Postgres 16, ending with the platform's tables searched for every workspace id and a planted sentence. Studio type-check clean and builds; `pnpm audit:code` exit 0; programming-audit 59/59; public docs current. Not run: the browser suites, the benchmark (nothing it measures changed), anything on staging.
+
+UI/UX brief, phase 1 (0414): Studio 1,576 pass (9 new: every method's sample written into Study design's boxes reads back as the same inputs; every method's sample can be added to an empty survey and a second copy reuses no question code; planning changes nothing; a choice design's sample becomes its study method's inputs; the five stages hold all nineteen tools once each). New browser suite `uiux-phase1-test.mjs` 24 checks: groups fold one at a time, by mouse and keyboard, search and selection; sample → guided set-up → Start empty; sample → Study design for CBC; add a sample with confirmation, Cancel, and one Undo (6 questions for Van Westendorp); wheel scrolling at three window sizes; stages; the two menu groups; no page errors. Also run after the change: `design-generators-test` 9, `design-generators-phase2-test` 5, `study-design-test` 4, `menu-conjoint-test` 4, `acbc-test` 5, `menubar-test` 28, `nav-persistence-test` 8, `qual-phase3-browser` 10, `qual-research-test` 9, `session-analysis-browser-test` 15, `programming-audit` 59/59, `programming-audit-browser` 31/31. Studio type-check clean; `pnpm audit:code` 0; public docs current. Failing and left, with reasons above: `platform-audit-nov10-test` (11 pass, then stale), `test-cases-test` (stale at its first check), `qual-synthesis-test` (9 pass, then Intelligent Mode).

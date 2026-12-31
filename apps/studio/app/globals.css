@@ -3403,6 +3403,19 @@ tr.ax-row-net td { font-weight: 600; border-top: 1px dashed var(--border); }
 .ml-group-h { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--c-primary-700); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .ml-group-note { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--c-text-3); font-size: 12px; }
 .ml-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+/* the folding list (Design Generators, 2026-12-31): one group open at a time */
+.ml-group.fold { border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-surface); }
+.ml-group.fold.open { border-color: var(--c-border-strong); }
+.ml-group.fold .ml-group-h { margin: 0; display: grid; gap: 2px; }
+.ml-group.fold.open .ml-group-h { padding-bottom: 6px; }
+.ml-group.fold .ml-group-note { padding: 0 12px 0 40px; }
+.ml-group.fold .ml-items { padding: 0 8px 8px; }
+.ml-fold { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; background: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--c-primary-700); text-align: left; border-radius: 10px; }
+.ml-fold:hover { background: var(--c-primary-50); }
+.ml-fold:focus-visible { outline: 2px solid var(--c-primary); outline-offset: -2px; }
+.ml-plus { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1px solid currentColor; display: inline-grid; place-items: center; font-size: 14px; line-height: 1; font-weight: 600; letter-spacing: 0; }
+.ml-fold-label { flex: 1; min-width: 0; }
+.ml-fold-count { flex: none; font-weight: 600; letter-spacing: 0; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
 .ml.compact .ml-items { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); max-height: 340px; overflow: auto; }
 .ml-item { display: grid; gap: 3px; text-align: left; padding: 9px 12px; border: 1px solid var(--c-border-strong); border-radius: 10px; background: var(--c-surface); cursor: pointer; transition: border-color .12s, background .12s, box-shadow .12s; }
 .ml-item:hover { border-color: var(--c-primary); background: var(--c-primary-50); }
@@ -3428,6 +3441,17 @@ tr.ax-row-net td { font-weight: 600; border-top: 1px dashed var(--border); }
 .dm-tab:hover { color: var(--c-text); }
 .dm-tab.on { color: var(--c-primary-700); border-bottom-color: var(--c-primary); }
 .dm-panel { display: grid; gap: 10px; }
+/* from a sample to the study (2026-12-31) */
+.dm-steps { margin: 0; padding: 10px 12px 10px 30px; display: grid; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--c-text-2); background: var(--c-surface-2, var(--tint)); border: 1px solid var(--c-border); border-radius: 10px; }
+.dm-steps b { color: var(--c-text); }
+.dm-next { display: grid; gap: 8px; border-top: 1px solid var(--c-border); padding-top: 12px; }
+.dm-next-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.dm-next-row .btn { flex: none; }
+.dm-next-row .dm-desc { margin: 0; flex: 1; min-width: 220px; }
+.dm-confirm { border: 1px solid var(--c-primary); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; background: var(--c-surface); font-size: 13.5px; line-height: 1.5; }
+.dm-confirm p { margin: 0; }
+.sd-from-sample { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 0; }
+.sd-from-sample .btn { margin-top: 0; flex: none; }
 .dm-sample-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
 .dm-params { display: grid; gap: 8px; }
 .dm-attrs { border-collapse: collapse; font-size: 13px; }
@@ -3472,7 +3496,11 @@ tr.ax-row-net td { font-weight: 600; border-top: 1px dashed var(--border); }
 .sd { container-type: inline-size; display: grid; gap: 12px; max-width: 1480px; }
 .sd-cols { display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
 /* each column pins under the page header once the objective scrolls away, and is never taller than the space below it */
-.sd-list, .sd-detail { position: sticky; top: 8px; max-height: calc(100vh - var(--topbar-h, 58px) - var(--menubar-h, 38px) - 32px); min-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
+.sd-list, .sd-detail { position: sticky; top: 8px; max-height: calc(100vh - var(--topbar-h, 58px) - var(--menubar-h, 38px) - 32px); min-height: 320px; overflow-y: auto; }
+/* 2026-12-31: `overscroll-behavior: contain` used to be set on both columns. It stops the wheel from ever reaching
+   the page — and a column is a scroll container even when it has nothing to scroll — so over either column the page
+   could not be moved at all, and the only place the wheel worked was the strip to the right of them. Each column
+   still scrolls on its own; at its end, or when it has nothing to scroll, the page takes over, from anywhere. */
 .sd-list { display: grid; gap: 8px; align-content: start; padding-right: 4px; }
 .sd-list .ml-search { max-width: none; position: sticky; top: 0; z-index: 1; }
 .sd-list .ml.compact .ml-items { grid-template-columns: 1fr; max-height: none; overflow: visible; }

@@ -122,3 +122,36 @@ export async function navCount(page, label) {
   await page.keyboard.press("Escape");
   return n;
 }
+
+/**
+ * Pick a method in Design Generators' list (2026-12-31). Its groups fold, one open at a time, so a method in a folded
+ * group is not on the page until its group is opened — the same two clicks a person makes. `id` is the method's id as
+ * in its test id: "design:conjoint", "study:kano".
+ */
+export async function openMethod(page, id) {
+  const item = `[data-testid="design-workspace"] [data-testid="method-${id}"]`;
+  if (!(await page.$(item))) {
+    const toggles = await page.$$eval('[data-testid="design-workspace"] [data-testid^="method-group-toggle-"]', (bs) => bs.map((b) => b.dataset.testid));
+    for (const t of toggles) {
+      if ((await page.getAttribute(`[data-testid="${t}"]`, "aria-expanded")) !== "true") await page.click(`[data-testid="${t}"]`);
+      if (await page.$(item)) break;
+    }
+  }
+  await page.click(item);
+}
+
+/**
+ * Every method in Design Generators' list, group by group: each group is opened in turn (only one is open at a time)
+ * and the first is left open again, as the screen opens. Returns the names in list order and the group labels.
+ */
+export async function allMethods(page) {
+  const lib = '[data-testid="design-workspace"]';
+  const toggles = await page.$$eval(`${lib} [data-testid^="method-group-toggle-"]`, (bs) => bs.map((b) => ({ id: b.dataset.testid, label: b.querySelector(".ml-fold-label")?.textContent ?? "" })));
+  const names = [];
+  for (const t of toggles) {
+    if ((await page.getAttribute(`[data-testid="${t.id}"]`, "aria-expanded")) !== "true") await page.click(`[data-testid="${t.id}"]`);
+    names.push(...(await page.$$eval(`${lib} [data-testid="${t.id.replace("-toggle", "")}"] .ml-name`, (n) => n.map((x) => x.textContent))));
+  }
+  if (toggles.length && (await page.getAttribute(`[data-testid="${toggles[0].id}"]`, "aria-expanded")) !== "true") await page.click(`[data-testid="${toggles[0].id}"]`);
+  return { names, groups: toggles.map((t) => t.label) };
+}

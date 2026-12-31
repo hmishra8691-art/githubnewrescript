@@ -9,7 +9,7 @@ related: choose-a-method
 **Qualitative** covers the whole qual study: a plan from your research context, the interview or focus-group guide, AI-moderated interviews (voice, chat or both), recorded sessions and transcripts, coding (by hand and AI-proposed, with review), themes, synthesis and the report.
 
 ## How to set it up
-1. Open **Research Tools** → **Qualitative**.
+1. Open **Research Tools** → **Qualitative**. Its tools are grouped in five stages, in the order a study runs: **Planning**, **Discussion guides**, **Participants & booking**, **Interviews & sessions** and **Transcripts & analysis**. Every tool is one click away from any stage; the stage you are in is marked.
 2. **Plan**: under **Describe your research**, explain what you want to learn, why, and who you want to hear from. The plan proposes objectives, themes with depth, questions and probes, the interview format and **Interview length (minutes)**, and asks about anything a good brief still lacks.
 3. Edit the plan — **+ Theme**, **+ Question**, probes, **Closing question**, what respondents see first (purpose, consent, recording disclosure) — then **Approve and create the study**.
 4. **AI interviews**: set **Format**, **Probing**, **Max follow-ups per question**, **Moderator name**, **Tone**, **Interviews wanted**; try it with **Start a simulated interview** or **Test as respondent**; then **Launch — create the participant link**.

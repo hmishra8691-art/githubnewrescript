@@ -20,7 +20,7 @@ export function subscribeScriptCheck(l: () => void): () => void { listeners.add(
 
 interface CaseRow { id: string; name: string; enabled: boolean; input: TestCase["input"]; expectations?: TestCase["expectations"] }
 export async function loadCases(surveyId: string): Promise<{ cases: TestCase[]; note: string | null }> {
-  if (surveyId === "sandbox") return { cases: [], note: "The sandbox has no test cases, so nothing can be validated here — in a saved project, add a test case in Research tools → Tests that expects the variable the script writes." };
+  if (surveyId === "sandbox") return { cases: [], note: "The sandbox has no test cases, so nothing can be validated here — in a saved project, add a test case in Survey tools → Tests that expects the variable the script writes." };
   try {
     const r = await fetch(`/api/surveys/${encodeURIComponent(surveyId)}/tests`, { cache: "no-store" });
     const j = await r.json().catch(() => ({}));
@@ -48,7 +48,7 @@ export function scriptStatusAnswer(run: ScriptCheckRun): { answer: string; secti
   const order: ScriptStage[] = ["failing", "refused", "not_reached", "generated", "executed", "validated", "empty"];
   const parts = order.filter((s) => c.counts[s]).map((s) => `${c.counts[s]} ${STAGE_WORDS[s].toLowerCase()}`);
   return {
-    answer: `${c.scripts.length} logic script${c.scripts.length === 1 ? "" : "s"}, checked against ${c.simulated} simulated respondents${c.casesRun ? ` and ${c.casesRun} test case${c.casesRun === 1 ? "" : "s"}` : ""}: ${parts.join(", ")}. Written is not the same as run, and run is not the same as right — only “validated” means a passing test case checked what the script produces.${run.casesNote ? ` ${run.casesNote}` : ""} Details are in Research tools → Scripts.`,
+    answer: `${c.scripts.length} logic script${c.scripts.length === 1 ? "" : "s"}, checked against ${c.simulated} simulated respondents${c.casesRun ? ` and ${c.casesRun} test case${c.casesRun === 1 ? "" : "s"}` : ""}: ${parts.join(", ")}. Written is not the same as run, and run is not the same as right — only “validated” means a passing test case checked what the script produces.${run.casesNote ? ` ${run.casesNote}` : ""} Details are in Survey tools → Scripts.`,
     sections: order.filter((s) => c.counts[s]).map((s) => ({ title: STAGE_WORDS[s], items: c.scripts.filter((x) => x.stage === s).map((x) => ({ label: x.name, detail: x.summary })) })),
   };
 }

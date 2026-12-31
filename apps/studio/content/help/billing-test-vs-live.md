@@ -17,4 +17,4 @@ Whether test usage is charged is a setting of your installation — free, discou
 
 ## Common mistakes
 - Sharing the test link with real respondents — their answers are stored as test data.
-- Leaving simulated test respondents in place when you want a clean test dataset — clear them in Research Tools → Tests.
+- Leaving simulated test respondents in place when you want a clean test dataset — clear them in Survey Tools → Tests.

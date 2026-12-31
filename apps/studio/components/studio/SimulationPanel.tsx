@@ -5,7 +5,7 @@ import { useStudio } from "./store";
 import { parseDistributions, parseExpectations, parseProfiles, simulationRequest, takePendingSimulation } from "../../lib/intelligent/simulationRequest";
 
 /**
- * SIMULATED TEST RESPONDENTS (2026-11-09) — Research tools → Tests.
+ * SIMULATED TEST RESPONDENTS (2026-11-09) — Survey tools → Tests.
  *
  *   Intelligent   one sentence ("generate 200 test responses and test every path, including screen-outs") → the
  *                 configuration, shown before it runs

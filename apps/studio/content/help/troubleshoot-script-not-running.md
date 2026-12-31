@@ -14,7 +14,7 @@ related: custom-scripts, script-status
 - **on_complete** runs only at the end of a live or test interview, not in Preview.
 
 ## What to check
-1. **Research Tools** → **Scripts** → **Check scripts**: the stage on the card says whether it was refused, never ran, failed (with the message) or ran.
+1. **Survey Tools** → **Scripts** → **Check scripts**: the stage on the card says whether it was refused, never ran, failed (with the message) or ran.
 2. Read the script's event, scope and **Run only when**.
 3. **Programming** → **Logic** → **Logic trace** and the preview inspector show script logs and errors.
 

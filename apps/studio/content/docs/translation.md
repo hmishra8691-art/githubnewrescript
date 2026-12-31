@@ -7,7 +7,7 @@ status: available
 
 A translated survey is **one survey**: one set of questions, codes and logic, one dataset. Every language is text (and optional audio) over the same structure, and the `SURVEY_LANGUAGE` variable records which language each respondent answered in.
 
-**Research Tools → Translation** has: **Languages** (add, remove, status), **Translate** (each element's source beside its translation, with **Translate all**, **Translate selected** and **Re-translate outdated**), **Glossary** (preferred terms, and brand names never translated), **Voice / Audio**, **QA**, **Routing** (which language a respondent gets: the link, an embedded field, the country, rules; whether they may switch), **Import / Export** and **Settings**. The **translation mode** is hybrid (AI first, then review — recommended), AI or manual.
+**Survey Tools → Translation** has: **Languages** (add, remove, status), **Translate** (each element's source beside its translation, with **Translate all**, **Translate selected** and **Re-translate outdated**), **Glossary** (preferred terms, and brand names never translated), **Voice / Audio**, **QA**, **Routing** (which language a respondent gets: the link, an embedded field, the country, rules; whether they may switch), **Import / Export** and **Settings**. The **translation mode** is hybrid (AI first, then review — recommended), AI or manual.
 
 Each translation has a **status** — machine translated (AI), edited, reviewed, approved — and becomes **outdated** when its source text changes. **QA** checks for missing translations, piping or placeholders that differ from the source, wrong script, broken HTML, options that would share one translation, and text much longer than its source.
 
@@ -20,7 +20,7 @@ Each translation has a **status** — machine translated (AI), edited, reviewed,
 ## Set it up in the builder
 
 ::: steps Add a French version
-1. **Open Research Tools → Translation → Languages** — **Add languages**: French.
+1. **Open Survey Tools → Translation → Languages** — **Add languages**: French.
 2. **Translate → Translate all** — or type translations yourself.
 3. **Review** — edit where needed, then mark **reviewed** or **approve**.
 4. **QA** — fix anything blocking.

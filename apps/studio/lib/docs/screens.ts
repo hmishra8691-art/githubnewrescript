@@ -29,13 +29,13 @@ export const DOC_SCREENS: DocScreen[] = [
   { id: "distribution", title: "Distribution", tab: "Distribution", load: "im-overview",
     caption: "Management → Distribution: the live list and the test list of personal links — one link per respondent, its token generated in the database." },
   { id: "tests", title: "Tests — a simulation run", tab: "Tests", load: "im-overview", run: "sim-run", height: 1000,
-    caption: "Research Tools → Tests after “Run the simulation”: 100 simulated respondents through the real survey — their endings, coverage of questions, pages and conditions, and each respondent's path." },
+    caption: "Survey Tools → Tests after “Run the simulation”: 100 simulated respondents through the real survey — their endings, coverage of questions, pages and conditions, and each respondent's path." },
   { id: "data-formats", title: "Data — downloads and formats", tab: "Data", click: "⋯ More formats", load: "maxdiff", height: 430,
     caption: "Results → Data with More formats open: test, live or all data; CSV and XLSX; export presets and the data dictionary; SPSS, SAS and Stata; the timing and MaxDiff choice files; and how coded answers are written." },
   { id: "quality-settings", title: "Survey Settings — response quality", tab: "Survey Settings", element: "quality-settings", height: 1100,
     caption: "Survey Settings → Response quality: switch scoring on, choose the strictness, open a category to tune its rules, and add your own rules." },
   { id: "assets", title: "Assets", tab: "Assets",
-    caption: "Research Tools → Assets: uploaded images, logos, video, audio and documents, chosen wherever media goes — question media, option images, the branding logo." },
+    caption: "Survey Tools → Assets: uploaded images, logos, video, audio and documents, chosen wherever media goes — question media, option images, the branding logo." },
 ];
 
 export function screenById(id: string): DocScreen | undefined { return DOC_SCREENS.find((s) => s.id === id); }

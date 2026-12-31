@@ -15,7 +15,7 @@ To check wording, layout, logic and validation before respondents see anything, 
 1. Click **Preview** in the top bar for a quick look at the current draft.
 2. Click **Test Survey** to save a test build and open it. Answer as a respondent would, taking each path you need to check.
 3. Open **Data** (top bar) to see your test responses row by row.
-4. For many paths at once, use **Research Tools** → **Tests**: simulate hundreds of respondents through the real logic, and keep recorded test cases that must keep passing.
+4. For many paths at once, use **Survey Tools** → **Tests**: simulate hundreds of respondents through the real logic, and keep recorded test cases that must keep passing.
 
 ## Example
 Your screener ends the survey for people under 18. Click **Test Survey**, answer 17, and confirm you reach the screened-out ending; then answer 30 and confirm you continue.
@@ -25,4 +25,4 @@ Your screener ends the survey for people under 18. Click **Test Survey**, answer
 - Mixing test and live data: test responses are kept separately and never count toward live quotas, analysis of live data or client exports.
 
 ## Alternatives
-Simulated respondents (Research Tools → Tests) cover every path automatically and report questions that are never reached.
+Simulated respondents (Survey Tools → Tests) cover every path automatically and report questions that are never reached.

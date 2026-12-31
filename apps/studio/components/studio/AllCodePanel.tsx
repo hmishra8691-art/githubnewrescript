@@ -16,7 +16,7 @@ import { codeInventory, filterInventory, type CodeRow } from "@/lib/scripts/inve
  * health (S1c `/api/surveys/[id]/script-health`) and last error. A row opens that item's own editor IN PLACE (the same
  * card, gate and save as on its home screen). Read-only users see the same list and read-only editors.
  *
- * It sits beside Scripts in Research tools (the sidebar's home of survey code: Branding, Translation, Scripts).
+ * It sits beside Scripts in Survey tools (the sidebar's home of survey code: Branding, Translation, Scripts).
  */
 export function AllCodePanel({ tools }: { tools?: (selected: CodeRow[], all: CodeRow[]) => React.ReactNode }) {
   const s = useStudio();

@@ -23,4 +23,4 @@ related: display-logic, skip-logic, conditions-and-or
 Correct the condition or the target of the skip rule; move the question to a later page than the one it depends on; take the block out of the branch if everyone should see it.
 
 ## Prove it is fixed
-Research Tools → Tests → simulated respondents report questions that are never reached; add a test case for the path that must show it.
+Survey Tools → Tests → simulated respondents report questions that are never reached; add a test case for the path that must show it.

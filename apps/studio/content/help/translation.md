@@ -9,7 +9,7 @@ related: wallet
 **Translation** keeps every language version of the survey over one definition: AI, manual or hybrid translation, locale formats, right-to-left direction, routing respondents to their language, and translation files for translators.
 
 ## How to set it up
-1. Open **Research Tools** → **Translation**.
+1. Open **Survey Tools** → **Translation**.
 2. Choose the **Translation mode** — **Hybrid — AI first, then review (recommended)**, **AI translation** or **Manual translation** — and click **+ Add languages**.
 3. Set each language's **Locale / dialect**, how it is **Shown to respondents as**, **Direction**, and formats; add **Notes for translators / the AI**.
 4. Click **Translate**, review, and **Preview** each language.

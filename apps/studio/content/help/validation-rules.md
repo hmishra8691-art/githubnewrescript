@@ -23,4 +23,4 @@ Age must be between 18 and 99: numeric question with minimum 18 and maximum 99, 
 - Validation that contradicts display logic (requiring a question that may be hidden): a hidden question is never validated, which is what you want.
 
 ## Check it
-Simulated respondents (Research Tools → Tests) can try invalid answers automatically and report any the survey accepted.
+Simulated respondents (Survey Tools → Tests) can try invalid answers automatically and report any the survey accepted.
