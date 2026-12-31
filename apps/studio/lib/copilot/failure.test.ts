@@ -146,3 +146,20 @@ test("a provider's context-length refusal reads as too long; an exception in the
   assert.equal(failureFromException("weird").code, "unexpected");
   assert.equal(failureFromException(undefined).code, "unexpected");
 });
+
+/* ---------------------------------------------------------------- a call that was writing when it ended (2026-12-31) */
+test("a timeout that cut an answer still being written says that, and what to do — not “did not answer”", () => {
+  const f = failureFromError({ kind: "timeout", message: "the analysis provider was still writing after 780 seconds, when the time this request has ended", detail: "was still writing after 780 seconds, when the time this request has ended" });
+  assert.equal(f.code, "timeout");
+  assert.equal(f.title, "THE ANSWER WAS NOT FINISHED IN TIME");
+  assert.match(f.message, /was still writing after 780 seconds.*had not stopped answering.*longer than one request can hold.*saved/);
+  assert.doesNotMatch(f.message, /did not answer/);
+  assert.match(f.next[0], /Plan first:/);
+});
+test("a provider that went quiet part-way is told apart from one that never answered", () => {
+  const quiet = failureFromError({ kind: "timeout", message: "the analysis provider went silent for 180 seconds after writing for 95 seconds", detail: "went silent for 180 seconds after writing for 95 seconds" });
+  assert.match(quiet.message, /went silent for 180 seconds after writing for 95 seconds/);
+  assert.match(quiet.next[0], /^Resume/);
+  const never = failureFromError({ kind: "timeout", message: "the analysis provider did not answer within 180 seconds", detail: "180 seconds" });
+  assert.match(never.message, /did not answer in time \(180 seconds\)/);
+});

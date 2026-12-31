@@ -9,11 +9,17 @@
  *   copilot.rework     apply the request to the listed questions only (explanations, rewording, per-question edits)
  *   copilot.turn       one bounded call for a request that cannot be batched (a multi-deliverable remainder)
  *   copilot.check      deterministic: the draft has the requested count, every code is unique, the actions applied
+ *   copilot.part       one part of a research study (2026-12-31): the framework, the hypotheses, the sampling plan,
+ *                      the questionnaire, its logic, the analysis plan — one call each, in the order they depend on
+ *                      each other, each seeing what the parts before it wrote, each checked for what it must leave
+ *   copilot.coverage   deterministic: every hypothesis measured by a question, every hypothesis with a planned test,
+ *                      every construct measured, every planned analysis reading variables that exist; what is missing
+ *                      is given to one repair call (two rounds at most) and checked again before the task says done
  *
  * Every step validates its own actions on the draft before it returns `completed`; a cut-off answer is split in two;
  * an answer in words is retried once with a targeted instruction.
  */
-import { applySurveyActions, coerceSurveyActions, estimateTaskSize, listBlocks, type SurveyAction } from "@rescript/engine";
+import { applySurveyActions, coerceSurveyActions, estimateTaskSize, listBlocks, researchTraceability, type SurveyAction } from "@rescript/engine";
 import type { SurveyDefinition } from "@rescript/schema";
 import { neutralizeUntrusted } from "@rescript/ai";
 import { COPILOT_REPLY_SCHEMA } from "../../copilot/replySchema.ts";
@@ -67,6 +73,21 @@ export const genericPlanner: TaskPlanner = {
         steps.push({ id: `rework_${from}_${to}`, kind: "copilot.rework", title: `Questions ${from}–${to}: ${goal.goal.slice(0, 60)}`, dependsOn: [], input: { codes: batch.map((q) => q.code), units: batch.length, range: { from, to } }, parallelGroup: "batches", modelTier: "standard" });
       }
       completion.push("unique_codes");
+    }
+    if (e.kind === "research") {
+      /* one step per part, each depending on the one before: the hypotheses read the framework, the questions read both, the analysis plan reads the questions */
+      const named = e.reasons.map((r) => /^a research study in parts: (.+)$/.exec(r)?.[1]).find(Boolean)?.split(", ") ?? [];
+      const parts = STUDY_ORDER.filter((p) => named.includes(p));
+      const brief = neutralizeUntrusted(message, { maxChars: 3000 });
+      let prev: string | null = null;
+      for (const p of parts) {
+        steps.push({ id: `part_${p}`, kind: "copilot.part", title: STUDY_PARTS[p].title, dependsOn: prev ? [prev] : [], input: { part: p, brief, units: 1 }, modelTier: p === "survey" ? "standard" : "strong", estimate: { inputTokens: 4000, outputTokens: p === "survey" ? 6000 : 1500, usd: 0 } });
+        prev = `part_${p}`;
+      }
+      if (parts.length) {
+        steps.push({ id: "coverage", kind: "copilot.coverage", title: "Check that every hypothesis is measured and has a planned test", dependsOn: [prev!], input: { parts, brief, round: 0 } });
+        return { summary: goal, steps, completion: ["unique_codes"] };
+      }
     }
     if (!steps.length) steps.push({ id: "turn", kind: "copilot.turn", title: goal.goal.slice(0, 120) || "Do the request", dependsOn: [], input: {}, modelTier: "strong" });
     steps.push({ id: "check", kind: "copilot.check", title: "Check the result", dependsOn: steps.map((s) => s.id), input: { minQuestions: e.kind === "generate" || e.kind === "brief" ? qs.length + Math.max(1, e.units) : 0 } });
@@ -211,6 +232,146 @@ export const turnHandler = {
   },
 };
 
+/* ------------------------------------------------------------ a research study, part by part (2026-12-31) */
+
+type StudyPart = "framework" | "hypotheses" | "sampling" | "survey" | "quotas_logic" | "analysis_plan";
+/** the order the parts depend on each other */
+export const STUDY_ORDER: StudyPart[] = ["framework", "hypotheses", "sampling", "survey", "quotas_logic", "analysis_plan"];
+export const STUDY_PARTS: Record<StudyPart, { title: string; instruction: string; maxTokens: number }> = {
+  framework: { title: "Research framework: objective, research questions, constructs and variables", maxTokens: 5000,
+    instruction: "THE RESEARCH FRAMEWORK ONLY. One set_research action with: the objective; the researchQuestions; the population; the methodology; the constructs, each with a name, a role (independent, dependent, mediator, moderator or control) and a definition; the assumptions. Do not name questions in constructs that do not exist yet. Keep any hypotheses already recorded. Write no questions and no analysis in this step." },
+  hypotheses: { title: "Hypotheses: testable, each tied to the objective", maxTokens: 4000,
+    instruction: "THE HYPOTHESES ONLY. One add_hypothesis action per hypothesis (or set_hypothesis to name its constructs). Each hypothesis must be testable: it names the variables or constructs it relates and the direction expected, and it follows from the objective and the framework above. Do not repeat a hypothesis already recorded. Write no questions and no analysis in this step." },
+  sampling: { title: "Sampling plan: population, sample and quotas", maxTokens: 4000,
+    instruction: "THE SAMPLING PLAN ONLY. One set_research action that states the population and, in the methodology, the sampling approach, the target sample size with the reason for it (the comparisons and tests it must support), and the quota or stratification variables. Create a quota (create_quota) only where the request asks for quotas and the question it counts already exists. Write no other questions in this step." },
+  survey: { title: "Questionnaire: questions that measure every construct and hypothesis", maxTokens: 16000,
+    instruction: "THE QUESTIONNAIRE ONLY. create_block and create_question actions: screening first, then one block per topic, demographics last. Every construct and every hypothesis in the research design above must be measured by at least one question, with a question type and scale that suits how it will be analysed. Then link_constructs for each hypothesis. Do not write the analysis plan in this step." },
+  quotas_logic: { title: "Logic and validation on the questions", maxTokens: 8000,
+    instruction: "THE LOGIC AND VALIDATION ONLY, on the questions that exist (target each by its code): display logic, skips, terminations, validation, randomisation and quotas the request asks for. Create no new content questions in this step." },
+  analysis_plan: { title: "Statistical analysis plan: a planned test for every hypothesis", maxTokens: 6000,
+    instruction: "THE STATISTICAL ANALYSIS PLAN ONLY. set_analysis_plan (merge true) and add_analysis_test actions. Every hypothesis gets at least one planned test that names it in \"hypotheses\", with a method that suits the measurement level of the variables it reads; add the crosstabs that profile the outcome. Name only variables of questions that exist in the survey above; where a hypothesis cannot be tested because nothing measures it, say so in the reply instead of inventing a variable. Put each method's assumptions and the base it needs in its reason." },
+};
+
+type DefR = Def & { research?: { objective?: string; hypotheses?: unknown[]; constructs?: unknown[]; population?: string; methodology?: string; researchQuestions?: unknown[]; analysisPlan?: { tests?: unknown[]; crosstabs?: unknown[] } } };
+const lenOf = (x: unknown): number => (Array.isArray(x) ? x.length : 0);
+const planned = (d: DefR): number => lenOf(d.research?.analysisPlan?.tests) + lenOf(d.research?.analysisPlan?.crosstabs);
+
+/** what a part must leave behind — read on the survey with the step's actions applied; null when it is there */
+export function partMissing(part: StudyPart, before: unknown, after: unknown): string | null {
+  const b = (before ?? {}) as DefR, a = (after ?? {}) as DefR;
+  switch (part) {
+    case "framework": return !a.research?.objective?.trim() ? "no objective was recorded" : !lenOf(a.research?.constructs) ? "no construct was recorded" : null;
+    case "hypotheses": return lenOf(a.research?.hypotheses) > lenOf(b.research?.hypotheses) || (lenOf(a.research?.hypotheses) > 0 && JSON.stringify(a.research?.hypotheses) !== JSON.stringify(b.research?.hypotheses)) ? null : "no hypothesis was recorded";
+    case "sampling": return a.research?.population?.trim() && a.research?.methodology?.trim() ? null : "the population or the sampling approach was not recorded";
+    case "survey": return questionsOf(a).length > questionsOf(b).length ? null : "no question was created";
+    case "quotas_logic": return JSON.stringify(a) !== JSON.stringify(b) ? null : "nothing was changed";
+    case "analysis_plan": return planned(a) > planned(b) ? null : "no test or crosstab was planned";
+  }
+}
+
+/** the research design as it stands, for the next part to build on */
+function designText(draft: unknown): string {
+  const d = (draft ?? {}) as DefR;
+  const r = d.research, p = d.research?.analysisPlan;
+  const lines: string[] = [];
+  if (r?.objective) lines.push(`OBJECTIVE: ${r.objective}`);
+  if (lenOf(r?.researchQuestions)) lines.push(`RESEARCH QUESTIONS: ${(r!.researchQuestions as unknown[]).map(String).join(" | ")}`);
+  if (r?.population) lines.push(`POPULATION: ${r.population}`);
+  if (r?.methodology) lines.push(`METHODOLOGY: ${r.methodology}`);
+  if (lenOf(r?.constructs)) lines.push(`CONSTRUCTS: ${(r!.constructs as { name?: string; role?: string }[]).map((c) => `${c.name ?? "?"}${c.role ? ` (${c.role})` : ""}`).join("; ")}`);
+  if (lenOf(r?.hypotheses)) lines.push(`HYPOTHESES:\n${(r!.hypotheses as unknown[]).map((h, i) => `H${i + 1}: ${typeof h === "string" ? h : String((h as { text?: unknown })?.text ?? JSON.stringify(h))}`).join("\n")}`);
+  if (p && lenOf(p.tests) + lenOf(p.crosstabs)) lines.push(`ANALYSIS PLANNED: ${lenOf(p.tests)} test(s), ${lenOf(p.crosstabs)} crosstab(s)`);
+  return lines.length ? neutralizeUntrusted(lines.join("\n"), { maxChars: 6000 }) : "Nothing is recorded yet.";
+}
+
+export const partHandler = {
+  kind: "copilot.part",
+  async run(ctx: StepContext): Promise<StepResult> {
+    const part = String(ctx.step.input.part ?? "") as StudyPart;
+    const spec = STUDY_PARTS[part];
+    if (!spec) return { status: "failed", reason: `validation: unknown part “${part}”`, permanent: true };
+    const qs = questionsOf(ctx.draft);
+    const prompt = [
+      summaryText(ctx),
+      `THE REQUEST:\n${String(ctx.step.input.brief ?? "")}`,
+      `THE RESEARCH DESIGN SO FAR (written by the earlier steps of this task, or already in the survey):\n${designText(ctx.draft)}`,
+      qs.length ? `THE SURVEY (${qs.length} questions):\n${outlineOf(qs.slice(0, 120))}` : "THE SURVEY has no questions yet.",
+      `THIS STEP — ${spec.instruction}`,
+      ...(ctx.attempt > 0 && typeof ctx.step.input.lastProblem === "string" ? [`THE LAST ANSWER TO THIS STEP WAS NOT USABLE: ${ctx.step.input.lastProblem}. Answer with the actions this step asks for.`] : []),
+      "Answer in the JSON shape asked for: kind \"proposal\", a reply of one or two sentences saying what this step wrote, and the actions.",
+      specLine({ op: "part", part, hypotheses: lenOf((ctx.draft as DefR)?.research?.hypotheses), codes: qs.slice(0, 40).map((q) => q.code) }),
+    ].join("\n\n");
+    const r = await batchCall(ctx, `copilot.part.${part}`, prompt, spec.maxTokens, () => null);
+    if (!("value" in r)) return r;
+    const c = actionsChecked(r.value, ctx.draft);
+    const reply = r.value && typeof r.value === "object" ? String((r.value as { reply?: unknown }).reply ?? "") : "";
+    const after = c.actions.length ? applySurveyActions(ctx.draft as Def, c.actions).def : ctx.draft;
+    const missing = partMissing(part, ctx.draft, after);
+    if (missing) {
+      const why = `${missing}${c.errors.length ? ` (${c.errors.slice(0, 2).join("; ")})` : ""}`;
+      return ctx.attempt < 1 ? { status: "retry", reason: `invalid_output: ${why}`, retryAfterMs: 500 } : { status: "failed", reason: `invalid_output: ${spec.title} — ${why}`, permanent: false };
+    }
+    return { status: "completed", output: { actions: c.actions, data: { part, reply: reply.slice(0, 2000) }, validation: { ok: true, errors: [], warnings: c.errors.slice(0, 5) } } };
+  },
+};
+
+const COVERAGE_CODES = new Set(["hypothesis_unmeasured", "hypothesis_no_analysis", "construct_unmeasured", "analysis_missing_variable"]);
+export const MAX_COVERAGE_ROUNDS = 2;
+
+/** the holes between the parts this task wrote: only the kinds its own parts could have closed */
+export function coverageGaps(draft: unknown, parts: string[]): { code: string; message: string; suggestion?: string }[] {
+  const d = draft as Def;
+  const hasQuestions = questionsOf(d).length > 0;
+  let gaps: { code: string; message: string; suggestion?: string }[] = [];
+  try { gaps = researchTraceability(d).gaps.filter((g) => COVERAGE_CODES.has(g.code)).map((g) => ({ code: g.code, message: g.message, ...(g.suggestion ? { suggestion: g.suggestion } : {}) })); } catch { return []; }
+  return gaps.filter((g) => g.code === "hypothesis_no_analysis" || g.code === "analysis_missing_variable" ? parts.includes("analysis_plan") : parts.includes("survey") || hasQuestions);
+}
+
+export const coverageHandler = {
+  kind: "copilot.coverage",
+  async run(ctx: StepContext): Promise<StepResult> {
+    const parts = Array.isArray(ctx.step.input.parts) ? (ctx.step.input.parts as string[]) : [];
+    const round = Number(ctx.step.input.round ?? 0);
+    const gaps = coverageGaps(ctx.draft, parts);
+    const d = (ctx.draft ?? {}) as DefR;
+    const data = { hypotheses: lenOf(d.research?.hypotheses), constructs: lenOf(d.research?.constructs), questions: questionsOf(d).length, tests: lenOf(d.research?.analysisPlan?.tests), crosstabs: lenOf(d.research?.analysisPlan?.crosstabs), gaps: gaps.length, round };
+    if (!gaps.length) return { status: "completed", output: { data, validation: { ok: true, errors: [], warnings: [] } } };
+    /* still incomplete after the repairs: the task ends saying exactly what is missing, not "done" */
+    if (round >= MAX_COVERAGE_ROUNDS) return { status: "completed", output: { data, validation: { ok: false, errors: gaps.slice(0, 12).map((g) => g.message), warnings: [] } } };
+    const base = ctx.step.id.replace(/_r\d+$/, "");
+    const fixId = `${base}_fix${round + 1}`;
+    return {
+      status: "split", reason: `validation: ${gaps.length} gap${gaps.length === 1 ? "" : "s"} between the hypotheses, the questions and the analysis plan — repairing (round ${round + 1} of ${MAX_COVERAGE_ROUNDS})`,
+      replaceWith: [
+        { id: fixId, kind: "copilot.repair_coverage", title: `Close ${gaps.length} gap${gaps.length === 1 ? "" : "s"}: ${gaps[0].message.slice(0, 70)}`, dependsOn: ctx.step.dependsOn.filter((x) => x !== ctx.step.id), input: { gaps: gaps.slice(0, 20), brief: ctx.step.input.brief ?? "", parts, units: 1 }, modelTier: "strong" },
+        { id: `${base}_r${round + 1}`, kind: "copilot.coverage", title: ctx.step.title, dependsOn: [fixId], input: { ...ctx.step.input, round: round + 1 } },
+      ],
+    };
+  },
+};
+
+export const repairCoverageHandler = {
+  kind: "copilot.repair_coverage",
+  async run(ctx: StepContext): Promise<StepResult> {
+    const gaps = (Array.isArray(ctx.step.input.gaps) ? ctx.step.input.gaps : []) as { code: string; message: string; suggestion?: string }[];
+    const qs = questionsOf(ctx.draft);
+    const prompt = [
+      summaryText(ctx),
+      `THE RESEARCH DESIGN:\n${designText(ctx.draft)}`,
+      qs.length ? `THE SURVEY (${qs.length} questions):\n${outlineOf(qs.slice(0, 120))}` : "THE SURVEY has no questions yet.",
+      `THIS STEP — CLOSE THESE GAPS AND NOTHING ELSE:\n${gaps.map((g, i) => `${i + 1}. ${g.message}${g.suggestion ? ` → ${g.suggestion}` : ""}`).join("\n")}`,
+      "A hypothesis nothing measures needs a question (create_question, then link_constructs for that hypothesis). A hypothesis with no planned test needs add_analysis_test naming it and variables that exist. An analysis that reads a variable not in the survey is corrected to a variable that exists, or removed.",
+      "Answer in the JSON shape asked for: kind \"proposal\", a one-sentence reply, and the actions.",
+      specLine({ op: "repair_coverage", gaps: gaps.map((g) => g.code), hypotheses: lenOf((ctx.draft as DefR)?.research?.hypotheses), codes: qs.slice(0, 40).map((q) => q.code) }),
+    ].join("\n\n");
+    const r = await batchCall(ctx, "copilot.repair_coverage", prompt, 8000, () => null);
+    if (!("value" in r)) return r;
+    const c = actionsChecked(r.value, ctx.draft);
+    /* a repair that changed nothing is not an error of the task: the check after it reports what is still missing */
+    return { status: "completed", output: { actions: c.actions, data: { asked: gaps.length }, validation: { ok: true, errors: [], warnings: [...(c.actions.length ? [] : ["the repair made no usable change"]), ...c.errors.slice(0, 5)] } } };
+  },
+};
+
 export const checkHandler = {
   kind: "copilot.check",
   async run(ctx: StepContext): Promise<StepResult> {
@@ -228,7 +389,39 @@ export const checkHandler = {
 export function genericFakeResponder(call: { purpose: string; prompt: string }) {
   const line = call.prompt.split("\n").find((l) => l.startsWith(SPEC_TAG));
   if (!line) return undefined;
-  const spec = JSON.parse(line.slice(SPEC_TAG.length)) as { op: string; codes?: string[] };
+  const spec = JSON.parse(line.slice(SPEC_TAG.length)) as { op: string; codes?: string[]; part?: string; hypotheses?: number; gaps?: string[] };
+  /* a research study, part by part: a small consistent study. "[fake: leave a gap]" in the request leaves the second hypothesis unmeasured and untested, for the coverage check to find; "[fake: never repaired]" makes the repair change nothing */
+  if (spec.op === "part" || spec.op === "repair_coverage") {
+    const reply = (text: string, actions: unknown[]) => ({ value: { kind: "proposal", reply: text, plan: [], actions, rejected: [], findings: [], assumptions: [], questions: [], sources: [] } });
+    const gap = call.prompt.includes("[fake: leave a gap]") || call.prompt.includes("[fake: never repaired]");
+    const five = [1, 2, 3, 4, 5].map((n) => ({ code: n, label: String(n) }));
+    const constructs = (withQ: boolean, value: boolean) => [
+      { name: "Trust", role: "independent", definition: "Belief that the brand keeps its promises", ...(withQ ? { questions: ["TRUST_1"] } : {}) },
+      { name: "Loyalty", role: "dependent", definition: "Intention to keep buying", ...(withQ ? { questions: ["LOYAL_1"] } : {}) },
+      ...(gap ? [{ name: "Value", role: "independent", definition: "Perceived value for money", ...(withQ && value ? { questions: ["VALUE_1"] } : {}) }] : []),
+    ];
+    if (spec.op === "repair_coverage") {
+      if (call.prompt.includes("[fake: never repaired]")) return reply("Nothing to change (fake).", []);
+      return reply("Added the missing question and test (fake).", [
+        ...(spec.codes?.includes("VALUE_1") ? [] : [{ op: "create_question", type: "single_select", code: "VALUE_1", text: "How would you rate the value for money?", options: five }]),
+        { op: "set_research", constructs: constructs(true, true) }, { op: "link_constructs", hypothesis: "H2" },
+        { op: "add_analysis_test", method: "correlation", outcome: "LOYAL_1", variables: ["VALUE_1"], hypotheses: ["H2"] },
+      ]);
+    }
+    switch (spec.part) {
+      case "framework": return reply("Recorded the framework (fake).", [{ op: "set_research", objective: "Understand what drives loyalty to the brand", researchQuestions: ["Does trust drive loyalty?"], population: "Adults 18+ who bought in the last year", methodology: "Online survey", constructs: constructs(false, false), assumptions: ["Respondents recall their last purchase"] }]);
+      case "hypotheses": return reply("Recorded the hypotheses (fake).", [{ op: "add_hypothesis", text: "Higher Trust leads to higher Loyalty" }, ...(gap ? [{ op: "add_hypothesis", text: "Higher perceived Value leads to higher Loyalty" }] : [])]);
+      case "sampling": return reply("Recorded the sampling plan (fake).", [{ op: "set_research", population: "Adults 18+ who bought in the last year", methodology: "Online panel, n = 400, quotas on age and gender; 400 supports a correlation of 0.2 at 80% power" }]);
+      case "survey": return reply("Wrote the questionnaire (fake).", [
+        { op: "create_question", type: "single_select", code: "TRUST_1", text: "How much do you trust the brand?", options: five },
+        { op: "create_question", type: "single_select", code: "LOYAL_1", text: "How likely are you to buy from the brand again?", options: five },
+        { op: "set_research", constructs: constructs(true, false) }, { op: "link_constructs", hypothesis: "H1" },
+      ]);
+      case "quotas_logic": return reply("Made the trust question required (fake).", spec.codes?.includes("TRUST_1") ? [{ op: "update_question", target: "TRUST_1", required: true }] : []);
+      case "analysis_plan": return reply("Planned the tests (fake).", spec.codes?.includes("TRUST_1") ? [{ op: "add_analysis_test", method: "correlation", outcome: "LOYAL_1", variables: ["TRUST_1"], hypotheses: ["H1"] }] : [{ op: "set_analysis_plan", merge: true, crosstabs: [], tests: [] }]);
+      default: return reply("Done (fake).", []);
+    }
+  }
   if (spec.op === "generate") return { value: { kind: "proposal", reply: `Wrote ${spec.codes!.length} questions.`, plan: [], actions: spec.codes!.map((code) => ({ op: "create_question", type: "single_select", code, text: `Fake question ${code}: which statement is correct?`, options: [{ code: 1, label: "A" }, { code: 2, label: "B" }, { code: 3, label: "C" }, { code: 4, label: "D" }] })), rejected: [], findings: [], assumptions: [], questions: [], sources: [] } };
   if (spec.op === "rework") return { value: { kind: "proposal", reply: `Updated ${spec.codes!.length} questions.`, plan: [], actions: spec.codes!.map((code) => ({ op: "update_question", target: code, instruction: `Explanation for ${code} (fake).` })), rejected: [], findings: [], assumptions: [], questions: [], sources: [] } };
   return { value: { kind: "answer", reply: "Done (fake).", plan: [], actions: [], rejected: [], findings: [], assumptions: [], questions: [], sources: [] } };
@@ -240,5 +433,8 @@ export function registerGenericTasks(): void {
   registerStepHandler(reworkHandler);
   registerStepHandler(turnHandler);
   registerStepHandler(checkHandler);
+  registerStepHandler(partHandler);
+  registerStepHandler(coverageHandler);
+  registerStepHandler(repairCoverageHandler);
   registerFakeResponder("copilot.", genericFakeResponder);
 }

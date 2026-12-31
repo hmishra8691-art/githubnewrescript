@@ -125,6 +125,12 @@ function describeCode(code: FailureCode, detail?: string): TurnFailure {
         message: d ? `The meter refused this call: ${d}` : "The meter refused this call before it was made.",
         next: ["Check the wallet balance and the project's spending limit under Usage.", "Nothing was sent to the model and nothing was changed."] };
     case "timeout":
+      if (d && /^was still writing\b/i.test(d)) return { code, title: "THE ANSWER WAS NOT FINISHED IN TIME", detail: d,
+        message: `The AI service ${d}. It had not stopped answering: the answer is longer than one request can hold. Your request and anything already generated are saved.`,
+        next: ["Ask for it again starting with “Plan first:” — it is then built step by step, each step is saved as it finishes, and a step that fails is retried on its own.", "Or ask for one part at a time (the hypotheses, then the analysis plan, then the questionnaire)."] };
+      if (d && /^went silent\b/i.test(d)) return { code, title: TITLES[code], detail: d,
+        message: `The AI service ${d}. Your request and anything already generated are saved.`,
+        next: ["Resume — a service that stops part-way is usually recovering.", "If it happens again on the same request, start it with “Plan first:” so each step is saved as it finishes."] };
       return { code, title: TITLES[code], detail: d,
         message: d ? `The AI service did not answer in time (${d}). Your request and anything already generated are saved.` : "The AI service did not answer within the time allowed. Your request and anything already generated are saved.",
         next: ["Resume — a slow answer is usually temporary.", "For a very large request, build it item by item with Plan first, or ask for one block at a time."] };
@@ -242,7 +248,8 @@ export function failureFromError(input: string | { message?: string; kind?: stri
   if (input && typeof input === "object" && typeof input.kind === "string" && input.kind in CODE_OF_KIND) {
     if (input.kind === "bad_request" && TOO_LONG.test(`${input.message ?? ""} ${input.detail ?? ""}`)) return describeFailure("too_long");
     const code = CODE_OF_KIND[input.kind];
-    const secs = /within (\d+ seconds)/i.exec(input.message ?? "")?.[1];
+    /* 2026-12-31: a call that was writing when it ended is described as that, not as "did not answer" */
+    const secs = /within (\d+ seconds)/i.exec(input.message ?? "")?.[1] ?? /\b((?:went silent for|was still writing)\b.*)$/i.exec(input.message ?? "")?.[1] ?? (/^(?:went silent|was still writing)\b/i.test(input.detail ?? "") ? input.detail : undefined);
     return describeFailure(code, code === "timeout" ? secs : code === "network" ? input.detail : undefined, { retryAfterMs: input.retryAfterMs, ...(opts.own ? { own: opts.own } : {}) });
   }
   const m = typeof input === "string" ? input : input?.message ?? "";

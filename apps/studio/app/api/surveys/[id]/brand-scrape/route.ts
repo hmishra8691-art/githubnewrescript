@@ -1,16 +1,20 @@
 import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 import { isFailure, requireProject } from "@/lib/guard";
-import {
-  validateScrapeUrl, fetchHtmlSafely, analyzeBrandHtml, extractStylesheetLinks,
-} from "@/lib/brandScrapeCore";
+import { validateScrapeUrl } from "@/lib/brandScrapeCore";
+import { analyzeWebsite, type SiteAnalysis } from "@/lib/brandSiteAnalysis";
 
 export const dynamic = "force-dynamic";
 
 /**
  * IMPORT A THEME FROM A WEBSITE (Sept 21 follow-up brief).
  *
- *     POST { url }   → { ok, source: "meta"|"css"|"none", seeds: [{hex, role}], logoUrl }
+ * 2026-12-31: the analysis itself moved to lib/brandSiteAnalysis.ts (`analyzeWebsite`) — the stages, the other ways
+ * round a failed fetch, what stopped it said as what it is, fonts and button corners beside the colours. This route
+ * is the gate, the throttle and the cache around it. The answer keeps the fields it had and adds: fonts, radiusPx,
+ * siteName, finalUrl, stages, attempts, problem, next.
+ *
+ *     POST { url }   → { ok, source: "meta"|"css"|"manifest"|"none", seeds: [{hex, role}], logoUrl, … }
  *                     → { ok: false, error, logoUrl? }   on any failure — never a 500 with
  *                       a stack trace, because "that site couldn't be analyzed" is an
  *                       ordinary, expected outcome (§6: "do not fail the entire
@@ -41,9 +45,8 @@ export const dynamic = "force-dynamic";
  * always on.
  */
 
-const TIMEOUT_MS = 8_000;
-const MAX_PAGE_BYTES = 2_000_000;
-const MAX_STYLESHEET_BYTES = 300_000;
+/* the page and its files: up to four tries at the page (10 s each at most), then its stylesheets side by side */
+export const maxDuration = 60;
 
 /** In-memory, per-process: fine for "don't re-scrape the same site twice in a
  *  minute", not a durable cache — there's no existing KV/cache table in this
@@ -51,7 +54,7 @@ const MAX_STYLESHEET_BYTES = 300_000;
  *  the simple option, not a gap). */
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const CACHE_MAX = 200;
-const cache = new Map<string, { at: number; result: RouteResult }>();
+const cache = new Map<string, { at: number; result: SiteAnalysis }>();
 
 /** A light, in-memory throttle per customer — this route fetches arbitrary
  *  third-party sites, so it's an easy thing to hammer by accident (or on
@@ -70,10 +73,6 @@ function rateLimited(key: string): boolean {
   return hits.length > RATE_MAX;
 }
 
-type RouteResult =
-  | { ok: true; source: "meta" | "css" | "none"; seeds: { hex: string; role: string }[]; logoUrl: string | null }
-  | { ok: false; error: string; logoUrl?: string | null };
-
 export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ id: string }> }) {
   const params = await paramsPromise;
   const gate = await requireProject(req, params.id, "survey.edit");
@@ -84,7 +83,7 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   const rawUrl = typeof body?.url === "string" ? body.url : "";
 
   const validated = validateScrapeUrl(rawUrl);
-  if (!validated.ok) return NextResponse.json({ ok: false, error: validated.error } satisfies RouteResult, { status: 422 });
+  if (!validated.ok) return NextResponse.json({ ...(await analyzeWebsite(rawUrl)), ok: false, error: validated.error }, { status: 422 });
 
   const cacheKey = `${gate.user.customerId ?? "?"}:${validated.url.toString()}`;
   const cached = cache.get(cacheKey);
@@ -93,58 +92,19 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
   }
 
   if (rateLimited(gate.user.customerId ?? gate.user.userId)) {
-    return NextResponse.json({ ok: false, error: "Too many brand-import requests — try again in a minute." } satisfies RouteResult, { status: 429 });
+    return NextResponse.json({ ok: false, error: "Too many brand-import requests — try again in a minute." }, { status: 429 });
   }
 
-  const result = await scrape(validated.url.toString());
-  if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
-  cache.set(cacheKey, { at: Date.now(), result });
-
+  const result = await analyzeWebsite(validated.url.toString());
+  if (!result.ok) console.warn("[rescript:brand-scrape]", JSON.stringify({ event: "site not analysed", problem: result.problem ?? null, attempts: result.attempts.map((a) => `${a.how}: ${a.outcome}`) }));
+  /*
+   * ONLY A SUCCESS IS REMEMBERED (2026-12-31). Every answer used to be kept for an hour — so a site that was down
+   * for a minute, or one request that hit a fault here, went on answering "Couldn't reach that site." to that
+   * workspace for the next hour however often Analyze was pressed.
+   */
+  if (result.ok) {
+    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
+    cache.set(cacheKey, { at: Date.now(), result });
+  }
   return NextResponse.json(result); // a failed analysis is 200 + ok:false — an ordinary outcome, not a server error
-}
-
-async function scrape(url: string): Promise<RouteResult> {
-  let page: { html: string; finalUrl: string };
-  try {
-    page = await fetchHtmlSafely(url, { timeoutMs: TIMEOUT_MS, maxBytes: MAX_PAGE_BYTES });
-  } catch (e) {
-    console.warn("[rescript:brand-scrape] page fetch failed", JSON.stringify({ error: (e as Error).message }));
-    return { ok: false, error: friendlyError((e as Error).message) };
-  }
-
-  // up to 3 linked stylesheets, each capped and each individually
-  // best-effort — one failing (blocked, too big, wrong type) just means
-  // less CSS to score, never a failure of the whole request (§6)
-  const stylesheetUrls = extractStylesheetLinks(page.html, page.finalUrl, 3);
-  const stylesheetTexts = await Promise.all(stylesheetUrls.map(async (href) => {
-    try {
-      // a stylesheet is just text, not a page — same safe-fetch mechanics
-      // (SSRF guard, redirect re-validation, size cap), content-type check
-      // loosened since it isn't fetching text/html
-      const sheet = await fetchHtmlSafely(href, {
-        timeoutMs: TIMEOUT_MS, maxBytes: MAX_STYLESHEET_BYTES,
-        allowedContentType: /text\/css|octet-stream/i, accept: "text/css,*/*;q=0.1",
-      });
-      return sheet.html;
-    } catch {
-      return ""; // one blocked/oversized/missing stylesheet costs nothing (§6)
-    }
-  }));
-
-  const analysis = analyzeBrandHtml(page.html, page.finalUrl, stylesheetTexts.join("\n"));
-
-  if (!analysis.seeds.length) {
-    return { ok: false, error: "No usable brand colors found in that page's styles.", logoUrl: analysis.logoUrl };
-  }
-  return { ok: true, source: analysis.source, seeds: analysis.seeds, logoUrl: analysis.logoUrl };
-}
-
-function friendlyError(message: string): string {
-  if (/isn't reachable|reachable from here/i.test(message)) return "That address can't be reached from here.";
-  if (/too large/i.test(message)) return "That page was too large to analyze.";
-  if (/timed out/i.test(message)) return "That site took too long to respond.";
-  if (/too many redirects/i.test(message)) return "That URL redirects too many times.";
-  if (/isn't a web page/i.test(message)) return message;
-  if (/responded with/i.test(message)) return `That site ${message}.`;
-  return "Couldn't reach that site.";
 }

@@ -142,7 +142,8 @@ function providerMessage(kind: ProviderErrorKind, status: number | undefined, de
     case "overloaded":
     case "server": return `the analysis provider is unavailable${s}${tail}`.trim();
     case "network": return `could not reach the analysis provider${detail ? ` (${detail})` : ""}`;
-    case "timeout": return `the analysis provider did not answer within ${detail || "the time allowed"}`;
+    /* 2026-12-31: a call that was writing when it ended says so — "did not answer" was untrue of it */
+    case "timeout": return /^(?:went silent|was still writing)\b/.test(detail ?? "") ? `the analysis provider ${detail}` : `the analysis provider did not answer within ${detail || "the time allowed"}`;
     case "busy": return `the analysis provider is busy: too many requests are waiting on this server`;
     default: return `the analysis provider refused the request${s}${tail}`.trim();
   }

@@ -433,6 +433,10 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
   const [siteUrl, setSiteUrl] = React.useState("");
   const [siteStatus, setSiteStatus] = React.useState<string | null>(null);
   const [detectedColors, setDetectedColors] = React.useState<{ hex: string; role: string }[] | null>(null);
+  /* 2026-12-31: what the analysis did, stage by stage, what else it read beside the colours, and — when it could not — why and what to do instead */
+  const [site, setSite] = React.useState<null | { stages: { key: string; label: string; status: string; detail: string }[]; attempts: { url: string; how: string; outcome: string }[]; fonts: string[]; radiusPx: number | null; siteName: string | null; finalUrl: string | null; next: string[]; problem: string | null }>(null);
+  const [useFont, setUseFont] = React.useState(true);
+  const [useRadius, setUseRadius] = React.useState(true);
 
   // toast/survey id live on the store; grabbed lazily so this file doesn't
   // need the whole store type threaded through this small component's props
@@ -443,7 +447,7 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
 
   const fromLogo = async () => {
     if (!b.logoUrl) return;
-    setBusy(true); setError(null); setGenerated(null); setDetectedColors(null); setSiteStatus(null);
+    setBusy(true); setError(null); setGenerated(null); setDetectedColors(null); setSiteStatus(null); setSite(null);
     try {
       fromRgbSeeds(await dominantColorsFromImage(b.logoUrl));
     } catch (e) {
@@ -454,7 +458,7 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
   };
 
   const fromHex = () => {
-    setError(null); setDetectedColors(null); setSiteStatus(null);
+    setError(null); setDetectedColors(null); setSiteStatus(null); setSite(null);
     try {
       setGenerated(generatePaletteFromHex(brandHex));
     } catch (e) {
@@ -478,8 +482,8 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
    */
   const fromUrl = async () => {
     if (!siteUrl.trim() || sandboxed) return;
-    setBusy(true); setError(null); setGenerated(null); setDetectedColors(null);
-    setSiteStatus("Analyzing website…");
+    setBusy(true); setError(null); setGenerated(null); setDetectedColors(null); setSite(null); setGuideFonts(null);
+    setSiteStatus("Reaching the site, then reading its page, its stylesheets and its manifest…");
     try {
       const res = await fetch(`/api/surveys/${s.surveyDbId}/brand-scrape`, {
         method: "POST",
@@ -487,13 +491,15 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
         body: JSON.stringify({ url: siteUrl.trim() }),
       });
       const data = await res.json().catch(() => ({ ok: false, error: "That didn't come back as a usable response." }));
+      if (Array.isArray(data.stages)) setSite({ stages: data.stages, attempts: Array.isArray(data.attempts) ? data.attempts : [], fonts: Array.isArray(data.fonts) ? data.fonts : [], radiusPx: typeof data.radiusPx === "number" ? data.radiusPx : null, siteName: data.siteName ?? null, finalUrl: data.finalUrl ?? null, next: Array.isArray(data.next) ? data.next : [], problem: data.problem ?? null });
+      setUseFont(true); setUseRadius(true);
 
       if (data.ok && Array.isArray(data.seeds) && data.seeds.length) {
         const rgbs = (data.seeds as { hex: string; role: string }[]).map((s2) => hexToRgb(s2.hex)).filter((x: RGB | null): x is RGB => !!x);
         if (rgbs.length) {
           fromRgbSeeds(rgbs);
           setDetectedColors(data.seeds);
-          setSiteStatus(`Found ${data.seeds.length} brand color${data.seeds.length === 1 ? "" : "s"} from the site's ${data.source === "meta" ? "declared theme color" : "styles"}.`);
+          setSiteStatus(`${data.siteName ? `${data.siteName}: found` : "Found"} ${data.seeds.length} brand color${data.seeds.length === 1 ? "" : "s"} from the site's ${data.source === "meta" ? "declared theme color" : data.source === "manifest" ? "web app manifest and styles" : "styles"}${data.fonts?.length ? `, and the typeface ${data.fonts[0]}` : ""}.`);
           return;
         }
       }
@@ -526,7 +532,7 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
   const [guideFonts, setGuideFonts] = React.useState<string[] | null>(null);
   const fromGuide = async (file: File) => {
     if (sandboxed) return;
-    setBusy(true); setError(null); setGenerated(null); setDetectedColors(null); setGuideFonts(null);
+    setBusy(true); setError(null); setGenerated(null); setDetectedColors(null); setGuideFonts(null); setSite(null);
     setSiteStatus("Reading the brand guidelines…");
     try {
       const fd = new FormData(); fd.append("file", file);
@@ -548,15 +554,19 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
     } finally { setBusy(false); }
   };
 
-  /* the generated palette is shown in the live preview until it is applied or dismissed */
+  /* the generated palette — with the site's typeface and corners while those are ticked — is shown in the live preview until it is applied or dismissed */
+  const siteFont = site?.fonts[0] && useFont ? `${site.fonts[0]}, system-ui, sans-serif` : null;
+  const siteRadius = site?.radiusPx != null && useRadius ? `${site.radiusPx}px` : null;
   React.useEffect(() => {
-    themePreviewStore.set(generated ? Branding.parse({ ...b, colors: { ...b.colors, ...generated } }) : null);
+    themePreviewStore.set(generated ? Branding.parse({ ...b, colors: { ...b.colors, ...generated }, ...(siteFont ? { typography: { ...b.typography, fontFamily: siteFont } } : {}), ...(siteRadius ? { layout: { ...b.layout, radius: siteRadius } } : {}) }) : null);
     return () => themePreviewStore.set(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [generated]);
+  }, [generated, siteFont, siteRadius]);
   const apply = () => {
     if (!generated) return;
     if (guideFonts?.length) set((x) => { x.typography = { ...x.typography, fontFamily: `${guideFonts[0]}, system-ui, sans-serif` }; });
+    if (siteFont) set((x) => { x.typography = { ...x.typography, fontFamily: siteFont }; });
+    if (siteRadius) set((x) => { x.layout = { ...x.layout, radius: siteRadius }; });
     set((x) => { x.colors = { ...x.colors, ...generated }; });
     setGenerated(null);
     s.toast("Palette applied — every colour can still be tweaked under Colours");
@@ -567,7 +577,7 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
       <div className="bw-sources">
         <div className="bw-source">
           <b>From your website</b>
-          <small className="bw-hint">We read its colours (and fonts) and build a palette.</small>
+          <small className="bw-hint">We read the page, its stylesheets and its manifest for colours, typeface and button corners, and build a theme you preview before anything changes.</small>
           <div className="row" style={{ gap: 6, marginTop: 6 }}>
             <input className="input grow" placeholder="https://example.com" value={siteUrl}
               disabled={sandboxed} data-testid="brand-url-input" aria-label="Import brand from URL"
@@ -606,7 +616,24 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
       </div>
       {sandboxed && <p className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>Save the survey first — brand analysis needs a saved survey.</p>}
       {siteStatus && <p className="muted" style={{ fontSize: 12.5, marginTop: 8 }} data-testid="brand-url-status">{siteStatus}</p>}
-      {error && <p className="chip warn" data-testid="theme-generator-error" style={{ marginTop: 8 }}>{error}</p>}
+      {error && <p className="bw-site-error" data-testid="theme-generator-error" data-problem={site?.problem ?? ""} role="alert">{error}</p>}
+      {error && site && site.next.length > 0 && (
+        <ul className="bw-site-next" data-testid="brand-url-next">{site.next.map((n) => <li key={n}>{n}</li>)}</ul>
+      )}
+      {site && (
+        <details className="bw-site-stages" data-testid="brand-url-stages" open={!!error}>
+          <summary>What was done{site.finalUrl ? ` — ${site.finalUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}` : ""}</summary>
+          <ol>
+            {site.stages.map((st) => (
+              <li key={st.key} data-stage={st.key} data-status={st.status} className={`bw-stage ${st.status}`}>
+                <span className="bw-stage-mark" aria-hidden="true">{st.status === "done" ? "✓" : st.status === "failed" ? "✕" : "–"}</span>
+                <span><b>{st.label}</b> <span className="muted">{st.status === "skipped" ? "not reached" : st.detail}</span></span>
+              </li>
+            ))}
+          </ol>
+          {site.attempts.length > 1 && <p className="muted" data-testid="brand-url-attempts">Tried {site.attempts.length} ways: {site.attempts.map((a) => `${a.how} → ${a.outcome}`).join("; ")}.</p>}
+        </details>
+      )}
       {detectedColors && (
         <div style={{ marginTop: 8 }} data-testid="brand-colors-detected">
           <p className="muted" style={{ fontSize: 12.5, marginBottom: 4 }}>Brand colors detected:</p>
@@ -629,9 +656,15 @@ function ThemeGenerator({ b, set }: { b: Branding; set(path: (draft: Branding) =
               }} />
             ))}
           </div>
-          <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Showing in the live preview — nothing has changed yet.</p>
+          {site && (site.fonts.length > 0 || site.radiusPx != null) && (
+            <div className="bw-site-extras" data-testid="brand-url-extras">
+              {site.fonts.length > 0 && <label><input type="checkbox" checked={useFont} onChange={(e) => setUseFont(e.target.checked)} data-testid="brand-url-use-font" /> Also use its typeface, <b>{site.fonts[0]}</b>{site.fonts.length > 1 ? <span className="muted"> (it also uses {site.fonts.slice(1).join(", ")})</span> : null} <span className="muted">— shown only where a respondent's device has that font; otherwise the system font</span></label>}
+              {site.radiusPx != null && <label><input type="checkbox" checked={useRadius} onChange={(e) => setUseRadius(e.target.checked)} data-testid="brand-url-use-radius" /> Also use its corner radius, <b>{site.radiusPx}px</b></label>}
+            </div>
+          )}
+          <p className="muted" style={{ fontSize: 12, margin: "6px 0 0" }}>Showing in the live preview — nothing has changed yet. After applying, every colour can still be changed under Colours.</p>
           <div className="row" style={{ gap: 6, marginTop: 6 }}>
-            <button type="button" className="btn primary small" data-testid="apply-generated-palette" onClick={apply}>Use this palette</button>
+            <button type="button" className="btn primary small" data-testid="apply-generated-palette" onClick={apply}>{siteFont || siteRadius ? "Use this theme" : "Use this palette"}</button>
             <button type="button" className="btn small" data-testid="dismiss-generated-palette" onClick={() => setGenerated(null)}>Dismiss</button>
           </div>
         </div>

@@ -1501,6 +1501,21 @@ export async function completeJson(
   /* the caller's deadline shortens the time allowed; there is always a second, so a late call fails fast and says so */
   const timeoutMs = Number.isFinite(options.deadline) ? Math.max(1_000, Math.min(askedMs, Math.round((options.deadline as number) - startedAt))) : askedMs;
   const deadline = startedAt + timeoutMs;
+  /*
+   * AN ANSWER THAT IS STILL BEING WRITTEN IS NOT CUT (2026-12-31). `timeoutMs` was one clock for the whole call —
+   * waiting for the provider AND reading everything it wrote, continuations included. A model that writes about 75
+   * tokens a second needs about 177 s for 13,000 tokens, so an answer that size could only finish by luck inside
+   * the 180 s an edit was given: production, 31 December, four calls in a row ended at exactly 180 s and were
+   * released unpaid, and the fifth finished at 177 s. Asking again repeated the same call on the same clock.
+   *
+   * For a STREAMED call, `timeoutMs` is now how long the provider may be SILENT: every piece of the answer that
+   * arrives starts it again. What bounds the whole call is the caller's own deadline (the request's lifetime). A
+   * call that is not streamed has nothing to show it is alive, so it keeps the one clock, as does a streamed call
+   * whose caller gave no deadline.
+   */
+  const hardStop = Number.isFinite(options.deadline) ? Math.max(deadline, Math.round(options.deadline as number)) : deadline;
+  let wroteChars = 0;
+  let extended = false;
   const continuations = Number.isFinite(options.continuations) ? Math.max(0, Math.min(8, Math.round(options.continuations as number))) : 2;
   /*
    * THE OUTPUT LIMIT IS THE PROVIDER'S, NOT OURS (Research Engine audit,
@@ -1542,7 +1557,18 @@ export async function completeJson(
    */
   let phase: "queued" | "headers" | "stream" | "reading" | "done" = "queued";
   let abortedAt: { ms: number; phase: string; lane: ReturnType<typeof laneSnapshot> } | null = null;
-  const timer = setTimeout(() => { abortedAt = { ms: Date.now() - startedAt, phase, lane: laneSnapshot(primary.base, primary.key) }; ctrl.abort(); }, timeoutMs);
+  const onTimer = () => { abortedAt = { ms: Date.now() - startedAt, phase, lane: laneSnapshot(primary.base, primary.key) }; ctrl.abort(); };
+  let timer = setTimeout(onTimer, timeoutMs);
+  /** a piece of the streamed answer arrived: the silence clock starts again, never past the caller's deadline */
+  const heard = (delta: string): void => {
+    wroteChars += delta.length;
+    const left = Math.min(timeoutMs, hardStop - Date.now());
+    if (left <= 0) return; // the hard stop is already due: the running timer ends the call
+    if (Date.now() + left > deadline) extended = true;
+    clearTimeout(timer);
+    timer = setTimeout(onTimer, left);
+  };
+  const onStreamText = options.onText ? (delta: string): void => { heard(delta); options.onText!(delta); } : undefined;
   type Msg = Turn;
   const format = options.schema
     ? { type: "json_schema", json_schema: { name: options.schema.name, schema: options.schema.schema, ...(options.schema.strict ? { strict: true } : {}) } }
@@ -1616,7 +1642,7 @@ export async function completeJson(
     let s: StreamedReply | null = null;
     if (sse) {
       phase = "stream";
-      s = native ? await readAnthropicSse(r.body!, options.onText) : await readChatSse(r.body!, options.onText);
+      s = native ? await readAnthropicSse(r.body!, onStreamText) : await readChatSse(r.body!, onStreamText);
       const host = (() => { try { return new URL(target.base).host; } catch { return "provider"; } })();
       /* a failure inside the stream, or a stream cut off before its end: a failed call, which (as without streaming) reports no usage */
       if (s.error) throw streamError(s.error, host);
@@ -1697,8 +1723,13 @@ export async function completeJson(
      */
     if ((e as Error)?.name === "AbortError") {
       const a = abortedAt as { ms: number; phase: string; lane: ReturnType<typeof laneSnapshot> } | null;
-      logProvider("timeout", { label: options.operation ?? "call", timeoutMs, abortedAtMs: a?.ms ?? null, phaseAtAbort: a?.phase ?? phase, surfacedAtMs: Date.now() - startedAt, lane: a?.lane ?? null });
-      throw new ProviderError({ kind: "timeout", detail: `${Math.round(timeoutMs / 1000)} seconds`, exhausted: true });
+      logProvider("timeout", { label: options.operation ?? "call", timeoutMs, abortedAtMs: a?.ms ?? null, phaseAtAbort: a?.phase ?? phase, surfacedAtMs: Date.now() - startedAt, lane: a?.lane ?? null, wroteChars, extended });
+      /* said as what happened: it never answered, it went quiet part-way, or it was still writing when the request's own time ended */
+      const ranS = Math.round((a?.ms ?? Date.now() - startedAt) / 1000);
+      const detail = !wroteChars ? `${Math.round(timeoutMs / 1000)} seconds`
+        : Date.now() >= hardStop - 1_000 ? (Number.isFinite(options.deadline) && extended ? `was still writing after ${ranS} seconds, when the time this request has ended` : `was still writing when its ${Math.round(timeoutMs / 1000)} seconds ended`)
+        : `went silent for ${Math.round(timeoutMs / 1000)} seconds after writing for ${Math.max(0, ranS - Math.round(timeoutMs / 1000))} seconds`;
+      throw new ProviderError({ kind: "timeout", detail, exhausted: true });
     }
     throw e;
   } finally {
