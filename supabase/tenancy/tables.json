@@ -689,6 +689,14 @@
       "class": "platform",
       "why": "who has been invited into which workspace (0129): read at sign-up, before the account belongs to any workspace"
     },
+    "platform_patterns": {
+      "class": "platform",
+      "why": "import patterns several workspaces settled the same way (0135): keys and choices are tokens only, no customer content, no workspace id"
+    },
+    "platform_pattern_votes": {
+      "class": "platform",
+      "why": "one settled choice per workspace per pattern, under a keyed hash of the workspace (0135): how many, never which"
+    },
     "request_rate_events": {
       "class": "platform",
       "why": "counts requests made before sign-in (0132), per hashed caller: there is no workspace yet to file them under"

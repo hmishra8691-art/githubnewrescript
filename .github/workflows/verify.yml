@@ -162,6 +162,9 @@ jobs:
         run: node scripts/migrate.mjs status --require-current
       - name: migrate.mjs against throw-away databases
         run: MIGRATE_TEST_DB=1 node scripts/migrate.test.mjs
+      # 0135: what the shared-pattern tables refuse to hold, what the approval refuses, and who can reach them
+      - name: Shared import patterns, against the migrated database
+        run: psql -v ON_ERROR_STOP=1 -q -f scripts/platform-patterns-sql-test.sql
       # 0126: the audit log's promises are triggers, an index and a policy, so they are tested where those run
       - name: The security audit log, against the migrated database
         run: psql -v ON_ERROR_STOP=1 -q -f scripts/audit-log-sql-test.sql

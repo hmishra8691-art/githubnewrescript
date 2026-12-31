@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SurveyDefinition } from "@rescript/schema";
 import { aiProviderName, aiConfigured } from "@rescript/ai";
-import { detectFormat, readSource, mapCanonical, buildReport, workload, verifyImport, advanceIntelligentImport, intelligenceView, applyLessons, type IntelligenceView, type ImportScope, type VerificationReport } from "@rescript/import";
+import { detectFormat, readSource, mapCanonical, buildReport, workload, verifyImport, advanceIntelligentImport, intelligenceView, applyLessons, applyPlatformPatterns, type IntelligenceView, type ImportScope, type VerificationReport } from "@rescript/import";
 import { isFailure, requireUser, type AuthedUser } from "@/lib/guard";
 import { billingProjectFor, estimateAi, recordUsage } from "@/lib/metering";
 import { aiReadyFor } from "@/lib/byok/connect";
 import { CUSTOM_LOGIC_SYSTEM_PROMPT } from "@/lib/import/customLogic";
 import { importSessionStore } from "@/lib/import/sessionsServer";
-import { importLessonStore } from "@/lib/import/lessonsServer";
+import { importLessonStore, platformPatternStore } from "@/lib/import/lessonsServer";
 import { hintsFor, lessonsFor } from "@/lib/import/lessons";
 import { bounded, digestReport } from "@/lib/import/sessions";
 
@@ -137,7 +137,11 @@ export async function POST(req: NextRequest) {
   /* the classic review's open questions: the usual answer first, the importer's own kept as an alternative */
   const usual = known.lessons.length && report.clarifications?.length ? applyLessons(report.clarifications, known.lessons, detection.platform) : null;
   if (usual) report.clarifications = usual.clarifications;
-  const learned = { available: known.available, ...(known.note ? { note: known.note } : {}), lessons: known.lessons.length, usedOnQuestions: usual?.used.length ?? 0, hints: hintsFor(result.def, known.lessons, detection.platform) };
+  /* phase 6 (0135): where this workspace has no history of its own, an approved shared pattern is offered first */
+  const sharedPatterns = report.clarifications?.length ? await platformPatternStore().tallies().catch(() => []) : [];
+  const shared = sharedPatterns.length ? applyPlatformPatterns(report.clarifications!, sharedPatterns, detection.platform) : null;
+  if (shared) report.clarifications = shared.clarifications;
+  const learned = { available: known.available, ...(known.note ? { note: known.note } : {}), lessons: known.lessons.length, usedOnQuestions: usual?.used.length ?? 0, sharedPatternsUsed: shared?.used.length ?? 0, hints: hintsFor(result.def, known.lessons, detection.platform) };
   /* verification: facts about the result, bounded so a huge survey cannot hold the request */
   let verification: VerificationReport | { error: string } | null = orchestrated?.verification ?? null;
   if (!orchestrated && result.def && into === "new") {

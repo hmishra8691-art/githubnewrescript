@@ -3852,6 +3852,36 @@ exercised too (413 to 11 MB).
 - The seven policy-helper functions, the four accepted dependency advisories and the security contact address
   are unchanged.
 
+## Controlled learning: phase 6 of the audit's roadmap, first slice (31 December, 0413)
+
+The roadmap gives phase 6 four to six weeks and three stores. This is one of them, for one kind of knowledge, end
+to end: patterns of how import questions are settled, shared between workspaces through a gate.
+
+**Built.** `packages/import/src/platformKnowledge.ts` (the gate: what may be shared, who votes, when a pattern may
+be approved, what is offered). Migration 0135 (`platform_patterns`, `platform_pattern_votes`,
+`customers.share_import_patterns`, four functions; the approval rule is enforced in the database as well).
+`apps/studio/lib/import/platformPatterns.ts` and the lesson store's wiring (a workspace votes when it adds to its
+own lessons and has opted in). `/api/workspace/knowledge` and `/api/platform/patterns`. The import analysis
+offers an approved pattern first where the workspace has no history. Two audit-log actions.
+
+**Not done / limits.**
+- No screens. A workspace administrator and a platform administrator use two API addresses; nobody will find
+  this without being told. Until someone opts in and someone approves, it changes nothing.
+- "A promoted pattern measurably improves an evaluation score" — the phase's own test — is not shown. No
+  benchmark measures whether the offered choice is the one a person then takes.
+- One kind of knowledge only: import clarifications and type changes. Cleaning thresholds, analysis plans, code
+  frames, logic templates and known errors are not stored anywhere new. There is no evaluation-set store, no
+  retrieval over documents, no vector index.
+- The approved pattern is applied in the classic import analysis route only, not in the guided ("intelligent")
+  import's own question flow.
+- An approval stays when support for it falls (a workspace opts out or changes its mind); an administrator has
+  to look and retire it. The tally shows the change.
+- Votes are hashed with a key derived from INTEGRATIONS_SECRET_KEY; rotating that key breaks the link between a
+  workspace and its earlier votes.
+- The workspace's own lessons can still hold a key built from a source file's question-type name; such a key is
+  never shared when it is not tokens, but it is not removed from the workspace's own table either.
+- Migration 0135 has run on local Postgres 16 only. It is not applied to staging or production.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -4018,3 +4048,5 @@ AI quality (0410): analytics 1,159 pass (1 new: the five falsehoods refused and 
 Import and data quality, first part (0411): quality 185 pass (1 new: the farm is sent to review and not excluded; a common phone model at five addresses, an office of five devices and two people on one tablet do not fire). Schema 25, import 249, bench 14, Studio 1,563; Studio type-check clean. `pnpm bench` kept as the baseline with no regression: attacks detected 73.3% (63.3%), real people wrongly excluded 0%, sent to review 8.8%; import behaviour 99.6% of 281 testable scenarios (419 built, 138 not testable). programming-audit 59/59; `pnpm audit:code` exit 0; public docs current. Not run: the browser suites, the runtime's unit tests, any real response data.
 
 Remaining items (0412): import 250 pass (1 new: three terminations in order — "must not fire" passes when a later rule ended the walk, "must fire" passes with the earlier rule steered around, no difference reported, and the walk names its end element). Corpus through the scenario runner: 279 identical, 1 different, 139 not testable. `security-e2e.mjs` 11 checks on local Postgres 16 with all seven tables planted and cleared and the Interviews app answering 413. `pnpm bench` kept as the baseline, no regression; bench 14; `pnpm audit:code` exit 0. Not run: the other packages' unit suites, the browser suites.
+
+Controlled learning, first slice (0413): import 255 pass (5 new, the gate); Studio 1,567 (4 new: opt-in, three workspaces, two are not enough, opting out); access 137. `platform-patterns-sql-test.sql` 12 checks on a clean database (a sentence refused as a key and as a choice, a workspace id refused as a voter, approval refused at two workspaces and at two against two, a repeated vote counted once, approval and version, opt-out, retire, row-level security on with no policy, nothing executable by a browser role, sharing off by default); 0135 applied twice. `patterns-e2e.mjs` 12 checks through the real routes on local Postgres 16, ending with the platform's tables searched for every workspace id and a planted sentence. Studio type-check clean and builds; `pnpm audit:code` exit 0; programming-audit 59/59; public docs current. Not run: the browser suites, the benchmark (nothing it measures changed), anything on staging.
