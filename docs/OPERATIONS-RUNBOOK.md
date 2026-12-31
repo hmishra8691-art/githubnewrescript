@@ -249,7 +249,41 @@ been run again and the baseline updated.
 and the same sentences falsified by rule. A falsified sentence that passes is a gap in the gate; add the case to
 `packages/analytics/src/claims.test.ts` and close it.
 
-## 10. Not in place yet
+## 10. Shared import patterns (phase 6)
+
+**What it is.** A workspace already remembers how it answered each kind of import question and offers that answer
+first next time. With migration 0135, when at least three workspaces have each settled the same kind of question
+the same way, a platform administrator can approve that choice as a shared pattern, and it is then offered first
+to a workspace that has no history of its own for that question.
+
+**What leaves a workspace.** Only when its administrator has switched sharing on, and only this: the kind of
+question, the platform, and the choice — for example `clarification:randomize_scope:qualtrics` and
+`randomize:fix_special`. The database refuses anything that is not short tokens, so a question's wording, an
+answer or a file name cannot be stored. A vote is cast under a keyed hash of the workspace, so the platform's
+tables say how many workspaces chose something and never which.
+
+**There are no screens for this yet.** It is used through two addresses:
+
+| Who | Address | What |
+| --- | --- | --- |
+| Workspace administrator | `GET /api/workspace/knowledge` | whether the workspace shares, and exactly what each vote would contain |
+| Workspace administrator | `POST /api/workspace/knowledge` with `{ "share": true }` or `false` | on casts what is already settled; off withdraws every vote |
+| Platform administrator | `GET /api/platform/patterns` | each pattern, workspaces per choice, and whether it may be approved |
+| Platform administrator | `POST /api/platform/patterns` with `{ "key", "action": "approve" \| "reject" \| "retire", "choice" }` | the decision, recorded with who and when |
+
+Sharing needs `INTEGRATIONS_SECRET_KEY` set for Studio: votes are hashed with a key derived from it. Changing
+that key makes every workspace look new, so earlier votes are then counted beside new ones until they are
+withdrawn.
+
+**Before approving a pattern**, ask what it would do to a workspace that has never met the question: the approved
+choice is put first, with a sentence saying it comes from other workspaces; the importer's own recommendation
+stays as the first alternative; the person still chooses. An approval does not expire by itself when workspaces
+later change their minds or leave — look at the tally again and retire it.
+
+**Prove it.** `scripts/perf/fullstack/patterns-e2e.mjs` walks the gate through the real routes and then searches
+the platform's tables for every workspace id and for a planted sentence.
+
+## 11. Not in place yet
 
 | Missing | Why it matters |
 | --- | --- |

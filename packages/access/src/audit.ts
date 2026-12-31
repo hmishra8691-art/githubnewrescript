@@ -199,6 +199,9 @@ export const AUDIT_EVENTS = [
   "responses.export_preset_deleted",
   "responses.purged",
   "privacy.erasure",
+  /* shared import patterns (0135): a workspace switching its part on or off, and an administrator's decision on a pattern */
+  "workspace.pattern_sharing",
+  "platform.pattern_decided",
   /* respondent portal (phase 1, 2026-11-20): what a researcher did to respondents' portal access — never what a respondent answered */
   "portal.access_changed",
   /* phase 2: stored scores were worked out again for a survey (after its scorecard changed) */
@@ -564,6 +567,8 @@ export function describeEvent(r: AuditRow): string {
     case "portal.request_resolved": return `${who} marked a respondent's ${str(d.kind) || "privacy"} request as ${str(d.status) || "answered"}`;
     case "portal.individual_viewed": return `${who} opened one respondent's portal results${d.respondentId ? ` (${str(d.respondentId)})` : ""}`;
     case "portal.scores_rebuilt": return `${who} scored the completed responses again for the respondent portal${d.count !== undefined ? ` (${str(d.count)} scored)` : ""}`;
+    case "workspace.pattern_sharing": return `${who} switched sharing of settled import choices ${d.sharing ? "on" : "off"}${d.sharing ? ` (${str(d.votes ?? 0)} counted)` : ` (${str(d.withdrawn ?? 0)} withdrawn)`}`;
+    case "platform.pattern_decided": return `${who} ${d.action === "approve" ? "approved" : d.action === "reject" ? "rejected" : "retired"} the shared import pattern ${str(d.key)}${d.choice ? ` (${str(d.choice)})` : ""}`;
     case "privacy.erasure": return `${who} erased a respondent (by ${str(d.identifierKind).replace("_", " ")})${d.verified === false ? " — NOT fully verified" : ""}`;
     case "responses.purged": return `${who} permanently purged response data${d.count ? ` (${str(d.count)} rows)` : ""}`;
     case "survey.exported": return `${who} exported the survey${d.format ? ` as ${str(d.format).toUpperCase()}` : ""}`;
