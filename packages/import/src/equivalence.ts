@@ -288,10 +288,22 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
   } };
   encl(c.flow, []);
 
-  const add = (s: Omit<Scenario, "given">, e: CExpr) => {
+  const endOrder = new Map<string, number>();
+  const add = (s: Omit<Scenario, "given">, e: CExpr, avoid: CExpr[] = []) => {
     const f0 = drive(e, s.met);
     if (typeof f0 === "string") { out.push({ ...s, given: [], result: "not_testable", observed: f0 }); return; }
     let f: Force = f0;
+    /*
+     * 2026-12-31: a rule about how the interview ENDS is tested by a walk that has to get as far as the rule. In a
+     * screener the terminations before it end most walks first. So the scenario also gives the answers that keep
+     * every EARLIER termination from firing, when one set of answers can do both; when it cannot, the walk is as
+     * it was, and the verdict below says which rule ended it.
+     */
+    if (avoid.length) {
+      const not = (x: CExpr): CExpr => ({ t: "group", op: "not", children: [x] });
+      const steered = drive({ t: "group", op: "and", children: [s.met ? e : not(e), ...avoid.map(not)] }, true);
+      if (typeof steered !== "string") f = steered;
+    }
     if (ran >= max || Date.now() > deadline) { out.push({ ...s, given: f.given, result: "not_run", observed: ran >= max ? `more than ${max} scenarios — not run` : "the time budget for scenarios ran out — not run" }); return; }
     ran++;
     /* a scenario about one question stops once the walk is past it; one about how the interview ends runs to the end */
@@ -351,7 +363,22 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
      * stopped it and it is not this rule's own, the scenario says nothing about this rule: not testable, never a fail.
      */
     if (s.expect.end && s.expect.end.startsWith("not ") && s.endNode && w.end === s.expect.end.slice(4) && w.endNode && w.endNode !== s.endNode) {
+      /* ended by a rule placed AFTER this one: the walk went past this rule and it did not fire — which is what the scenario asks */
+      if (endOrder.has(w.endNode) && endOrder.has(s.endNode) && endOrder.get(w.endNode)! > endOrder.get(s.endNode)!) {
+        out.push({ ...s, given: f.given, result: "pass", observed: `did not fire: the interview went on and ended ${w.end} later, at ${w.endNode}` });
+        return;
+      }
       out.push({ ...s, given: f.given, result: "not_testable", observed: `the interview ended ${w.end} at another rule (${w.endNode}) before this one could be shown not to fire` });
+      return;
+    }
+    /* the mirror case (2026-12-31): "this termination MUST fire" passed whenever the interview ended that way — also when an earlier rule ended it and this one was never reached */
+    if (s.expect.end && !s.expect.end.startsWith("not ") && s.endNode && w.end === s.expect.end && w.endNode && w.endNode !== s.endNode) {
+      /* ended by a LATER rule: the walk passed this one with its condition met and it did not fire — a difference */
+      if (endOrder.has(w.endNode) && endOrder.has(s.endNode) && endOrder.get(w.endNode)! > endOrder.get(s.endNode)!) {
+        out.push({ ...s, given: f.given, result: "fail", observed: `did NOT fire: the interview went past it and ended ${w.end} later, at ${w.endNode}` });
+        return;
+      }
+      out.push({ ...s, given: f.given, result: "not_testable", observed: `the interview ended ${w.end} at another rule (${w.endNode}) before this one was reached` });
       return;
     }
     if (s.expect.end) { const ok = s.expect.end.startsWith("not ") ? w.end !== s.expect.end.slice(4) : w.end === s.expect.end; pass &&= ok; obs.push(`ended ${w.end}`); }
@@ -394,6 +421,15 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
       }
     });
   }
+  /* the terminations of the flow, in document order: a rule that ends the interview is tested with those before it kept from firing */
+  const endBranches: Extract<CFlow, { t: "branch" }>[] = [];
+  const collectEnds = (fs: CFlow[]) => { for (const f of fs) {
+    if (f.t === "branch" && !f.sourceId.startsWith("unused_") && f.children.some((x) => x.t === "end" && (x as Extract<CFlow, { t: "end" }>).status !== "complete")) endBranches.push(f);
+    if ("children" in f) collectEnds(f.children);
+  } };
+  collectEnds(c.flow);
+  /* each termination's end element → its place in the flow */
+  endBranches.forEach((b, i) => { const en = b.children.find((x) => x.t === "end") as Extract<CFlow, { t: "end" }> | undefined; if (en) endOrder.set(en.sourceId, i); });
   const branches = (fs: CFlow[]) => { for (const f of fs) {
     if (f.t === "branch" && !f.sourceId.startsWith("unused_")) {
       /* the first question a respondent SEES in the branch — a hidden one (a variable the survey sets, hHOMvideo) is never "shown" */
@@ -403,8 +439,9 @@ export function runScenarios(c: CanonicalSurvey, m: MapResult, opts: { max?: num
         add({ id: `branch:${f.sourceId}:met`, rule, kind: "branch", met: true, expect: { shown: first } }, f.when);
         add({ id: `branch:${f.sourceId}:not`, rule, kind: "branch", met: false, expect: { hidden: first } }, f.when);
       } else if (end && end.status !== "complete") {
-        add({ id: `branch:${f.sourceId}:met`, rule, kind: "branch", met: true, expect: { end: end.status } }, f.when);
-        add({ id: `branch:${f.sourceId}:not`, rule, kind: "branch", met: false, expect: { end: `not ${end.status}` }, endNode: end.sourceId }, f.when);
+        const earlier = endBranches.slice(0, endBranches.findIndex((b) => b.sourceId === f.sourceId)).map((b) => b.when);
+        add({ id: `branch:${f.sourceId}:met`, rule, kind: "branch", met: true, expect: { end: end.status }, endNode: end.sourceId }, f.when, earlier);
+        add({ id: `branch:${f.sourceId}:not`, rule, kind: "branch", met: false, expect: { end: `not ${end.status}` }, endNode: end.sourceId }, f.when, earlier);
       }
     }
     if ("children" in f) branches(f.children);
