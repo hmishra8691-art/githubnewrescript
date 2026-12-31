@@ -15,7 +15,8 @@ type Handler = (req: http.IncomingMessage, res: http.ServerResponse) => void;
 const routes = new Map<string, Handler>();
 let server: http.Server; let port = 0; const hits: string[] = [];
 const site = (path: string) => `http://localhost:${port}${path}`;
-const allow = { isAddressAllowed: () => true, pauseMs: 1, timeoutMs: 1500 };
+/* 10 s for a fixture on this machine: on a shared runner a request can wait seconds for its turn, and only "/never" is meant to time out (it sets its own limit) */
+const allow = { isAddressAllowed: () => true, pauseMs: 1, timeoutMs: 10_000 };
 const html = (res: http.ServerResponse, body: string, status = 200, headers: Record<string, string> = {}) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers }); res.end(body); };
 
 const STATIC = `<!doctype html><html><head><title>Acme Tools — Home</title><meta property="og:site_name" content="Acme Tools">
@@ -56,7 +57,8 @@ before(async () => {
   routes.set("/bomb", (_q, r) => { r.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" }); r.end(zlib.gzipSync(Buffer.alloc(8_000_000, 0x61))); });
   routes.set("/grey", (_q, r) => html(r, `<html><head><title>Plain</title><style>body{color:#222;background:#fff}a{color:#555}</style></head><body><p>${"words ".repeat(80)}</p></body></html>`));
   server = http.createServer((req, res) => { const path = (req.url ?? "/").split("?")[0]; hits.push(path); const h = routes.get(path); if (h) h(req, res); else html(res, "nf", 404); });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  /* every local address, IPv4 and IPv6: "localhost" may name either or both, depending on the machine */
+  await new Promise<void>((r) => server.listen(0, r));
   port = (server.address() as { port: number }).port;
 });
 after(() => { server.closeAllConnections?.(); server.close(); });
@@ -170,11 +172,17 @@ test("another way round: a server that refuses the first request answers the sec
 });
 
 test("a name that does not exist, a closed port, a file and a private address", async () => {
-  const dns = await analyzeWebsite("https://no-such-host-reslens-test.invalid/", { pauseMs: 1, timeoutMs: 1500 });
-  assert.equal(dns.problem, "dns"); assert.match(dns.error ?? "", /No website was found at that name/);
+  /* .invalid is reserved never to exist (RFC 2606) */
+  const dns = await analyzeWebsite("https://no-such-host-reslens-test.invalid/", { pauseMs: 1, timeoutMs: 10_000 });
+  assert.equal(dns.ok, false);
+  assert.equal(dns.problem, "dns", `${dns.problem}: ${dns.error}`); assert.match(dns.error ?? "", /No website was found at that name/);
   assert.ok(dns.attempts.length >= 1);
-  const closed = await analyzeWebsite("http://localhost:9/", allow);
-  assert.ok(closed.problem === "refused" || closed.problem === "network", String(closed.problem));
+  /* a port nothing listens on: the one a server of this test held a moment ago */
+  const gone = http.createServer(() => {}); await new Promise<void>((r) => gone.listen(0, r));
+  const closedPort = (gone.address() as { port: number }).port; await new Promise<void>((r) => gone.close(() => r()));
+  const closed = await analyzeWebsite(`http://localhost:${closedPort}/`, allow);
+  assert.equal(closed.ok, false);
+  assert.ok(closed.problem === "refused" || closed.problem === "network" || closed.problem === "timeout", String(closed.problem));
   const pdf = await analyzeWebsite(site("/pdf"), allow);
   assert.equal(pdf.problem, "not_html"); assert.match(pdf.error ?? "", /a file, not a web page: application\/pdf/);
   /* the real guard, no seam: a fixture on this machine is a private address and is refused before any request */

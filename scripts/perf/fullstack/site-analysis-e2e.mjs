@@ -38,7 +38,7 @@ const hits = [];
 const CSS = `:root{--brand:#0b6e4f}body{font-family:"Work Sans",system-ui,sans-serif}.btn{border-radius:8px;background:#0b6e4f;color:#fff}a{color:#0b6e4f}.nav{background:#0b6e4f}.badge{background:#f4a259}`;
 const PAGE = `<!doctype html><html><head><title>Acme Tools — Home</title><meta property="og:site_name" content="Acme Tools"><link rel="stylesheet" href="/site.css"></head><body><h1>Tools that last</h1><p>${"Plenty of words here. ".repeat(20)}</p><a class="btn" href="/buy">Buy</a></body></html>`;
 const fixture = http.createServer((req, res) => { hits.push(req.url); if (req.url === "/site.css") { res.writeHead(200, { "content-type": "text/css" }); res.end(CSS); } else if (req.url === "/guarded") { res.writeHead(403, { "content-type": "text/html", "cf-mitigated": "challenge", server: "cloudflare" }); res.end("<title>Just a moment...</title>"); } else { res.writeHead(200, { "content-type": "text/html" }); res.end(PAGE); } });
-await new Promise((r) => fixture.listen(0, "127.0.0.1", r));
+await new Promise((r) => fixture.listen(0, r));
 const port = fixture.address().port;
 
 console.log("\nA — the route");
