@@ -80,3 +80,36 @@ test("scenarios are bounded: a count limit and a time budget, the rest reported 
   const rb = readByOthers(a.result!.def!);
   assert.equal(rb.size, 30);
 });
+
+test("terminations are judged by WHICH rule ended the interview: ended later means this one held, ended earlier means it was not tested (2026-12-31)", async () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<survey name="Three terminations" alt="Three terminations" state="testing">
+<radio label="Q1"><title>First</title><row label="r1">Stay</row><row label="r2">Leave</row></radio>
+<suspend/>
+<term label="T1" cond="Q1.r2">Left at one</term>
+<radio label="Q2"><title>Second</title><row label="r1">Stay</row><row label="r2">Leave</row></radio>
+<suspend/>
+<term label="T2" cond="Q2.r2">Left at two</term>
+<radio label="Q3"><title>Third</title><row label="r1">One</row><row label="r2">Two</row></radio>
+<suspend/>
+<term label="T3" cond="Q3.r1 or Q3.r2">Everyone leaves at three</term>
+<radio label="Q4"><title>Never reached</title><row label="r1">A</row><row label="r2">B</row></radio>
+</survey>`;
+  const a = await analyzeImport(new TextEncoder().encode(xml), "three.xml", { surveyId: "s", uid });
+  assert.ok(a.canonical && a.result, "the file is read");
+  const r = runScenarios(a.canonical!, a.result!, { max: 50, budgetMs: 60_000 });
+  const by = new Map(r.scenarios.map((s) => [s.id, s]));
+  /* T1 and T2 must not fire for a respondent who stays: the walk goes on and is ended by T3, which is placed later */
+  for (const id of ["branch:T1:not", "branch:T2:not"]) {
+    const s = by.get(id)!;
+    assert.equal(s.result, "pass", `${id}: ${s.observed}`);
+    assert.match(s.observed, /did not fire: the interview went on and ended screened later, at T3_end/);
+  }
+  /* T2 must fire: the scenario also keeps T1 from firing, so the walk reaches T2 and it is T2 that ends it */
+  assert.equal(by.get("branch:T2:met")!.result, "pass", by.get("branch:T2:met")!.observed);
+  assert.equal(by.get("branch:T1:met")!.result, "pass");
+  assert.equal(r.failed, 0, r.scenarios.filter((s) => s.result === "fail").map((s) => `${s.id}: ${s.observed}`).join(" | "));
+  /* the walk names the end element that stopped it */
+  const w = walkSurvey(a.result!.def!, "deepest", 7, {});
+  assert.match(String(w.endNode), /^T[123]_end$/);
+});
