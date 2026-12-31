@@ -210,7 +210,9 @@ and read the host's logs for `[rescript:csp]`. If a legitimate source is blocked
 
 **Erasure, proved against a real database.** `scripts/perf/fullstack/security-e2e.mjs` erases a respondent
 through the real route and then searches every table for the response, the session, the invitation and the
-address. Run it after any change to responses, invitations or the tables beside them.
+address. It plants a row in each of the seven tables the erasure clears and exercises the request ceiling of all
+three apps (set `INTERVIEWS_URL` for the third). Run it after any change to responses, invitations or the tables
+beside them. It uploads no media: the storage side of an erasure is not covered.
 
 **An independent penetration test** has not been done and cannot be done from inside. What to give a tester:
 the three apps on staging, a workspace administrator and an ordinary member account, a live survey link, the

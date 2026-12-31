@@ -3819,6 +3819,39 @@ terminations were right all along.
   piped text (93.8%), four unresolved references and one file that does not pass the publish check are unchanged.
 - No unit test was added for the walk's end element or the new verdict; the corpus measurement is the evidence.
 
+## What could still be done from here in phases 3, 4 and 5 (31 December, 0412)
+
+**Import scenarios (phase 5).** Terminations are now judged by WHICH rule ended the interview and where it sits.
+A scenario that a termination must not fire passes when the walk went past it and was ended by a LATER rule; a
+scenario that a termination must fire is no longer a pass merely because the interview ended that way — when an
+earlier rule ended it, the scenario is not testable, and when a later one did, it is a difference. Each such
+scenario is also given the answers that keep the earlier terminations from firing, where one set of answers can.
+On the corpus: 279 identical, 1 different, 139 not testable (0411: 280, 1, 138). The totals barely move and the
+contents do: thirteen scenarios in one file became real passes, and fourteen in another, which had been passing
+only because some termination fired, are no longer counted as proven.
+
+**Erasure, end to end (phase 3).** The test now plants a row in every table the erasure clears — quota_holds,
+balance_claims, participation_ledger, listfill_allocations, response_reviews, response_edits, mail_deliveries —
+and all seven are removed, with nothing left anywhere in the database. The Interviews app's request ceiling is
+exercised too (413 to 11 MB).
+
+**Not done / limits — and why each stops here.**
+- Penetration test (phase 3): needs an independent tester.
+- The Studio's content policy switch (phase 3): needs a period of real use on staging, then a person's decision.
+- Real-model evaluation (phase 4): needs a provider key as a repository secret.
+- A larger import corpus with Word, PDF and Excel sources (phase 5): needs files that may be used. None were added.
+- The remaining import gaps are limits of the product, not slips of the importer, and each needs its own design:
+  question order randomised inside a page; a source's fraud-service option; a "consecutive" validation; a
+  reference to a question the source file no longer has. The one corpus file that fails the publish check does so
+  because its own quota has cells with a limit of zero.
+- 139 of 419 scenarios are still not testable. The largest groups: conditions that are not an answer chosen or
+  not chosen (22), values the survey works out again on later pages (20), rules whose two parts need different
+  answers to one question (20), constant conditions (14).
+- Fraud detection is unchanged from 0411 at 73%; the target is 90%.
+- The storage side of an erasure (uploaded media) is still unproven: the test uploads none.
+- The seven policy-helper functions, the four accepted dependency advisories and the security contact address
+  are unchanged.
+
 Tests:
 - Qualtrics scripts: `qualtricsRuntime.test.ts` (9); `scripts/qsf-script-runtime-test.mjs` (7 checks in the real runtime preview, in a browser). Import 223 pass, Studio 1,393 pass.
 - QSF corpus: `qsfGridLogic.test.ts` (6, each imported condition run in the engine). Import 214 pass, Studio 1,393 pass. 134 real files: all import; engine-level check as in docs/QSF-CORPUS-2026-12-08.md §2a.
@@ -3983,3 +4016,5 @@ Security (0409): storage 122 pass (5 new, body ceiling). Studio 1,561 pass (4 ne
 AI quality (0410): analytics 1,159 pass (1 new: the five falsehoods refused and seven true forms kept); the claims evaluation set 11 of 11. Engine 3,316; bench 14; Studio 1,563 (2 new for the fingerprint). `pnpm bench`: 13 of 15 measured, no regression against the previous baseline, then kept as the baseline; narrative gate 66 of 66 falsified refused (61 of 66 before the fixes), 12 of 12 true kept. `pnpm eval:ai` on the scripted provider: 67 of 67, fingerprint printed. Studio type-check clean; programming-audit 59/59; `pnpm audit:code` exit 0; public docs current. Not run: any model; the browser suites (no respondent or Studio screen changed); the other packages' unit suites.
 
 Import and data quality, first part (0411): quality 185 pass (1 new: the farm is sent to review and not excluded; a common phone model at five addresses, an office of five devices and two people on one tablet do not fire). Schema 25, import 249, bench 14, Studio 1,563; Studio type-check clean. `pnpm bench` kept as the baseline with no regression: attacks detected 73.3% (63.3%), real people wrongly excluded 0%, sent to review 8.8%; import behaviour 99.6% of 281 testable scenarios (419 built, 138 not testable). programming-audit 59/59; `pnpm audit:code` exit 0; public docs current. Not run: the browser suites, the runtime's unit tests, any real response data.
+
+Remaining items (0412): import 250 pass (1 new: three terminations in order — "must not fire" passes when a later rule ended the walk, "must fire" passes with the earlier rule steered around, no difference reported, and the walk names its end element). Corpus through the scenario runner: 279 identical, 1 different, 139 not testable. `security-e2e.mjs` 11 checks on local Postgres 16 with all seven tables planted and cleared and the Interviews app answering 413. `pnpm bench` kept as the baseline, no regression; bench 14; `pnpm audit:code` exit 0. Not run: the other packages' unit suites, the browser suites.

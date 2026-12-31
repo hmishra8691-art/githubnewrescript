@@ -31,7 +31,9 @@ const planted = [];
 const plant = async (label, sql, params) => { try { await db.query(sql, params); planted.push(label); } catch (e) { console.log(`      could not plant ${label}: ${e.message.slice(0, 120)}`); } };
 const proj = (await q("insert into public.recruitment_projects (customer_id, survey_id, required_completes, budget_amount) values ($1, $2, 10, 0) returning id", [cust, seed.surveyId]).catch((e) => { console.log("      no recruitment project:", e.message.slice(0, 120)); return [{}]; }))[0].id;
 if (proj) await plant("quota_holds", "insert into public.quota_holds (session_id, recruitment_project_id) values ($1, $2)", [session, proj]);
-await plant("balance_claims", "insert into public.balance_claims (survey_id, balance_key, session_id, arms) values ($1, 'k', $2, '{}')", [seed.surveyId, session]);
+await plant("balance_claims", "insert into public.balance_claims (survey_id, balance_key, session_id, arms) values ($1, 'k', $2, '{a}')", [seed.surveyId, session]);
+const trust = (await q("insert into public.respondent_trust_ids (customer_id, trust_id) values ($1, $2) returning id", [cust, `rtid_${randomUUID().replace(/-/g, "").slice(0, 24)}`]).catch((e) => { console.log("      no trust id:", e.message.slice(0, 120)); return [{}]; }))[0].id;
+if (trust) await plant("participation_ledger", "insert into public.participation_ledger (customer_id, survey_id, trust_id, response_id) values ($1, $2, $3, $4)", [cust, seed.surveyId, trust, respId]);
 await plant("listfill_allocations", "insert into public.listfill_allocations (survey_id, session_id, list_fill_id, slot, option_code) values ($1, $2, 'lf', 1, '1')", [seed.surveyId, session]);
 await plant("response_reviews", "insert into public.response_reviews (response_id, survey_id, decision) values ($1, $2, 'KEEP')", [respId, seed.surveyId]);
 await plant("response_edits", "insert into public.response_edits (response_id, survey_id, action) values ($1, $2, 'edit')", [respId, seed.surveyId]);
@@ -69,7 +71,8 @@ const other = await call(STUDIO, "GET", `/api/surveys/${seed.surveyId}`); assert
 await q("delete from public.request_rate_events where bucket like 'work.%'");
 
 /* 3 — body ceiling */
-for (const [name, base, path] of [["Studio", STUDIO, `/api/surveys/${seed.surveyId}/draft`], ["respondent app", RUNTIME, "/api/session/save"]]) {
+const INTERVIEWS = process.env.INTERVIEWS_URL ?? "";
+for (const [name, base, path] of [["Studio", STUDIO, `/api/surveys/${seed.surveyId}/draft`], ["respondent app", RUNTIME, "/api/session/save"], ...(INTERVIEWS ? [["Interviews app", INTERVIEWS, "/api/health"]] : [])]) {
   const big = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", cookie: `rescript_session=${sid}` }, body: "x".repeat(11 * 1024 * 1024) });
   assert.equal(big.status, 413, `${name}: ${big.status}`); assert.equal((await big.json()).code, "body_too_large");
   const small = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", cookie: `rescript_session=${sid}` }, body: "{}" }); assert.notEqual(small.status, 413);
