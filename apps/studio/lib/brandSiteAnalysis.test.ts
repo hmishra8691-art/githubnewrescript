@@ -138,6 +138,22 @@ test("a slow site is waited for; one that never answers is a timeout, said as on
   assert.match(never.error ?? "", /did not answer within the time allowed/);
 });
 
+test("a name with two addresses: the second is used when the first cannot be connected to, and when both fail the FIRST failure is reported", async () => {
+  /* the fixture is reachable on 127.0.0.1; 127.0.0.2 port-for-port has nothing listening on most machines, and a made-up closed port stands in where it does */
+  const only4 = http.createServer((q, r) => { if (q.url === "/never") return; r.writeHead(200, { "content-type": "text/html" }); r.end(STATIC); });
+  await new Promise<void>((r) => only4.listen(0, "127.0.0.1", r));
+  const p4 = (only4.address() as { port: number }).port;
+  try {
+    /* ::1 first: nothing listens there on this port (refused), or the machine has no IPv6 at all (the connect throws) — either way the next address answers */
+    const viaSecond = await fetchHtmlSafely(`http://two-addresses.test:${p4}/`, { isAddressAllowed: () => true, addresses: ["::1", "127.0.0.1"], timeoutMs: 5_000 });
+    assert.match(viaSecond.html, /Tools that last/);
+    /* 127.0.0.1 first never answers (timeout); ::1 is refused: the report is the timeout, not the refusal */
+    await assert.rejects(fetchHtmlSafely(`http://two-addresses.test:${p4}/never`, { isAddressAllowed: () => true, addresses: ["127.0.0.1", "::1"], timeoutMs: 400 }), (e: unknown) => { assert.ok(e instanceof ScrapeError); assert.equal((e as ScrapeError).code, "timeout", (e as ScrapeError).message); return true; });
+    /* the seam needs the other seam: without isAddressAllowed it is ignored, and the made-up name is looked up (and does not exist) */
+    await assert.rejects(fetchHtmlSafely(`http://two-addresses-reslens.invalid:${p4}/`, { addresses: ["127.0.0.1"], timeoutMs: 5_000 }), (e: unknown) => { assert.ok(e instanceof ScrapeError); assert.notEqual((e as ScrapeError).code, "timeout"); return true; });
+  } finally { only4.closeAllConnections?.(); only4.close(); }
+});
+
 test("a bot check is named and not attempted again; a 200 that is only the check is recognised too", async () => {
   const before2 = hits.filter((h) => h === "/cloudflare").length;
   const r = await analyzeWebsite(site("/cloudflare"), allow);
