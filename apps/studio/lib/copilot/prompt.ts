@@ -537,6 +537,8 @@ export function copilotUserPrompt(input: {
   memory?: TurnMemory;
   research?: string;
   deterministicFindings?: string[];
+  /** 2027-01-01: the computed phone-and-upload facts for this survey (mobileGuide.mobileBlock) — sent when the request is about phones or uploads */
+  mobile?: string;
   selected?: string | null;
   /** S2b: the selected question's variant id — an interactive variant sends the variant catalogue guide */
   selectedVariant?: string | null;
@@ -607,6 +609,7 @@ export function copilotUserPrompt(input: {
   if (input.memory?.history.length) parts.push(`RECENT TURNS:\n${input.memory.history.slice(-6).map((h) => `${h.role === "user" ? "Researcher" : "Copilot"}: ${h.text.slice(0, 500)}`).join("\n")}`);
   if (input.research) parts.push(`RESEARCH MATERIAL (only the passages this request needs; cite by id):\n${input.research}`);
   if (input.deterministicFindings?.length) parts.push(`THE ENGINE'S OWN CHECKS ALREADY FOUND (do not repeat these; add what only a reader of meaning would find — research alignment, hypothesis coverage, wording, bias, sequencing, analysis limits):\n${input.deterministicFindings.map((f) => `- ${f}`).join("\n")}`);
+  if (input.mobile) parts.push(input.mobile);
   if (input.selected) parts.push(`Selected in the Studio: ${input.selected}`);
   /* the plan stage writes no actions: the action guides (up to ~40k characters for a brief that names everything) are for the items, not the plan */
   if (!input.planOnly) {

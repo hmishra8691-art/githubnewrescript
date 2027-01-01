@@ -120,6 +120,8 @@ const RUNTIME_CREDENTIALS = {
   "session/listfill/route.ts": { by: "the session id", evidence: /sessionId/ },
   "session/media/confirm/route.ts": { by: "the session id and the ticket it was issued", evidence: /sessionId/ },
   "session/media/parts/route.ts": { by: "the session id and the ticket it was issued", evidence: /sessionId/ },
+  /* 2027-01-01: the session (read from the x-upload-context header by sessionForMedia) and a media row that session opened */
+  "session/media/relay/route.ts": { by: "the session id and the ticket it was issued", evidence: /sessionForMedia[\s\S]*session_id !== gate\.row\.sessionId/ },
   "session/media/ticket/route.ts": { by: "the session id; issues a signed ticket", evidence: /sessionId|signed/ },
   "session/media/transcript/route.ts": { by: "the session id (gateFor)", evidence: /gateFor\(/ },
   "session/probe/route.ts": { by: "the session id (aiSession)", evidence: /aiSession/ },

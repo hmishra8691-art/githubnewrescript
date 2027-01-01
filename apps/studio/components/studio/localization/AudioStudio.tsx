@@ -65,6 +65,7 @@ export function AudioStudio({ focusKey, onFocused }: { focusKey?: string | null;
           begin: `/api/surveys/${s.surveyDbId}/media/ticket`,
           parts: `/api/surveys/${s.surveyDbId}/media/parts`,
           complete: `/api/surveys/${s.surveyDbId}/media/confirm`,
+          relay: `/api/surveys/${s.surveyDbId}/media/relay`,
         },
         mimeType: blob.type || "audio/webm", estimatedBytes: blob.size,
         beginExtra: { kind: "localization_audio", questionId: el.questionId ?? el.key, fileName: name },

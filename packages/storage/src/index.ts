@@ -17,3 +17,4 @@ export * from "./r2.js";
 export * from "./memory.js";
 export * from "./upload.js";
 export * from "./completion.js";
+export * from "./corsProbe.js";

@@ -44,11 +44,18 @@ export function AssetsPanel() {
   const [progress, setProgress] = React.useState<{ file: string; p: UploadProgress } | null>(null);
   const [dragging, setDragging] = React.useState(false);
   const [notice, setNotice] = React.useState<string | null>(null);
+  /* files that did not upload, kept so "Try again" does not mean finding them again */
+  const [failed, setFailed] = React.useState<File[]>([]);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
 
-  const load = React.useCallback(async () => {
+  /*
+   * `keepError`: the list is re-read after every upload, and re-reading used to clear the message first — so an
+   * upload that failed showed its reason for the length of one request and then nothing at all. A failed upload
+   * looked exactly like a button that does nothing (2027-01-01).
+   */
+  const load = React.useCallback(async (keepError = false) => {
     if (!canUse) { setAssets([]); return; }
-    setError(null);
+    if (!keepError) setError(null);
     try { setAssets(await fetchAssets(s.surveyDbId)); } catch (e) { setError((e as Error).message); setAssets([]); }
   }, [s.surveyDbId, canUse]);
   React.useEffect(() => { void load(); }, [load]);
@@ -56,17 +63,26 @@ export function AssetsPanel() {
   const upload = async (files: FileList | File[]) => {
     const list = Array.from(files);
     if (!list.length) return;
-    setError(null);
-    let reused = 0;
+    setError(null); setNotice(null); setFailed([]);
+    let reused = 0, stored = 0;
+    const notSent: File[] = [];
+    let firstError: string | null = null;
+    /* every file gets its turn: one that fails no longer drops the ones behind it */
     for (const f of list) {
       const out = await uploadAsset(s.surveyDbId, f, { onProgress: (p) => setProgress({ file: f.name, p }) });
-      if (!out.ok) { setError(`${f.name}: ${out.error}`); break; }
-      if (out.duplicate) reused++;
+      if (!out.ok) { notSent.push(f); firstError ??= `${f.name}: ${out.error}`; continue; }
+      if (out.duplicate) reused++; else stored++;
     }
     setProgress(null);
     if (fileRef.current) fileRef.current.value = "";
-    if (reused) setNotice(`${reused === 1 ? "One file was" : `${reused} files were`} already in the library — reused, not stored again.`);
-    await load();
+    if (firstError) setError(notSent.length > 1 ? `${firstError} (and ${notSent.length - 1} more not uploaded)` : firstError);
+    setFailed(notSent);
+    const said = [
+      stored ? `${stored === 1 ? "1 file" : `${stored} files`} uploaded.` : "",
+      reused ? `${reused === 1 ? "One file was" : `${reused} files were`} already in the library — reused, not stored again.` : "",
+    ].filter(Boolean).join(" ");
+    if (said) setNotice(said);
+    await load(!!firstError);
   };
 
   const visible = (assets ?? []).filter((a) => {
@@ -104,7 +120,14 @@ export function AssetsPanel() {
         <div className="asset-progress" data-testid="assets-progress" title={progress.file}><div style={{ width: `${Math.round(progress.p.fraction * 100)}%` }} /></div>
       )}
       {!canUse && <div className="chip warn">Save the survey first — the library belongs to a saved survey.</div>}
-      {error && <div className="chip warn" data-testid="assets-error">⚠ {error}</div>}
+      {error && (
+        <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <div className="chip warn" data-testid="assets-error" role="alert" style={{ whiteSpace: "normal", height: "auto" }}>⚠ {error}</div>
+          {failed.length > 0 && !progress && (
+            <button type="button" className="btn small" data-testid="assets-retry" onClick={() => void upload(failed)}>Try again</button>
+          )}
+        </div>
+      )}
       {notice && <div className="chip" data-testid="assets-notice" onClick={() => setNotice(null)} style={{ cursor: "pointer" }}>{notice} ×</div>}
 
       <div className="row" style={{ gap: 6, margin: "10px 0", flexWrap: "wrap", alignItems: "center" }}>

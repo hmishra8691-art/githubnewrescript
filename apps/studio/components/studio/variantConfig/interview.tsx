@@ -337,6 +337,7 @@ function VideoRecorder({ q, patchSettings }: VariantSettingsProps) {
         begin: `/api/surveys/${s.surveyDbId}/media/ticket`,
         parts: `/api/surveys/${s.surveyDbId}/media/parts`,
         complete: `/api/surveys/${s.surveyDbId}/media/confirm`,
+        relay: `/api/surveys/${s.surveyDbId}/media/relay`,
       },
       mimeType: blob.type || "application/octet-stream",
       estimatedBytes: blob.size,

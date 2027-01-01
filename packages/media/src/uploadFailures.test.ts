@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { confirmUpload, beginUpload, resetBucketCache, MediaError } from "./store.js";
+import { confirmUpload, beginUpload, relayUpload, resetBucketCache, sniffImage, MediaError } from "./store.js";
 import { mediaStores, supabaseObjectStore, type ObjectStore, type SupabaseStorageLike } from "./objectStore.js";
 import { stub } from "./store.test.js";
 
@@ -172,4 +172,129 @@ test("an object that truly is not there is still absent, however many pages", as
   assert.equal(await store.head("rescript-assets", "sv-1/question/file-9999.png"), null);
   const exact = await store.head("rescript-assets", "sv-1/question/file-14.png");
   assert.ok(exact, "and an exact name is matched exactly, not by prefix collision");
+});
+
+/* ============================================ the day the address changed (2027-01-01) */
+
+/*
+ * Fifteen image uploads failed in a row in production, each recorded as "the object was not found in storage" and
+ * each answered with "Try the upload again". The product had moved to a new address that the bucket's CORS policy
+ * did not list, so no browser on it could send anything. Two things are held here: the row and the reply now say
+ * that, and a small file can be carried by the application instead.
+ */
+
+/** An object store that works, kept in a map, and is named like the production one. */
+function workingStore(objects = new Map<string, Uint8Array>()): ObjectStore & { objects: Map<string, Uint8Array> } {
+  const k = (b: string, p: string) => `${b}/${p}`;
+  return {
+    objects,
+    name: "cloudflare-r2",
+    multipart: true,
+    async ceiling(_b: string, wanted: number) { return wanted; },
+    async grantUpload(_b: string, _p: string, o: { bytes?: number | null }) {
+      return (o.bytes ?? 0) > 16 * 1024 * 1024
+        ? { kind: "multipart", uploadId: "mp-1", partBytes: 8 * 1024 * 1024, partCount: 3, parts: [] }
+        : { kind: "single", url: "https://store.test/signed" };
+    },
+    async resumeUpload() { return { uploaded: [], parts: [], partBytes: 0, partCount: 1 }; },
+    async completeUpload() { throw new Error("not used"); },
+    async abortUpload() { /* nothing */ },
+    async head(b: string, p: string) { const o = objects.get(k(b, p)); return o ? { size: o.length, contentType: null, etag: "e1" } : null; },
+    async signDownload() { return "https://store.test/read"; },
+    async read(b: string, p: string) { return objects.get(k(b, p))!; },
+    async remove() { return { removed: [], failed: [] }; },
+    async put(b: string, p: string, bytes: Uint8Array) {
+      if (objects.has(k(b, p))) throw new Error("An object already exists at that key.");
+      objects.set(k(b, p), bytes); return { size: bytes.length, contentType: null, etag: "e1" };
+    },
+    async copy() { throw new Error("not used"); },
+  } as unknown as ObjectStore & { objects: Map<string, Uint8Array> };
+}
+
+const PNG = (n: number) => { const b = new Uint8Array(n); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]); return b; };
+
+test("a missing object from an address the bucket does not list: the row and the reply name the setting", async () => {
+  resetBucketCache();
+  const s = stub({ stores: mediaStores(workingStore()) });
+  const ticket = await beginUpload(s.db, BEGIN);
+  const asked: string[] = [];
+  await assert.rejects(
+    () => confirmUpload(s.db, ticket.mediaId, {
+      origin: "https://studio.example.ai",
+      probe: async (url, origin) => { asked.push(`${url} ${origin}`); return { allowed: false, detail: `the bucket's CORS policy does not list ${origin}` }; },
+    }),
+    (e: MediaError) => e.status === 409 && /CORS policy does not list this address/.test(e.message) && /studio\.example\.ai/.test(e.message) && !/Try the upload again/.test(e.message),
+  );
+  assert.deepEqual(asked, ["https://store.test/signed https://studio.example.ai"]);
+  const row = s.rows.get(ticket.mediaId)!;
+  assert.equal(row.status, "failed");
+  assert.match(String(row.error), /not found in storage — the bucket's CORS policy does not list https:\/\/studio\.example\.ai/);
+});
+
+test("…and when the store allows the address, or cannot be asked, nothing is claimed", async () => {
+  resetBucketCache();
+  for (const [allowed, detail] of [[true, "the bucket's CORS policy allows it"], [null, "the store could not be asked (timeout)"]] as const) {
+    const s = stub({ stores: mediaStores(workingStore()) });
+    const ticket = await beginUpload(s.db, BEGIN);
+    await assert.rejects(
+      () => confirmUpload(s.db, ticket.mediaId, { origin: "https://studio.example.ai", probe: async () => ({ allowed, detail }) }),
+      (e: MediaError) => e.status === 409 && /did not reach storage\. Try the upload again/.test(e.message),
+    );
+    assert.match(String(s.rows.get(ticket.mediaId)!.error), /^the object was not found in storage \(/);
+  }
+  /* no origin given (a server-to-server caller): the store is not asked at all */
+  const s = stub({ stores: mediaStores(workingStore()) });
+  const ticket = await beginUpload(s.db, BEGIN);
+  await assert.rejects(() => confirmUpload(s.db, ticket.mediaId, { probe: async () => { throw new Error("must not be asked"); } }));
+  assert.equal(s.rows.get(ticket.mediaId)!.error, "the object was not found in storage");
+});
+
+test("the application carries a small file: written once, then confirmed by asking the store like any other", async () => {
+  resetBucketCache();
+  const store = workingStore();
+  const s = stub({ stores: mediaStores(store) });
+  const ticket = await beginUpload(s.db, BEGIN);
+  const file = PNG(BEGIN.bytes);
+  const out = await relayUpload(s.db, ticket.mediaId, file);
+  assert.equal(out.bytes, BEGIN.bytes);
+  assert.equal(store.objects.size, 1);
+  assert.equal(s.rows.get(ticket.mediaId)!.status, "pending", "relaying does not mark it stored; confirming does");
+  /* an answer that was lost and a second try: the same bytes are there, and that is success, not a second object */
+  assert.equal((await relayUpload(s.db, ticket.mediaId, file)).bytes, BEGIN.bytes);
+  assert.equal(store.objects.size, 1);
+  const stored = await confirmUpload(s.db, ticket.mediaId, { bytes: BEGIN.bytes });
+  assert.equal(stored.bytes, BEGIN.bytes);
+  assert.equal(s.rows.get(ticket.mediaId)!.status, "stored");
+});
+
+test("what the relay refuses: the wrong size, too large, not an image, an upload in parts, an unknown id", async () => {
+  resetBucketCache();
+  const store = workingStore();
+  const s = stub({ stores: mediaStores(store) });
+  const ticket = await beginUpload(s.db, BEGIN);
+  await assert.rejects(() => relayUpload(s.db, ticket.mediaId, PNG(BEGIN.bytes + 1)), (e: MediaError) => e.status === 400 && /was opened for 483940/.test(e.message));
+  await assert.rejects(() => relayUpload(s.db, ticket.mediaId, new Uint8Array(0)), (e: MediaError) => e.status === 400);
+  const notImage = new Uint8Array(BEGIN.bytes); notImage.set([0x4d, 0x5a, 0x90, 0x00]);   // an executable named logo.png
+  await assert.rejects(() => relayUpload(s.db, ticket.mediaId, notImage), (e: MediaError) => e.status === 415 && /not an image/.test(e.message));
+  await assert.rejects(() => relayUpload(s.db, "media_objects-999", PNG(10)), (e: MediaError) => e.status === 404);
+  assert.equal(store.objects.size, 0, "nothing refused was written");
+
+  const big = await beginUpload(s.db, { ...BEGIN, fileName: "big.png", bytes: 5 * 1024 * 1024, clientToken: "b" });
+  await assert.rejects(() => relayUpload(s.db, big.mediaId, PNG(5 * 1024 * 1024)), (e: MediaError) => e.status === 413 && /at most 4 MB/.test(e.message));
+  const parts = await beginUpload(s.db, { ...BEGIN, fileName: "film.mp4", mimeType: "video/mp4", bytes: 40 * 1024 * 1024, clientToken: "c" });
+  await assert.rejects(() => relayUpload(s.db, parts.mediaId, PNG(1024)), (e: MediaError) => e.status === 409 && /in parts/.test(e.message));
+});
+
+test("an image is known by its first bytes, not by its name", () => {
+  const bytes = (...v: number[]) => { const b = new Uint8Array(32); b.set(v); return b; };
+  assert.equal(sniffImage(PNG(32)), "png");
+  assert.equal(sniffImage(bytes(0xff, 0xd8, 0xff, 0xe0)), "jpeg");
+  assert.equal(sniffImage(new TextEncoder().encode("GIF89a.............")), "gif");
+  assert.equal(sniffImage(new TextEncoder().encode("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ")), "webp");
+  assert.equal(sniffImage(new TextEncoder().encode("\u0000\u0000\u0000\u0020ftypavif....")), "avif");
+  assert.equal(sniffImage(new TextEncoder().encode("\u0000\u0000\u0000\u0020ftypheic....")), "heic");
+  assert.equal(sniffImage(new TextEncoder().encode('<?xml version="1.0"?>\n<!-- logo -->\n<svg xmlns="http://www.w3.org/2000/svg"/>')), "svg");
+  assert.equal(sniffImage(new TextEncoder().encode("<html><script>alert(1)</script></html>")), null);
+  assert.equal(sniffImage(new TextEncoder().encode("%PDF-1.7 ....")), null);
+  assert.equal(sniffImage(new Uint8Array(0)), null);
 });

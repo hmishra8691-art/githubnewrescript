@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { surveyDb } from "@/lib/db";
+import { mobileBlock, mobileIntent, uploadHealthOf, type UploadHealth } from "@/lib/copilot/mobileGuide";
 import { createHash } from "node:crypto";
 import { SurveyDefinition } from "@rescript/schema";
 import { aiConfigured, aiProviderName, completeJson, embedTexts, aiEmbeddingsModelName, isAiReplyError, isProviderError, capacityNotice, ProviderError, type ProviderErrorKind, type ProviderEvent } from "@rescript/ai";
@@ -439,11 +440,29 @@ async function turn(req: NextRequest, authed: Awaited<ReturnType<typeof requireU
   if (provenance.flagged && !stableExtra.includes(UNTRUSTED_DATA_RULE)) stableExtra.push(UNTRUSTED_DATA_RULE);
   const guard = <R extends NonNullable<ReturnType<typeof coerceCopilotReply>>>(r: R | null): R | null => (r ? gateReply(r, def, provenance, { allowUrls: themeImageUrl ?? [] }).reply : r);
   const deterministic = mode === "review" ? reviewSurvey(def) : null;
+  /*
+   * 2027-01-01 — A REQUEST ABOUT PHONES OR FAILING UPLOADS carries facts, not the model's idea of them: how the
+   * respondent app draws a survey on a phone, what the engine's check finds in this one, and what this survey's
+   * upload records say (the store's own recorded reasons). See lib/copilot/mobileGuide.ts.
+   */
+  let mobile: string | undefined;
+  if (mobileIntent(message)) {
+    let health: UploadHealth | null = null;
+    if (!isSandboxProject(surveyId)) {
+      try {
+        const since = new Date(Date.now() - 14 * 86400_000).toISOString();
+        const { data } = await (await surveyDb(surveyId)).from("media_objects").select("status, error").eq("survey_id", surveyId).gte("created_at", since).limit(500);
+        health = uploadHealthOf((data ?? []) as { status?: string | null; error?: string | null }[], 14);
+      } catch { health = null; }
+    }
+    mobile = mobileBlock(def, health);
+  }
   /* the prompt in full, and — for the rare provider that says it is too long for the model's context window — in compact form: no research passages, no memory of earlier turns. `planOnly`: the plan stage's, without the action guides */
   const promptFor = (compact: boolean, planOnly = false, guides?: GuideFlags) => copilotUserPrompt({
     message, outline, surveyLanguage: surveyLanguageOf(def), mode,
     memory: compact ? undefined : sanitizeMemory(body.memory), research: compact ? undefined : research || undefined,
     deterministicFindings: deterministic?.findings.slice(0, 40).map((f) => `${f.severity}: ${f.message}`),
+    ...(mobile ? { mobile } : {}),
     selected: selectedId ? def.questions.find((q) => q.id === selectedId)?.code ?? null : null,
     /* S2b: the selected question's variant — an interactive one sends the variant catalogue guide */
     selectedVariant: selectedId ? def.questions.find((q) => q.id === selectedId)?.variant ?? null : null,

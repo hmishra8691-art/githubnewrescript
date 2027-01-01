@@ -154,6 +154,7 @@ export async function uploadAsset(
         begin: `/api/surveys/${surveyDbId}/media/ticket`,
         parts: `/api/surveys/${surveyDbId}/media/parts`,
         complete: `/api/surveys/${surveyDbId}/media/confirm`,
+        relay: `/api/surveys/${surveyDbId}/media/relay`,
       },
       mimeType: type || "application/octet-stream",
       estimatedBytes: file.size,

@@ -53,11 +53,18 @@ jobs:
           for i in $(seq 1 60); do curl -sf http://localhost:3001/preview > /dev/null && break; sleep 1; done
       - name: Browser harness
         run: RUNTIME_URL=http://localhost:3001 AUDIT_JSON=browser-audit.json node scripts/programming-audit-browser.mjs
+      # 2027-01-01: every question type at phone, tablet and desktop widths (see the script's header for what is
+      # measured). Reported, not yet required: it has only ever run on one machine, and a rule that is one pixel
+      # different under the runner's fonts should be seen in a report before it is allowed to block a merge.
+      - name: Phone audit (reported, not required)
+        continue-on-error: true
+        run: RUNTIME_URL=http://localhost:3001 node scripts/mobile-survey-audit.mjs --widths 320,390,768,1280 --out mobile-audit --list
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: programming-audit
           path: |
+            mobile-audit/report.json
             engine-audit.json
             browser-audit.json
             runtime.log

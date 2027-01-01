@@ -28,6 +28,9 @@ import {
 } from "./plan.js";
 import { mediaUrl, type MediaStores, type ObjectStore, type PartGrant } from "./objectStore.js";
 import type { CompletedPart } from "@rescript/storage";
+/* subpaths with no Node imports: this module is reachable from a browser bundle through the barrel */
+import { corsBlockedMessage, probeBrowserUpload } from "@rescript/storage/corsProbe";
+import { RELAY_MAX_BYTES } from "@rescript/storage/upload";
 
 /** How long a playback or download URL minted on demand lives. */
 export const PLAYBACK_URL_SECONDS = 15 * 60;
@@ -395,10 +398,109 @@ export interface StoredMedia {
  * browser reporting success and the object existing are two different facts,
  * and the whole reason this row exists is to be the one that is true.
  */
+/**
+ * Why an upload the browser reported is not in the store. Asks the store whether a browser on `origin` may PUT
+ * (`probeBrowserUpload`); says nothing it was not told.
+ */
+async function explainMissing(
+  store: ObjectStore, row: { bucket: string; path: string; mime_type?: string | null }, origin: string | null | undefined,
+  probeImpl: typeof probeBrowserUpload = probeBrowserUpload,
+): Promise<{ note: string; message: string; blocked: boolean }> {
+  const plain = { note: "the object was not found in storage", message: "the recording did not reach storage. Try the upload again.", blocked: false };
+  if (!origin || store.name === "supabase" || store.name === "memory") return plain;
+  try {
+    const grant = await store.grantUpload(row.bucket, row.path, { bytes: 1, contentType: row.mime_type ?? null, expiresIn: 60 });
+    if (grant.kind !== "single") return plain;
+    const probe = await probeImpl(grant.url, origin);
+    if (probe.allowed === false) {
+      return { note: `the object was not found in storage — ${probe.detail}`, message: corsBlockedMessage(origin), blocked: true };
+    }
+    return { ...plain, note: `${plain.note} (${probe.detail})` };
+  } catch {
+    return plain;
+  }
+}
+
+/**
+ * THE APPLICATION WRITES A SMALL FILE ITSELF (2027-01-01) — the other half of `RELAY_MAX_BYTES`.
+ *
+ * Called when a browser could not reach the store. The row was written by `beginUpload`, so everything about the
+ * file — whose it is, where it goes, what it may be — was decided there and is not taken from this request: the
+ * caller names a media id, and a route has already checked the id is theirs. What is checked here is the bytes:
+ * no more than the relay carries, no more than the ticket declared, and — for something declared an image — that
+ * its first bytes are an image's.
+ *
+ * It does NOT mark the row stored. `confirmUpload` still does that, by asking the store, exactly as for a direct
+ * upload: one definition of "stored".
+ */
+export async function relayUpload(db: MediaDb, mediaId: string, bytes: Uint8Array): Promise<{ etag: string | null; bytes: number }> {
+  const { data: row, error } = await db
+    .from("media_objects")
+    .select("id, bucket, path, kind, mime_type, bytes, storage_provider, multipart_upload_id, status")
+    .eq("id", mediaId)
+    .maybeSingle();
+  if (error) throw new MediaError(`could not read the upload: ${error.message}`);
+  if (!row) throw new MediaError("no such upload", 404);
+  if (row.multipart_upload_id) throw new MediaError("this upload was started in parts and cannot be sent in one piece", 409);
+  if (!bytes.length) throw new MediaError("the file is empty", 400);
+  if (bytes.length > RELAY_MAX_BYTES) {
+    throw new MediaError(`a file sent this way can be at most ${Math.round(RELAY_MAX_BYTES / 1024 / 1024)} MB`, 413);
+  }
+  /* "no more than": a file's ticket declares its exact size, a recording's declares the most it could be */
+  if (typeof row.bytes === "number" && row.bytes > 0 && bytes.length > row.bytes) {
+    throw new MediaError(`the file is ${bytes.length} bytes and this upload was opened for ${row.bytes}`, 400);
+  }
+  const declared = String(row.mime_type ?? "").toLowerCase().split(";")[0].trim();
+  if (declared.startsWith("image/")) {
+    const found = sniffImage(bytes);
+    if (!found) throw new MediaError("The file is not an image: its contents are not PNG, JPEG, GIF, WebP, AVIF, HEIC, BMP or SVG.", 415);
+  }
+  const store = storeFor(db, row);
+  const existing = await store.head(row.bucket, row.path).catch(() => null);
+  if (existing) {
+    /* a first attempt whose answer was lost: the same bytes are already there, and that is success */
+    if (existing.size === bytes.length) return { etag: existing.etag, bytes: existing.size };
+    throw new MediaError("a different file is already stored for this upload", 409);
+  }
+  try {
+    const head = await store.put(row.bucket, row.path, bytes, { contentType: row.mime_type ?? null });
+    return { etag: head.etag, bytes: head.size };
+  } catch (e) {
+    const note = `could not store the file: ${(e as Error).message}`;
+    await db.from("media_objects").update({ error: note.slice(0, 1000) }).eq("id", mediaId);
+    throw new MediaError(note, (e as { status?: number }).status ?? 502);
+  }
+}
+
+/** What an image file's first bytes say it is — or null when they are no image this product stores. */
+export function sniffImage(b: Uint8Array): "png" | "jpeg" | "gif" | "webp" | "avif" | "heic" | "bmp" | "svg" | null {
+  const at = (i: number, ...v: number[]) => v.every((x, k) => b[i + k] === x);
+  if (b.length >= 8 && at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "png";
+  if (b.length >= 3 && at(0, 0xff, 0xd8, 0xff)) return "jpeg";
+  if (b.length >= 6 && at(0, 0x47, 0x49, 0x46, 0x38) && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61) return "gif";
+  if (b.length >= 12 && at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "webp";
+  if (b.length >= 12 && at(4, 0x66, 0x74, 0x79, 0x70)) {
+    const brand = String.fromCharCode(b[8]!, b[9]!, b[10]!, b[11]!);
+    if (brand === "avif" || brand === "avis") return "avif";
+    if (brand === "heic" || brand === "heix" || brand === "mif1" || brand === "msf1") return "heic";
+  }
+  if (b.length >= 2 && at(0, 0x42, 0x4d)) return "bmp";
+  /* SVG is text: an optional BOM, XML declaration, comments and a doctype, then <svg */
+  const head = new TextDecoder("utf-8", { fatal: false }).decode(b.subarray(0, Math.min(b.length, 2048))).replace(/^\uFEFF/, "");
+  if (/^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(head)) return "svg";
+  return null;
+}
+
 export async function confirmUpload(
   db: MediaDb,
   mediaId: string,
-  observed: { bytes?: number | null; durationSeconds?: number | null; width?: number | null; height?: number | null } = {},
+  observed: {
+    bytes?: number | null; durationSeconds?: number | null; width?: number | null; height?: number | null;
+    /** the page the browser uploaded from — so a missing object can be explained, see `explainMissing` */
+    origin?: string | null;
+    /** test seam for the question asked of the store */
+    probe?: typeof probeBrowserUpload;
+  } = {},
   /** the etags of a multipart upload's parts, so the store can assemble it */
   parts: CompletedPart[] = [],
 ): Promise<StoredMedia> {
@@ -467,8 +569,16 @@ export async function confirmUpload(
     throw new MediaError(note, (e as { status?: number }).status ?? 502);
   }
   if (!head) {
-    await db.from("media_objects").update({ status: "failed", error: "the object was not found in storage" }).eq("id", mediaId);
-    throw new MediaError("the recording did not reach storage. Try the upload again.", 409);
+    /*
+     * NOT THERE — AND, WHEN IT CAN BE FOUND OUT, WHY (2027-01-01). Fifteen uploads in a row failed here on the day
+     * the product moved to a new address, each recorded as "the object was not found in storage" and each answered
+     * with "Try the upload again", which could never work: the bucket's CORS policy did not list the new address,
+     * so no browser on it was allowed to send anything. The store is asked the browser's own question and, when
+     * the answer is no, the row and the reply say so.
+     */
+    const why = await explainMissing(store, row, observed.origin, observed.probe);
+    await db.from("media_objects").update({ status: "failed", error: why.note.slice(0, 1000) }).eq("id", mediaId);
+    throw new MediaError(why.message, 409);
   }
 
   const bytes = head.size > 0 ? head.size : (observed.bytes ?? row.bytes ?? null);

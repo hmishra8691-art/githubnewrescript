@@ -50,6 +50,8 @@ export async function POST(req: NextRequest, { params: paramsPromise }: { params
       durationSeconds: Number(body.durationSeconds) || null,
       width: Number(body.width) || null,
       height: Number(body.height) || null,
+      /* so a file that never arrived can be explained: was this address allowed to send it? */
+      origin: req.headers.get("origin"),
     }, readParts(body.parts));
     log("storage_confirmed", { mediaId, kind: owned.kind, bytes: stored.bytes, seconds: stored.durationSeconds });
 

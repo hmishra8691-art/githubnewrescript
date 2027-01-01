@@ -1734,3 +1734,166 @@ img[data-rs-zoom="hover-magnifier"] { cursor: zoom-in; }
 .rs-site-choice.on { border: 2px solid var(--rs-primary); background: color-mix(in srgb, var(--rs-primary) 12%, var(--rs-surface)); font-weight: 600; }
 .rs-site-choice:disabled { opacity: .5; cursor: default; }
 .rs-site .rs-journey-note { width: 100%; max-width: 520px; }
+
+/* =====================================================================================================
+   PHONE AUDIT, 2027-01-01 (scripts/mobile-survey-audit.mjs measures every rule below at 320–1280px)
+   ===================================================================================================== */
+
+/* ---------- a numbered scale: one line, or one point per row (lib/scaleLayout.ts decides by measuring) ---------- */
+.rs-scale-host { width: 100%; min-width: 0; }
+/* never wrapped: a wrapped scale puts its end labels under the wrong points. It is measured on one line and,
+   when it does not fit, replaced by the list below. */
+.rs-nps[data-scale-layout="horizontal"] { flex-wrap: nowrap; }
+.rs-scale-list { display: grid; gap: 8px; max-width: 520px; }
+.rs-scale-item {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 12px 6px 6px;
+  border: 1.5px solid var(--rs-border); border-radius: 10px; background: var(--rs-surface);
+  font: inherit; color: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.rs-scale-num {
+  flex: none; min-width: 36px; height: 36px; padding: 0 6px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--rs-primary) 8%, var(--rs-surface)); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.rs-scale-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.rs-scale-item.selected { border-color: var(--rs-primary); border-width: 2px; padding: 5.5px 11.5px 5.5px 5.5px; background: color-mix(in srgb, var(--rs-primary) 10%, var(--rs-surface)); font-weight: 600; }
+.rs-scale-item.selected .rs-scale-num { background: var(--rs-primary); color: #fff; }
+
+/* ---------- long words never leave the card ---------- */
+.rs-card { overflow-wrap: break-word; }
+.rs-rank-item > span:not([class]) { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; hyphens: auto; }
+.rs-rank-btns { flex: none; }
+.rs-iconopt { min-width: 0; }
+.rs-iconopt-label, .rs-comparecar-title, .rs-comparecar-desc, .rs-flip-title, .rs-flip-desc { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.rs-cardsort-pilebtn { flex-wrap: wrap; }
+.rs-cardsort-pilebtn > span { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+
+/* ---------- semantic differential: the point's own label, shown only in the phone layout ---------- */
+.rs-semantic .rs-semantic-pt { display: none; }
+
+/* ---------- the interview question's buttons had no style at all in the respondent app (they carried the
+   Studio's class names); zero specificity, so wherever the Studio's own rule exists it still wins ---------- */
+:where(.rs-shell) :where(button.btn) {
+  font: inherit; font-weight: 600; cursor: pointer; padding: 10px 18px; min-height: 44px;
+  border-radius: var(--rs-btn-radius, calc(var(--rs-radius) - 2px)); border: 1.5px solid var(--rs-button-bg);
+  background: transparent; color: var(--rs-button-bg);
+}
+:where(.rs-shell) :where(button.btn.primary) { background: var(--rs-button-bg); color: var(--rs-button-text); }
+:where(.rs-shell) :where(button.btn:disabled) { opacity: .5; cursor: default; }
+
+/* ---------- iOS zooms the whole page when a focused field's text is under 16px, and does not zoom back ---------- */
+@media (pointer: coarse) {
+  .rs-shell :is(input:not([type="radio"]):not([type="checkbox"]):not([type="range"]), select, textarea) { font-size: max(16px, 1em); }
+}
+
+/* ---------- the smallest phones: the card's padding is worth more to the question than to the frame ---------- */
+@media (max-width: 480px) {
+  .rs-shell { padding-left: 12px; padding-right: 12px; }
+  .rs-card { padding: min(var(--rs-card-pad, 24px), 16px); }
+}
+@media (max-width: 360px) {
+  .rs-shell { padding-left: 10px; padding-right: 10px; }
+  .rs-card { padding: min(var(--rs-card-pad, 24px), 14px); }
+}
+
+/* ---------- phone layouts and finger-sized targets: a narrow window or a touch screen… ---------- */
+@media (max-width: 480px) {
+  table.rs-semantic, .rs-semantic tbody { display: block; width: 100%; }
+  .rs-semantic thead, .rs-semantic tr.rs-header-repeat { display: none; }
+  .rs-semantic tbody tr { display: flex; flex-wrap: wrap; align-items: flex-end; border: 1px solid var(--rs-border); border-radius: 10px; padding: 10px 2px 4px; margin-bottom: 8px; }
+  .rs-semantic tbody td { display: block; padding: 0; border: 0; }
+  .rs-semantic tbody td.rowlabel { order: 1; flex: 0 0 50%; max-width: 50%; min-width: 0; box-sizing: border-box; padding: 0 4px 6px; font-weight: 600; overflow-wrap: anywhere; }
+  .rs-semantic tbody td.rowlabel:first-child { text-align: left !important; }
+  .rs-semantic tbody td.rowlabel:last-child { text-align: right; }
+  .rs-semantic tbody td:not(.rowlabel) { order: 2; flex: 1 1 calc(100% / var(--rs-n, 7) - 1px); min-width: 0; }
+  .rs-semantic tbody td:not(.rowlabel) > label { display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 44px; padding: 0 !important; }
+  .rs-semantic .rs-semantic-pt { display: block; font-size: 12px; line-height: 1; color: var(--rs-subtle); }
+  :is(.rs-btn, .rs-btn-mini, .rs-richtext-tool, .rs-dd-chip, .rs-annot-tool, .rs-journey-tp, .rs-repeatform-add, .rs-richcard-select, .rs-likert-band, .rs-date-btn, .rs-cal-nav, .rs-swipe-btn, .rs-flip-back, .rs-bucket, .rs-geo-hits button) { min-height: 44px; }
+  :is(.rs-richtext-tool, .rs-date-btn, .rs-cal-nav, .rs-ca-btn, .rs-carousel-nav, .rs-rank-btns button, .rs-stars button) { min-width: 44px; min-height: 44px; }
+  .rs-cal-nav, .rs-ca-btn { width: 44px; height: 44px; }
+  .rs-cardsort-count { width: 40px; height: 40px; top: -14px; }
+  .rs-dragchip { min-height: 44px; }
+  :is(.rs-input, .rs-select) { min-height: 44px; }
+  .rs-matrix-stack .rs-mcell { min-height: 44px; }
+  :is(.rs-shell, .rs-card) input[type="range"] { min-height: 36px; }
+  .rs-vslider-input { min-height: 0; min-width: 40px; }
+  .rs-geo-radius { flex-wrap: wrap; }
+  .rs-geo-radius input[type="range"] { flex: 1 1 140px; width: auto; min-width: 0; }
+  .rs-swipe-actions { flex-wrap: wrap; }
+  .rs-swipe-btn { min-width: 0; max-width: 100%; padding-left: 16px; padding-right: 16px; white-space: normal; overflow-wrap: anywhere; }
+  .rs-icongrid:not(.cols-1) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* …touch screens of any width get the targets (not the phone layouts) */
+@media (pointer: coarse) and (min-width: 481px) {
+  :is(.rs-btn, .rs-btn-mini, .rs-richtext-tool, .rs-dd-chip, .rs-annot-tool, .rs-journey-tp, .rs-repeatform-add, .rs-richcard-select, .rs-likert-band, .rs-date-btn, .rs-cal-nav, .rs-swipe-btn, .rs-flip-back, .rs-bucket, .rs-geo-hits button) { min-height: 44px; }
+  :is(.rs-richtext-tool, .rs-date-btn, .rs-cal-nav, .rs-ca-btn, .rs-carousel-nav, .rs-rank-btns button, .rs-stars button) { min-width: 44px; min-height: 44px; }
+  .rs-cal-nav, .rs-ca-btn { width: 44px; height: 44px; }
+  .rs-dragchip { min-height: 44px; }
+  :is(.rs-input, .rs-select) { min-height: 44px; }
+  .rs-matrix-stack .rs-mcell { min-height: 44px; }
+  :is(.rs-shell, .rs-card) input[type="range"] { min-height: 36px; }
+  .rs-vslider-input { min-height: 0; min-width: 40px; }
+}
+/* …and the preview's Mobile frame, which narrows a box rather than the window */
+.rs-viewport.mobile table.rs-semantic, .rs-viewport.mobile .rs-semantic tbody { display: block; width: 100%; }
+.rs-viewport.mobile .rs-semantic thead, .rs-viewport.mobile .rs-semantic tr.rs-header-repeat { display: none; }
+.rs-viewport.mobile .rs-semantic tbody tr { display: flex; flex-wrap: wrap; align-items: flex-end; border: 1px solid var(--rs-border); border-radius: 10px; padding: 10px 2px 4px; margin-bottom: 8px; }
+.rs-viewport.mobile .rs-semantic tbody td { display: block; padding: 0; border: 0; }
+.rs-viewport.mobile .rs-semantic tbody td.rowlabel { order: 1; flex: 0 0 50%; max-width: 50%; min-width: 0; box-sizing: border-box; padding: 0 4px 6px; font-weight: 600; overflow-wrap: anywhere; }
+.rs-viewport.mobile .rs-semantic tbody td.rowlabel:first-child { text-align: left !important; }
+.rs-viewport.mobile .rs-semantic tbody td.rowlabel:last-child { text-align: right; }
+.rs-viewport.mobile .rs-semantic tbody td:not(.rowlabel) { order: 2; flex: 1 1 calc(100% / var(--rs-n, 7) - 1px); min-width: 0; }
+.rs-viewport.mobile .rs-semantic tbody td:not(.rowlabel) > label { display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 44px; padding: 0 !important; }
+.rs-viewport.mobile .rs-semantic .rs-semantic-pt { display: block; font-size: 12px; line-height: 1; color: var(--rs-subtle); }
+.rs-viewport.mobile :is(.rs-btn, .rs-btn-mini, .rs-richtext-tool, .rs-dd-chip, .rs-annot-tool, .rs-journey-tp, .rs-repeatform-add, .rs-richcard-select, .rs-likert-band, .rs-date-btn, .rs-cal-nav, .rs-swipe-btn, .rs-flip-back, .rs-bucket, .rs-geo-hits button) { min-height: 44px; }
+.rs-viewport.mobile :is(.rs-richtext-tool, .rs-date-btn, .rs-cal-nav, .rs-ca-btn, .rs-carousel-nav, .rs-rank-btns button, .rs-stars button) { min-width: 44px; min-height: 44px; }
+.rs-viewport.mobile .rs-cal-nav, .rs-viewport.mobile .rs-ca-btn { width: 44px; height: 44px; }
+.rs-viewport.mobile .rs-cardsort-count { width: 40px; height: 40px; top: -14px; }
+.rs-viewport.mobile .rs-dragchip { min-height: 44px; }
+.rs-viewport.mobile :is(.rs-input, .rs-select) { min-height: 44px; }
+.rs-viewport.mobile .rs-matrix-stack .rs-mcell { min-height: 44px; }
+.rs-viewport.mobile input[type="range"] { min-height: 36px; }
+.rs-viewport.mobile .rs-vslider-input { min-height: 0; min-width: 40px; }
+.rs-viewport.mobile .rs-geo-radius { flex-wrap: wrap; }
+.rs-viewport.mobile .rs-geo-radius input[type="range"] { flex: 1 1 140px; width: auto; min-width: 0; }
+.rs-viewport.mobile .rs-swipe-actions { flex-wrap: wrap; }
+.rs-viewport.mobile .rs-swipe-btn { min-width: 0; max-width: 100%; padding-left: 16px; padding-right: 16px; white-space: normal; overflow-wrap: anywhere; }
+.rs-viewport.mobile .rs-icongrid:not(.cols-1) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* the rest of the audit's undersized controls, in the same three contexts */
+@media (max-width: 480px), (pointer: coarse) {
+  .rs-starmatrix-stars button, .rs-map-zoom button, .rs-stepper button, .rs-speech.compact .rs-speech-btn { min-width: 44px; min-height: 44px; }
+  .rs-map-zoom button { width: 44px; height: 44px; }
+  .rs-starmatrix-row { flex-wrap: wrap; }
+  .rs-cal { padding: 8px 2px; }
+  .rs-cal-grid, .rs-cal-dow { gap: 1px; }
+  .rs-journey-skip { min-height: 44px; }
+}
+.rs-viewport.mobile .rs-starmatrix-stars button, .rs-viewport.mobile .rs-map-zoom button, .rs-viewport.mobile .rs-stepper button, .rs-viewport.mobile .rs-speech.compact .rs-speech-btn { min-width: 44px; min-height: 44px; }
+.rs-viewport.mobile .rs-map-zoom button { width: 44px; height: 44px; }
+.rs-viewport.mobile .rs-starmatrix-row { flex-wrap: wrap; }
+.rs-viewport.mobile .rs-cal { padding: 8px 2px; }
+.rs-viewport.mobile .rs-cal-grid, .rs-viewport.mobile .rs-cal-dow { gap: 1px; }
+.rs-viewport.mobile .rs-journey-skip { min-height: 44px; }
+@media (max-width: 360px) { .rs-cal { border-color: transparent; border-width: 0; padding: 8px 0; } }
+/* ranking on a phone: the ↑ ↓ pair stands in one column, so the label keeps the width */
+@media (max-width: 480px) { .rs-rank-item { padding: 8px 10px; gap: 8px; } .rs-rank-btns { flex-direction: column; } }
+.rs-viewport.mobile .rs-rank-item { padding: 8px 10px; gap: 8px; }
+.rs-viewport.mobile .rs-rank-btns { flex-direction: column; }
+/* an uploaded file's row on a phone: a remove button a finger can hit, a name that wraps instead of pushing it out */
+@media (max-width: 480px), (pointer: coarse) { .rs-up-x { min-width: 44px; min-height: 44px; } }
+.rs-viewport.mobile .rs-up-x { min-width: 44px; min-height: 44px; }
+/* an upload in progress, one that finished, one that failed */
+.rs-up-busy { display: flex; flex-direction: column; gap: 6px; }
+.rs-up-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--rs-primary) 14%, var(--rs-surface)); overflow: hidden; }
+.rs-up-bar > span { display: block; height: 100%; min-width: 8%; border-radius: inherit; background: var(--rs-primary); transition: width .25s ease; }
+.rs-up-bar.indeterminate > span { width: 35%; animation: rs-up-slide 1.1s ease-in-out infinite alternate; }
+@keyframes rs-up-slide { from { margin-left: 0; } to { margin-left: 65%; } }
+@media (prefers-reduced-motion: reduce) { .rs-up-bar.indeterminate > span { animation: none; width: 100%; opacity: .5; } }
+.rs-up-ok { flex: 0 0 auto; color: #15803d; font-weight: 700; font-size: .85em; white-space: nowrap; }
+.rs-up-zone[aria-busy="true"] { cursor: progress; opacity: .7; }
+.rs-up-fail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rs-up-fail .rs-error-msg { flex: 1 1 200px; margin: 0; }
+/* an image, video or frame an author put into a question, an option or a cell never runs wider than its box, and
+   an image keeps its proportions when it is narrowed (zero specificity: any rule that sizes media on purpose wins) */
+.rs-card :where(img, video, iframe, canvas, svg) { max-width: 100%; }
+.rs-card :where(.rs-qtext, .rs-qinstruction, .lbl, td, th, .cap) :where(img) { height: auto; }

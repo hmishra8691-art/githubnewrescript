@@ -338,6 +338,7 @@ export * from "./coedit.js";
 export * from "./componentKit.js";
 export * from "./componentKitStarters.js";
 export * from "./insights.js";
+export * from "./mobileReadiness.js";
 export * from "./achievements.js";
 
 export { STUDY_STAGES, STAGE_NAMES, AUTONOMY_LEVELS, ALWAYS_EXPLICIT, createStudyRun, setAutonomy, decideStep, stageGate, checkpoint, approve, requestStep, resumePoint, compareRuns, readStudyRun, definitionHash } from "./studyRun.js";
