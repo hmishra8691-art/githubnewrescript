@@ -1,5 +1,5 @@
 import {
-  MAX_UPLOAD_ATTEMPTS, PartAccumulator, retryDelayMs, retryable,
+  MAX_UPLOAD_ATTEMPTS, PartAccumulator, RELAY_MAX_BYTES, retryDelayMs, retryable,
 } from "./upload.js";
 
 /**
@@ -71,7 +71,24 @@ export interface UploaderEndpoints {
   begin: string;
   parts: string;
   complete: string;
+  /**
+   * Where a small file is handed to the APPLICATION when the browser cannot reach the store itself (see
+   * `RELAY_MAX_BYTES`). Optional: a product without one keeps the direct route only.
+   */
+  relay?: string;
 }
+
+/**
+ * STORES THIS PAGE HAS ALREADY FOUND IT CANNOT REACH.
+ *
+ * A blocked cross-origin PUT fails the same way every time until somebody changes the bucket's policy, so the
+ * second file of a session should not spend a failed request finding that out again. By origin of the signed
+ * address; forgotten on reload.
+ */
+const unreachableStores = new Set<string>();
+const originOf = (url: string): string => { try { return new URL(url, "http://local.invalid").origin; } catch { return ""; } };
+/** test seam */
+export function forgetUnreachableStores(): void { unreachableStores.clear(); }
 
 export interface UploaderOptions {
   token?: string;
@@ -168,6 +185,10 @@ export class RecordingUploader {
    * half of the system.
    */
   private partFailure: string | null = null;
+  /** the application looked at the file and said no (not an image, too large): the whole answer, and final */
+  private refusal: string | null = null;
+  /** how the bytes travelled: straight to the store, or through the application (`RELAY_MAX_BYTES`) */
+  private route: "direct" | "relay" = "direct";
 
   constructor(opts: UploaderOptions) {
     if (!opts.endpoints) throw new Error("RecordingUploader needs its endpoints — each product names its own begin/parts/complete routes");
@@ -311,6 +332,7 @@ export class RecordingUploader {
         token: this.opts.token,
         mediaId: this.begun?.mediaId,
         durationSeconds,
+        via: this.route,
         /* what the recording produced, so the server can check completeness
            against a fact instead of against the opening estimate */
         partsReleased: this.released.size,
@@ -336,8 +358,8 @@ export class RecordingUploader {
        * different fix; together they say the store is refusing everyone, and
        * that is the true one.
        */
-      const why = [reply.error, this.partFailure].filter(Boolean).join(" ")
-        || "Your answer could not be saved.";
+      const why = this.refusal
+        ?? ([reply.error, this.partFailure].filter(Boolean).join(" ") || "Your answer could not be saved.");
       this.set({ phase: "failed", message: why });
       this.tell("upload_failed", { reason: reply.error ?? res.status, partFailure: this.partFailure });
       return { ok: false, error: why };
@@ -486,6 +508,54 @@ export class RecordingUploader {
   private async send(partNumber: number, blob: Blob, url: string): Promise<boolean> {
     /* hoisted: the last answer is what the give-up message below reports */
     let status: number | null = null;
+    const accept = (etag: string): true => {
+      this.accepted.set(partNumber, etag);
+      this.set({
+        partsDone: this.accepted.size,
+        progress: this.fraction(),
+        phase: this.complete() ? "finishing" : "uploading",
+        message: null,
+        attempt: 0,
+      });
+      return true;
+    };
+    /*
+     * THE APPLICATION CARRIES IT (see `RELAY_MAX_BYTES`). Only a whole small file — a single PUT, never a part of
+     * a multipart upload, which the store must assemble from parts IT received. Tried the moment the store gives
+     * no answer at all, and first when this page already knows the store cannot be reached: a respondent on a
+     * phone should not wait out five retries of a request that cannot succeed.
+     */
+    const canRelay = !!this.endpoints.relay && this.begun?.kind === "single" && blob.size <= RELAY_MAX_BYTES;
+    let relayRefusal: string | null = null;
+    const relay = async (): Promise<boolean> => {
+      if (!canRelay || relayRefusal) return false;
+      try {
+        const res = await this.doFetch(this.endpoints.relay!, {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            /* identifiers only, percent-encoded so the header is plain ASCII */
+            "x-upload-context": encodeURIComponent(JSON.stringify({
+              ...(this.opts.completeExtra ?? {}), token: this.opts.token, mediaId: this.begun?.mediaId,
+              mimeType: this.opts.mimeType,
+            })),
+          },
+          body: blob,
+        });
+        const reply = (await res.json().catch(() => ({}))) as { ok?: boolean; etag?: string; error?: string };
+        if (res.ok && reply.ok) {
+          this.route = "relay";
+          this.tell("upload_relayed", { mediaId: this.begun?.mediaId, bytes: blob.size });
+          accept(reply.etag || `relay-${partNumber}`);
+          return true;
+        }
+        /* the application answered and said no: its reason is the one to show, and asking again will not change it */
+        if (res.status >= 400 && res.status < 500) relayRefusal = reply.error ?? `The file was refused (${res.status}).`;
+      } catch { /* no answer from the application either: the connection, not the store */ }
+      return false;
+    };
+    if (canRelay && unreachableStores.has(originOf(url)) && await relay()) return true;
+
     for (let attempt = 1; attempt <= MAX_UPLOAD_ATTEMPTS; attempt++) {
       if (this.abandoned) return false;
       this.set({ attempt });
@@ -501,18 +571,27 @@ export class RecordingUploader {
            */
           const etag = (res.headers.get("etag") ?? "").replace(/"/g, "")
             || `part-${partNumber}`;
-          this.accepted.set(partNumber, etag);
-          this.set({
-            partsDone: this.accepted.size,
-            progress: this.fraction(),
-            phase: this.complete() ? "finishing" : "uploading",
-            message: null,
-            attempt: 0,
-          });
-          return true;
+          return accept(etag);
         }
       } catch {
         status = null;   // a network throw: no answer at all
+      }
+
+      /*
+       * NO ANSWER AT ALL. Either this device is offline, or the browser refused to send because the bucket's
+       * policy does not list this page's address — the two are indistinguishable from here. The application is
+       * the test: if IT answers and stores the file, the connection was fine and the store is what cannot be
+       * reached, which is remembered for the next file.
+       */
+      if (status === null && await relay()) {
+        unreachableStores.add(originOf(url));
+        return true;
+      }
+      if (relayRefusal) {
+        this.refusal = relayRefusal;
+        this.partFailure = relayRefusal;
+        this.set({ phase: "failed", message: relayRefusal });
+        return false;
       }
 
       this.tell("upload_part_failed", { partNumber, status, attempt });
@@ -534,7 +613,10 @@ export class RecordingUploader {
       }
     }
     this.partFailure = status === null
-      ? `Part ${partNumber} could not be sent — no answer from the store after ${MAX_UPLOAD_ATTEMPTS} attempts. A blocked cross-origin request looks exactly like this.`
+      ? `Part ${partNumber} could not be sent — no answer from the store after ${MAX_UPLOAD_ATTEMPTS} attempts. A blocked cross-origin request looks exactly like this`
+        + (this.endpoints.relay && !canRelay
+          ? `, and a file over ${Math.round(RELAY_MAX_BYTES / (1024 * 1024))} MB can only travel that way.`
+          : ".")
       : `Part ${partNumber} was refused ${MAX_UPLOAD_ATTEMPTS} times (last status ${status}).`;
     this.set({ phase: "failed", message: "Part of your answer would not send." });
     return false;

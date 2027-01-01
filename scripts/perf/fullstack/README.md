@@ -27,3 +27,12 @@ Never point any of this at a database that holds real data: `seed.mjs` deletes a
 workspace, and the wallet line above changes every wallet in the database.
 
 Results of 30 December 2026: `docs/LOAD-TEST-2026-12-30.md`.
+
+**Two more scripts use this stack, with the apps started with `MEDIA_STORAGE=memory MEDIA_ALLOW_MEMORY_STORAGE=1`**
+(a store whose signed addresses no browser can reach, which is what a bucket with the wrong CORS policy looks like):
+
+- `mobile-respondent-e2e.mjs` — a respondent on a 390 px touch screen through a real live link: choice, a ten-point
+  scale (portrait, landscape, portrait), Likert grid, semantic differential, required text, an image upload, back
+  and forward, the end page; then the stored answers are read back. Creates its own workspace on each run.
+- `asset-upload-e2e.mjs` — an image into the Studio's library through the real routes and the Assets panel
+  (Studio on :3000, `seed.json` from `seed.mjs`).

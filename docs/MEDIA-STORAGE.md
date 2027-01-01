@@ -148,6 +148,34 @@ products keep their own CORS and lifecycle settings:
 uploads fail and short ones succeed. Add `http://localhost:3000` and
 `http://localhost:3001` to the **dev** bucket only.
 
+#### When the product's address changes, this list must change with it
+
+`AllowedOrigins` is matched exactly. On 1 January 2027 the Studio moved to a custom
+domain; the list still held the old address, and every upload failed: the browser
+refused to send (nothing reaches R2, so nothing is logged there), and the
+confirmation recorded `the object was not found in storage`. A custom domain, a
+renamed Vercel project and a preview deployment are each a new origin. List
+**every** address people use, for example:
+
+```json
+"AllowedOrigins": ["https://studio.example.com", "https://runtime.example.com"]
+```
+
+Three things now soften and explain this fault, none of which replaces the list:
+
+- **A file of 4 MB or less is carried by the application.** When the browser gets
+  no answer from the store, the uploader hands the file to
+  `/api/surveys/:id/media/relay` (Studio) or `/api/session/media/relay` (runtime),
+  which writes it with the server's credentials and logs `upload_completed` with
+  `via: "relay"`. A steady stream of those lines means the CORS list is wrong.
+  4 MB because a serverless host refuses larger request bodies.
+- **A larger file still needs the direct route** and fails with a message that says so.
+- **The row says why.** When an object is missing, the confirmation sends the
+  store the browser's own preflight for the page's origin. If the store does not
+  allow it, `media_objects.error` reads `the object was not found in storage —
+  the bucket's CORS policy does not list https://…` and the Studio shows a
+  sentence naming the setting.
+
 - An R2 API token with Object Read & Write scoped to these two buckets.
   `claude/r2-setup.md` in the project walks through the Cloudflare screens.
 

@@ -226,3 +226,17 @@ export function retryable(status: number | null | undefined): boolean {
 }
 
 export const MAX_UPLOAD_ATTEMPTS = 6;
+
+/**
+ * THE LARGEST FILE THE APPLICATION WILL CARRY TO STORAGE ITSELF (2027-01-01).
+ *
+ * A browser normally PUTs straight to the store on a signed address. That request is cross-origin, so it only
+ * works from the origins the BUCKET's CORS policy lists — and the day the product moved to a new address, every
+ * upload failed: the browser refused to send, nothing reached the store, nothing was logged, and the confirmation
+ * found no object. For a file this size or smaller the uploader now falls back to handing the bytes to the
+ * application, which writes them with its own credentials (no browser, so no CORS).
+ *
+ * 4 MiB because a serverless host refuses a larger request body before any route runs (4.5 MB on Vercel). A
+ * larger file still needs the direct route, and is told so in words that name the setting.
+ */
+export const RELAY_MAX_BYTES = 4 * 1024 * 1024;

@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import { scaleFits, scalePointText } from "./lib/scaleLayout";
 import type { Question, Option, SurveyDefinition, QuestionColumn, QuestionRow } from "@rescript/schema";
 import { resolveVariant, questionTypeRegistry } from "@rescript/schema";
 import { resolveMediaUrl, zoomModeFor, questionZooms, zoomParadataKey, verificationTask, clickTagsOf } from "@rescript/engine";
@@ -1427,6 +1428,9 @@ export function ListInput(p: QRProps & { numeric: boolean }) {
 }
 
 /* ------------------------------------------------------------- NPS / slider */
+/** layout effect in the browser, plain effect on the server (where there is nothing to measure) */
+const useIsoLayoutEffect = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
 export function Nps(p: QRProps) {
   /*
    * The scale comes from the variant's declared range, not straight from the
@@ -1435,14 +1439,64 @@ export function Nps(p: QRProps) {
    * value of 50 drew fifty-one buttons.
    */
   const { min, max } = effectiveScale(p.q, { min: 0, max: 10 });
+  const points = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  const left = p.q.settings.npsLeftLabel ?? "Not at all likely";
+  const right = p.q.settings.npsRightLabel ?? "Extremely likely";
+  /*
+   * ONE LINE OR ONE COLUMN, DECIDED BY MEASURING (see lib/scaleLayout). The row is laid out unwrapped, its width is
+   * compared with the room it has, and when it does not fit the scale is drawn as a list: one point per row with
+   * its label beside it. Re-measured when the room changes (a rotation, a resized window, a device toggle).
+   */
+  const hostRef = React.useRef<HTMLDivElement>(null);
+  const rowRef = React.useRef<HTMLDivElement>(null);
+  const needed = React.useRef(0);
+  const [vertical, setVertical] = React.useState(false);
+  const labelKey = JSON.stringify(p.q.settings.scalePointLabels ?? {});
+  useIsoLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const decide = () => {
+      /* what the points need is only measurable while they are on one line; remembered for the way back */
+      if (rowRef.current) needed.current = rowRef.current.scrollWidth;
+      setVertical(!scaleFits(needed.current, host.clientWidth));
+    };
+    decide();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(decide);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [min, max, labelKey, vertical]);
+
+  if (vertical) {
+    return (
+      <div className="rs-scale-host" ref={hostRef}>
+        <div className="rs-scale-list" role="radiogroup" data-scale-layout="vertical">
+          {points.map((n) => {
+            const text = scalePointText(n, { min, max }, { left, right, points: p.q.settings.scalePointLabels });
+            const on = String(p.value) === String(n);
+            return (
+              <button key={n} type="button" role="radio" aria-checked={on} {...anchor("scalepoint", n)}
+                className={`rs-scale-item ${on ? "selected" : ""}`}
+                aria-label={text ? `${n} — ${text}` : String(n)}
+                onClick={() => p.onChange(n)}>
+                <span className="rs-scale-num">{n}</span>
+                {text && <span className="rs-scale-text">{text}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
   // The label row has to be the same width as the button row, or the right
   // label drifts to the card edge — badly on short scales, where the buttons
   // occupy half the width. Wrapping both in one inline-block sizes the labels
   // to the scale rather than to the card.
   return (
+    <div className="rs-scale-host" ref={hostRef}>
     <div className="rs-nps-wrap">
-      <div className="rs-nps">
-        {Array.from({ length: max - min + 1 }, (_, i) => min + i).map((n) => {
+      <div className="rs-nps" ref={rowRef} data-scale-layout="horizontal">
+        {points.map((n) => {
           /*
            * A label on THIS point. The end labels say what the extremes
            * mean; the review asked to be able to say what 5 means too, which
@@ -1466,9 +1520,10 @@ export function Nps(p: QRProps) {
         })}
       </div>
       <div className="rs-nps-labels">
-        <span>{p.q.settings.npsLeftLabel ?? "Not at all likely"}</span>
-        <span>{p.q.settings.npsRightLabel ?? "Extremely likely"}</span>
+        <span>{left}</span>
+        <span>{right}</span>
       </div>
+    </div>
     </div>
   );
 }
@@ -2845,7 +2900,7 @@ export function SemanticDifferential(p: QRProps) {
   const every = headerEveryFor(p, view.rows.length);
   return (
     <div className="rs-table-wrap">
-      <table className="rs-matrix rs-semantic">
+      <table className="rs-matrix rs-semantic" style={{ ["--rs-n" as string]: view.options.length }}>
         <thead><tr>{headCells(false)}</tr></thead>
         <tbody>
           {view.rows.map((row, ri) => {
@@ -2860,10 +2915,12 @@ export function SemanticDifferential(p: QRProps) {
                 {view.options.map((o) => (
                   <td key={String(o.code)} {...cellAnchor(rc, o.code)}>
                     <label style={{ display: "block", cursor: "pointer", padding: 2 }} title={o.label.replace(/<[^>]*>/g, "")}>
+                      {/* the point's label under its circle: shown only when the column headings are not (the phone layout) */}
                       <input type="radio" name={`${p.q.id}_${rc}`}
                         aria-label={`${[left, right].filter(Boolean).map((x) => String(x).replace(/<[^>]*>/g, "")).join(" – ") || row.label.replace(/<[^>]*>/g, "")}: ${o.label.replace(/<[^>]*>/g, "")}`}
                         checked={String(vals[rc]) === String(o.code)}
                         onChange={() => setRow(rc, o.code)} />
+                      <span className="rs-semantic-pt" aria-hidden dangerouslySetInnerHTML={{ __html: o.label }} />
                     </label>
                   </td>
                 ))}

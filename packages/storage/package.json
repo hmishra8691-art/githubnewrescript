@@ -37,6 +37,10 @@
       "types": "./dist/directory.d.ts",
       "default": "./dist/directory.js"
     },
+    "./corsProbe": {
+      "types": "./dist/corsProbe.d.ts",
+      "default": "./dist/corsProbe.js"
+    },
     "./routing": {
       "types": "./dist/routing.d.ts",
       "default": "./dist/routing.js"

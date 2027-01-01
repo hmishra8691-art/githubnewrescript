@@ -51,6 +51,7 @@ export async function POST(req: NextRequest) {
     const stored = await confirmUpload(db, mediaId, {
       bytes: Number(body.bytes) || Number(body.bytesRecorded) || null,
       durationSeconds: Number(body.durationSeconds) || null,
+      origin: req.headers.get("origin"),
     }, readParts(body.parts));
     log("storage_confirmed", { mediaId, questionId, bytes: stored.bytes, seconds: stored.durationSeconds });
     /* S5a (MM2-09): a respondent video is proven by its bytes (type, size, container sniffed) or removed */
@@ -109,7 +110,17 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (e) {
-    if (e instanceof MediaError) return NextResponse.json({ error: e.message }, { status: e.status });
+    if (e instanceof MediaError) {
+      /*
+       * A respondent cannot change a storage setting, so the sentence that names it goes to the log and they are
+       * told what they can do. (A file of 4 MB or less never gets here: the runtime carries it.)
+       */
+      if (/CORS policy/.test(e.message)) {
+        console.warn(JSON.stringify({ scope: "media", event: "upload_blocked_by_store_policy", mediaId, origin: req.headers.get("origin"), detail: e.message }));
+        return NextResponse.json({ error: "This file could not be uploaded from this page. Please try a file smaller than 4 MB, or try again later." }, { status: e.status });
+      }
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
 }

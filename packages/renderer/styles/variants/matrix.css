@@ -166,6 +166,10 @@ table.rs-summatrix td[data-col] .rs-input { max-width: 84px; min-width: 56px; te
  */
 .rs-likert-progress,
 .rs-ratingmatrix-progress { font-size: 0.82em; color: var(--rs-subtle); margin-bottom: 6px; }
+/* `.rs-likert` is also the video-rating family's row of buttons (media.css: a wrapping flex row). The grid's
+   wrapper shares the name, so on a phone — where the stacked table can shrink — the grid sat BESIDE its
+   "n / n answered" line at half width. Each child of the grid's wrapper takes the whole line. (2027-01-01) */
+.rs-likert > .rs-likert-progress, .rs-likert > .rs-table-wrap { flex: 1 1 100%; min-width: 0; }
 
 .rs-likert-table th.rs-likert-head {
   font-size: 0.82em;
@@ -289,7 +293,9 @@ table.rs-summatrix td[data-col] .rs-input { max-width: 84px; min-width: 56px; te
     padding: 8px;
     margin-bottom: 8px;
   }
-  .rs-likert-table td.rowlabel { font-weight: 600; padding: 0 0 6px; }
+  .rs-likert-table td { border: 0; box-sizing: border-box; }
+  .rs-likert-table tr { box-sizing: border-box; }
+  .rs-likert-table td.rowlabel { font-weight: 600; padding: 0 0 6px; min-width: 0; }
   .rs-likert-band { flex-direction: row; justify-content: flex-start; gap: 8px; min-height: 38px; }
   .rs-likert-band .rs-likert-cap { display: block; text-align: left; }
 }
@@ -314,3 +320,6 @@ table.rs-summatrix td[data-col] .rs-input { max-width: 84px; min-width: 56px; te
 .rs-viewport.mobile .rs-likert-band { flex-direction: row; justify-content: flex-start; gap: 8px; min-height: 38px; }
 .rs-viewport.mobile .rs-likert-band .rs-likert-cap { display: block; text-align: left; }
 
+.rs-viewport.mobile .rs-likert-table td { border: 0; box-sizing: border-box; }
+.rs-viewport.mobile .rs-likert-table tr { box-sizing: border-box; }
+.rs-viewport.mobile .rs-likert-table td.rowlabel { min-width: 0; }

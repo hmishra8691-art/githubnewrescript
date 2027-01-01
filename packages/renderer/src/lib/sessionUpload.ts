@@ -21,6 +21,8 @@ export const SESSION_MEDIA_ENDPOINTS: UploaderEndpoints = {
   begin: "/api/session/media/ticket",
   parts: "/api/session/media/parts",
   complete: "/api/session/media/confirm",
+  /* a small file the browser could not send to the store itself (see RELAY_MAX_BYTES) */
+  relay: "/api/session/media/relay",
 };
 
 export type SessionUploadKind = "answer_audio" | "answer_upload";

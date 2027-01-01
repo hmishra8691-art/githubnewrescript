@@ -146,16 +146,23 @@ export function wrongType(p: QRProps, file: File | Blob): string | null {
 /** A stored file's row: name, size and a remove button. */
 function FileRow({ f, i, onRemove, sessionId }: { f: UploadedFile; i: number; onRemove(): void; sessionId?: string | null }) {
   const isImage = f.type?.startsWith("image/");
+  /* a thumbnail that cannot be fetched (a HEIC photo in a browser that cannot draw one, a slow or lost connection)
+     is replaced by the picture icon, not left as the browser's broken-image mark: the file itself is stored */
+  const [noThumb, setNoThumb] = React.useState(false);
   return (
     <div className="rs-up-row" data-file={i}>
-      {isImage ? (
+      {isImage && !noThumb ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img className="rs-up-thumb" src={playbackUrl(f.url, sessionId)} alt="" />
+        <img className="rs-up-thumb" src={playbackUrl(f.url, sessionId)} alt="" onError={() => setNoThumb(true)} />
+      ) : isImage ? (
+        <span className="rs-up-icon" aria-hidden data-testid="upload-thumb-fallback">🖼</span>
       ) : (
         <span className="rs-up-icon" aria-hidden>📄</span>
       )}
       <span className="rs-up-name" title={f.name}>{f.name}</span>
       <span className="rs-up-size">{fmtSize(f.size)}</span>
+      {/* said in words, not only by the row appearing: the row is drawn only after the server has confirmed the file */}
+      <span className="rs-up-ok" data-testid="upload-ok">✓ Uploaded</span>
       <button type="button" className="rs-up-x" aria-label={`Remove ${f.name}`} onClick={onRemove}>×</button>
     </div>
   );
@@ -177,19 +184,28 @@ export function FileUpload(p: QRProps) {
   const files = filesOf(p);
   const [busy, setBusy] = React.useState(0);
   const [progress, setProgress] = React.useState<string>("");
+  /* 0–1 once the store has taken part of the file; null while there is nothing to measure (a one-piece upload) */
+  const [fraction, setFraction] = React.useState<number | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  /* the files whose upload failed, kept so "Try again" does not mean choosing them again */
+  const [retry, setRetry] = React.useState<File[]>([]);
   const [over, setOver] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const ro = !!p.q.settings.readOnly;
 
   const take = async (list: FileList | File[] | null) => {
-    if (!list || ro) return;
+    /* one batch at a time: a second tap while a file is on its way would send it twice */
+    if (!list || ro || busy > 0) return;
     setError(null);
+    setRetry([]);
+    const failed: File[] = [];
     let next = [...filesOf(p)];
     /* the review's order: file type → file count → file size */
     for (const f of Array.from(list)) {
       const wrong = wrongType(p, f);
       if (wrong) { setError(wrong); continue; }
+      /* the same file chosen twice is one file */
+      if (next.some((x) => x.name === f.name && x.size === f.size)) { setError(`“${f.name}” is already added.`); continue; }
       if (max > 1 && next.length >= max) {
         setError(`You can upload a maximum of ${max} files.`);
         break;
@@ -201,16 +217,22 @@ export function FileUpload(p: QRProps) {
         continue;
       }
       setBusy((b) => b + 1);
+      setProgress(""); setFraction(null);
       try {
-        const up = await uploadFile(f, { sessionId: liveSessionId(p), questionId: p.q.id, onState: (s) => setProgress(uploadStateSay(s)) });
+        const up = await uploadFile(f, { sessionId: liveSessionId(p), questionId: p.q.id, onState: (s) => {
+          setProgress(uploadStateSay(s));
+          setFraction(s.partsTotal > 1 ? s.progress : s.phase === "finishing" || s.phase === "stored" ? 1 : null);
+        } });
         next = max > 1 ? [...next, up] : [up];
         commitFiles(p, next);
       } catch (e) {
         setError((e as Error).message || "Upload failed — please try again.");
+        failed.push(f);
       } finally {
         setBusy((b) => b - 1);
       }
     }
+    setRetry(failed);
     if (inputRef.current) inputRef.current.value = "";
   };
 
@@ -223,6 +245,7 @@ export function FileUpload(p: QRProps) {
         role="button"
         tabIndex={0}
         aria-label="Choose a file to upload"
+        aria-busy={busy > 0}
         data-testid="upload-zone"
         onClick={open}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
@@ -253,7 +276,15 @@ export function FileUpload(p: QRProps) {
         data-testid="upload-input"
         onChange={(e) => void take(e.target.files)}
       />
-      {busy > 0 && <div className="rs-up-busy" data-testid="upload-busy">{progress || "Uploading…"}</div>}
+      {busy > 0 && (
+        <div className="rs-up-busy" data-testid="upload-busy" role="status">
+          <span>{progress || "Uploading…"}</span>
+          <div className={`rs-up-bar ${fraction == null ? "indeterminate" : ""}`} role="progressbar" aria-label="Upload progress"
+            aria-valuemin={0} aria-valuemax={100} {...(fraction == null ? {} : { "aria-valuenow": Math.round(fraction * 100) })}>
+            <span style={fraction == null ? undefined : { width: `${Math.round(fraction * 100)}%` }} />
+          </div>
+        </div>
+      )}
       {files.length > 0 && (
         <div className="rs-up-list">
           {files.map((f, i) => (
@@ -262,7 +293,14 @@ export function FileUpload(p: QRProps) {
           ))}
         </div>
       )}
-      {error && <div className="rs-error-msg" data-testid="upload-error">{error}</div>}
+      {error && (
+        <div className="rs-up-fail">
+          <div className="rs-error-msg" data-testid="upload-error" role="alert">{error}</div>
+          {retry.length > 0 && busy === 0 && (
+            <button type="button" className="rs-btn secondary" data-testid="upload-retry" onClick={() => void take(retry)}>Try again</button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -281,6 +319,8 @@ export function CameraCapture(p: QRProps) {
   const [stream, setStream] = React.useState<MediaStream | null>(null);
   const [note, setNote] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  /* the photo whose upload failed, so "Try again" sends it again instead of asking for another */
+  const [retry, setRetry] = React.useState<{ blob: Blob; name: string } | null>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const ro = !!p.q.settings.readOnly;
@@ -309,11 +349,13 @@ export function CameraCapture(p: QRProps) {
     const big = tooBig(p, blob);
     if (big) { setNote(big); return; }
     setBusy(true);
+    setNote(null); setRetry(null);
     try {
       const up = await uploadFile(blob, { sessionId: liveSessionId(p), questionId: p.q.id, fileName: name });
       commitFiles(p, [{ ...up, name: up.name || name }]);
     } catch (e) {
       setNote((e as Error).message || "Upload failed — please try again.");
+      setRetry({ blob, name });
     } finally {
       setBusy(false);
     }
@@ -376,7 +418,10 @@ export function CameraCapture(p: QRProps) {
         }}
       />
       {busy && <div className="rs-up-busy" data-testid="upload-busy">Uploading…</div>}
-      {note && <div className="rs-media-note" data-testid="camera-note">{note}</div>}
+      {note && <div className="rs-media-note" data-testid="camera-note" role="alert">{note}</div>}
+      {retry && !busy && (
+        <button type="button" className="rs-btn secondary" data-testid="camera-retry" onClick={() => void store(retry.blob, retry.name)}>Try again</button>
+      )}
     </div>
   );
 }
