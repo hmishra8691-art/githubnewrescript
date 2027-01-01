@@ -167,7 +167,7 @@ export function scrapeErrorOf(e: unknown): ScrapeError {
   if (/too large/i.test(m)) return new ScrapeError("too_large", m);
   if (/too many redirects/i.test(m)) return new ScrapeError("redirects", "too many redirects");
   if (/isn't a web page/i.test(m)) return new ScrapeError("not_html", m);
-  if (c === "ECONNRESET" || c === "EPIPE" || c === "EHOSTUNREACH" || c === "ENETUNREACH" || /socket hang up/i.test(m)) return new ScrapeError("network", `the connection to the site was cut (${c || "socket closed"})`);
+  if (c === "ECONNRESET" || c === "EPIPE" || c === "EHOSTUNREACH" || c === "ENETUNREACH" || c === "EAFNOSUPPORT" || c === "EADDRNOTAVAIL" || /socket hang up/i.test(m)) return new ScrapeError("network", `the connection to the site was cut (${c || "socket closed"})`);
   return new ScrapeError("network", m.slice(0, 160) || "the site could not be reached");
 }
 
@@ -201,6 +201,8 @@ export async function fetchHtmlSafely(startUrl: string, opts: {
   accept?: string;
   /** extra request headers (a second attempt sends a fuller, browser-like set) */
   headers?: Record<string, string>;
+  /** TEST SEAM, with isAddressAllowed: the addresses the name is taken to have, in order, in place of asking DNS. Never set from a request. */
+  addresses?: string[];
   /** TEST SEAM, with isAddressAllowed: accept a fixture server's self-signed certificate. Never set from a request. */
   insecureTls?: boolean;
 } = {}): Promise<FetchedPage> {
@@ -216,7 +218,8 @@ export async function fetchHtmlSafely(startUrl: string, opts: {
     const validated = validateScrapeUrl(current);
     if (!validated.ok) throw new ScrapeError(/reachable/i.test(validated.error) ? "blocked_address" : "invalid", validated.error);
     const url = validated.url;
-    const addresses = (await resolveSafeAddresses(url.hostname, isAllowed)).slice(0, 3);
+    const addresses = (opts.addresses && opts.isAddressAllowed ? opts.addresses.filter(isAllowed) : await resolveSafeAddresses(url.hostname, isAllowed)).slice(0, 3);
+    if (!addresses.length) throw new ScrapeError("blocked_address", "That address isn't reachable from here.");
     const lib = url.protocol === "https:" ? https : http;
 
     const once = (address: string) => new Promise<{ status: number; location?: string; body?: string; contentType: string }>((resolve, reject) => {
@@ -233,8 +236,16 @@ export async function fetchHtmlSafely(startUrl: string, opts: {
         // IP address never calls this function, and the tests used 127.0.0.1, so they passed. Both forms now.
         lookup: ((_host: string, o: unknown, cb: (err: Error | null, a: unknown, f?: number) => void) => {
           const family = address.includes(":") ? 6 : 4;
-          if (o && typeof o === "object" && (o as { all?: boolean }).all) cb(null, [{ address, family }]);
-          else cb(null, address, family);
+          /*
+           * ANSWERED ON THE NEXT TICK, as a real lookup always is. Answered at once, Node connects from inside this
+           * call — before the socket has anyone listening for its errors — and a connect that fails immediately (an
+           * IPv6 address on a machine with no IPv6: EAFNOSUPPORT) becomes an exception nothing catches, which would
+           * take the server process down instead of failing this one request.
+           */
+          process.nextTick(() => {
+            if (o && typeof o === "object" && (o as { all?: boolean }).all) cb(null, [{ address, family }]);
+            else cb(null, address, family);
+          });
         }) as never,
         ...(url.protocol === "https:" ? { servername: url.hostname, ...(opts.insecureTls && opts.isAddressAllowed ? { rejectUnauthorized: false } : {}) } : {}),
         port: url.port || (url.protocol === "https:" ? 443 : 80),
@@ -293,12 +304,23 @@ export async function fetchHtmlSafely(startUrl: string, opts: {
       req.end();
     });
     /* the next address only when this one could not be CONNECTED to — an answer of any kind is the site's answer */
+    /*
+     * WHEN EVERY ADDRESS FAILS, THE FIRST FAILURE IS THE ANSWER (2026-12-31, found by the pipeline). "localhost" on
+     * the pipeline's machine is 127.0.0.1 and ::1; a fixture that never answers timed out on the first, was refused
+     * on the second (nothing listens there), and the site was reported as "refused" — the last address's error
+     * where the first address, the one a visitor's browser uses, had said "timed out". The other addresses are a
+     * way round, not a second opinion on what went wrong.
+     */
     let result: Awaited<ReturnType<typeof once>> | null = null;
+    let first: ScrapeError | null = null;
     for (let i = 0; i < addresses.length && !result; i++) {
       try { result = await once(addresses[i]); }
       catch (e) {
         const err = scrapeErrorOf(e);
-        if (i === addresses.length - 1 || !(err.code === "network" || err.code === "refused" || err.code === "timeout")) throw err;
+        const connecting = err.code === "network" || err.code === "refused" || err.code === "timeout";
+        if (!connecting) throw err; // an answer of any kind is the site's answer
+        first ??= err;
+        if (i === addresses.length - 1) throw first;
       }
     }
     if (!result) throw new ScrapeError("network", "the site could not be reached");
