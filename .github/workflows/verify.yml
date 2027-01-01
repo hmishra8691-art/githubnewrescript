@@ -40,7 +40,7 @@ jobs:
     env:
       TZ: UTC
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.0
@@ -115,7 +115,7 @@ jobs:
       PGPASSWORD: postgres
       PGDATABASE: rescript
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: A database with Supabase's auth shim
         run: |
           sudo apt-get install -y -qq postgresql-client >/dev/null
