@@ -7,12 +7,12 @@ import {
 } from "@rescript/engine";
 import { AI_PROBING_DEPTHS, interviewFormatOf, modesForFormat, type AiModeration } from "@rescript/schema";
 import { useStudio } from "../store";
-import { transcriptText } from "@/lib/aiInterviews/view";
+import { transcriptCsv, transcriptText } from "@/lib/aiInterviews/view";
 import { AiApiError, httpAiInterviewApi, sandboxAiInterviewApi, type AiInterviewApi, type AiView, type InterviewDetail, type ObserverNote } from "./aiInterviewApi";
 import type { QualApi, WorkspaceView } from "./qualApi";
 import { AiInterviewLanguages, VoiceStats } from "./AiInterviewLanguages";
 import { translatePacks } from "@/lib/aiInterviews/translatePacks";
-import { languagesNeedingPacks } from "@rescript/engine";
+import { languagesNeedingPacks, nativeLanguageName, type TurnTranscriptInfo } from "@rescript/engine";
 import { PanelChip, entryFor, usePanelEntries } from "./PanelChip";
 
 /**
@@ -153,6 +153,9 @@ function Setup({ realtime }: { realtime?: { available: boolean; reason?: string 
         <label className="f"><span>Probing</span><select className="select" data-testid="ai-setup-probing" value={form.probing} onChange={(e) => set("probing", e.target.value)}>{AI_PROBING_DEPTHS.map((d) => <option key={d} value={d}>{d === "none" ? "none — ask and move on" : d === "light" ? "light — 1 follow-up when thin" : "deep — up to 3 follow-ups"}</option>)}</select></label>
         <label className="f"><span>Max follow-ups per question</span><select className="select" data-testid="ai-setup-max-followups" value={form.maxFollowUps} onChange={(e) => set("maxFollowUps", e.target.value)}><option value="">the probing depth's default</option>{[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={String(n)}>{n}</option>)}</select></label>
         <label className="f"><span>Pauses (voice)</span><select className="select" data-testid="ai-setup-patience" value={form.patience} onChange={(e) => set("patience", e.target.value)}><option value="quick">quick — short thinking windows</option><option value="balanced">balanced</option><option value="patient">patient — long thinking windows</option></select></label>
+        <label className="f"><span>Shortest pause before replying (voice)</span><select className="select" data-testid="ai-setup-min-pause" value={form.minPause} onChange={(e) => set("minPause", e.target.value)}><option value="">the moderator's judgement</option>{["1.5", "2", "3", "4", "5", "6", "8"].map((n) => <option key={n} value={n}>{n} seconds of silence</option>)}</select></label>
+        <label className="f"><span>Spoken language</span><select className="select" data-testid="ai-setup-spoken-language" value={form.spokenLanguage} onChange={(e) => set("spokenLanguage", e.target.value)}><option value="interview">the interview's language</option><option value="detect">detect it — respondents may answer in any language</option></select></label>
+        <label className="f"><span>English translation of answers</span><select className="select" data-testid="ai-setup-english" value={form.english} onChange={(e) => set("english", e.target.value)}><option value="live">shown to the respondent and kept</option><option value="record">kept for the team only</option><option value="off">none</option></select></label>
         <label className="f"><span>Unexpected topics</span><select className="select" data-testid="ai-setup-explore" value={form.explore ? "yes" : "no"} onChange={(e) => set("explore", e.target.value === "yes")}><option value="yes">may explore them briefly</option><option value="no">stay within the guide</option></select></label>
         <label className="f"><span>Interviews wanted</span><input className="input" type="number" min={1} data-testid="ai-setup-target" value={form.target} onChange={(e) => set("target", e.target.value)} /></label>
         <label className="f"><span>Languages (blank = the participant's own)</span><input className="input" data-testid="ai-setup-languages" value={form.languages} onChange={(e) => set("languages", e.target.value)} placeholder="en, hi" /></label>
@@ -193,10 +196,29 @@ function Setup({ realtime }: { realtime?: { available: boolean; reason?: string 
   );
 }
 
-interface FormState { format: "voice" | "chat" | "hybrid"; maxFollowUps: string; patience: string; explore: boolean; voiceStyles: ("turn_based" | "conversation" | "realtime")[]; modes: ("text" | "voice" | "video")[]; minutes: string; maxTurns: string; probing: string; target: string; languages: string; persona: string; tone: string; cap: string; recording: string; thanks: string; incentive: string; redirect: string; perQuestion: Record<string, string>; screener: string; quotas: string; objectives: string; exhausted: boolean; sectionTiming: boolean }
+/**
+ * 2027-01-01 — under a respondent's own words: the language they are in and how that is known, the English reading
+ * (a reading, never the transcript) or why there is none, and anything the speech-to-text service could not read.
+ */
+function TranscriptUnder({ info }: { info: TurnTranscriptInfo }) {
+  const how = info.languageFrom === "detected" ? "detected by speech-to-text" : info.languageFrom === "chosen" ? "chosen by the respondent" : "the interview's language";
+  return (
+    <div data-testid="ai-turn-transcript" data-language={info.language ?? ""} data-english-status={info.englishStatus}>
+      {info.english && <div className="ql-muted" data-testid="ai-turn-english" lang="en"><b>English:</b> {info.english}</div>}
+      <div className="ql-muted">
+        {info.source === "speech" ? "spoken" : "typed"}{info.language ? ` in ${nativeLanguageName(info.language)} (${info.language}) — ${how}` : ""}
+        {info.corrected ? " · corrected by the respondent before sending" : ""}
+        {info.englishStatus === "failed" ? <> · <span className="badge warning" data-testid="ai-turn-english-failed">English translation not made</span></> : null}
+        {info.unreadPieces ? <> · <span className="badge warning" data-testid="ai-turn-unread">{info.unreadPieces} piece{info.unreadPieces === 1 ? "" : "s"} of speech could not be read{" — listen to the recording if there is one"}</span></> : null}
+      </div>
+    </div>
+  );
+}
+
+interface FormState { minPause: string; spokenLanguage: string; english: string; format: "voice" | "chat" | "hybrid"; maxFollowUps: string; patience: string; explore: boolean; voiceStyles: ("turn_based" | "conversation" | "realtime")[]; modes: ("text" | "voice" | "video")[]; minutes: string; maxTurns: string; probing: string; target: string; languages: string; persona: string; tone: string; cap: string; recording: string; thanks: string; incentive: string; redirect: string; perQuestion: Record<string, string>; screener: string; quotas: string; objectives: string; exhausted: boolean; sectionTiming: boolean }
 function toForm(c: AiModeration, configured: boolean): FormState {
   return {
-    format: configured ? interviewFormatOf(c) : "chat", maxFollowUps: c.maxFollowUps !== undefined ? String(c.maxFollowUps) : "", patience: c.patience ?? "balanced", explore: c.exploreBeyondGuide !== false,
+    format: configured ? interviewFormatOf(c) : "chat", maxFollowUps: c.maxFollowUps !== undefined ? String(c.maxFollowUps) : "", patience: c.patience ?? "balanced", minPause: c.minPauseSeconds ? String(c.minPauseSeconds) : "", spokenLanguage: c.spokenLanguage ?? "interview", english: c.englishTranslation ?? "live", explore: c.exploreBeyondGuide !== false,
     voiceStyles: c.voiceStyles?.length ? [...c.voiceStyles] : ["turn_based", "conversation"],
     modes: configured ? c.modes : ["text"], minutes: c.targetMinutes ? String(c.targetMinutes) : "", maxTurns: String(c.maxTurns), probing: c.defaultProbing, target: c.targetCompletes ? String(c.targetCompletes) : "",
     languages: c.languages.join(", "), persona: c.persona.name, tone: c.persona.tone, cap: String(c.costCapUsd), recording: c.recordingConsent, thanks: c.thankYouMessage ?? "", incentive: c.incentive ?? "", redirect: c.redirectUrl ?? "",
@@ -216,7 +238,7 @@ function fromForm(f: FormState, questionIds: string[]): { ok: true; action: Reco
   if (quotas.some((x) => !x)) return { ok: false, error: "Quotas are “segment: number”, one per line." };
   const perQuestion = Object.entries(f.perQuestion).filter(([id, d]) => d && questionIds.includes(id)).map(([question, depth]) => (depth.startsWith("ladder:") ? { question, depth: "deep", ladder: Number(depth.slice(7)) } : { question, depth }));
   return { ok: true, action: {
-    op: "configure_ai_interviews", enabled: true, format: f.format, maxFollowUps: num(f.maxFollowUps) ?? null, exploreBeyondGuide: f.explore, patience: f.patience, stopWhenExhausted: f.exhausted, sectionTiming: f.sectionTiming, modes: f.modes, targetMinutes: num(f.minutes) ?? null, maxTurns: num(f.maxTurns), defaultProbing: f.probing,
+    op: "configure_ai_interviews", enabled: true, format: f.format, maxFollowUps: num(f.maxFollowUps) ?? null, exploreBeyondGuide: f.explore, patience: f.patience, minPauseSeconds: num(f.minPause) ?? null, spokenLanguage: f.spokenLanguage, englishTranslation: f.english, stopWhenExhausted: f.exhausted, sectionTiming: f.sectionTiming, modes: f.modes, targetMinutes: num(f.minutes) ?? null, maxTurns: num(f.maxTurns), defaultProbing: f.probing,
     resetProbing: true, ...(perQuestion.length ? { probing: perQuestion } : {}), languages: f.languages.split(/[,\s]+/).filter(Boolean), targetCompletes: num(f.target) ?? null,
     persona: { name: f.persona || "Alex", tone: f.tone }, costCapUsd: num(f.cap), recordingConsent: f.recording,
     ...(f.modes.includes("voice") && f.voiceStyles.length ? { voiceStyles: f.voiceStyles } : {}),
@@ -354,6 +376,8 @@ function Live({ view, api, busy, refresh, open, setOpen }: { view: AiView; api: 
 }
 
 function Transcript({ id, row, api, busy, refresh, canManage }: { id: string; row: AiView["interviews"][number] | null; api: AiInterviewApi; busy: Busy; refresh: () => Promise<void>; canManage: boolean }) {
+  /* the guide's language: an interview recorded before 2027-01-01 has an English reading only when the guide is in English */
+  const guideLanguage = useStudio().def.localization?.sourceLanguage ?? "en";
   const [d, setD] = React.useState<InterviewDetail | null>(null);
   const live = row?.status === "in_progress";
   /* Q11: captions in the observer's language, turn by turn */
@@ -379,6 +403,16 @@ function Transcript({ id, row, api, busy, refresh, canManage }: { id: string; ro
           : <button type="button" className="btn small" data-testid="ai-exclude" onClick={() => { const reason = window.prompt("Why exclude this interview? (e.g. speeder, not genuine)") ?? undefined; void busy("Excluding", async () => { const r = await api.act(id, "exclude", reason); if (r.transcriptKept) window.alert(`Excluded. Its transcript stays in Coding because ${r.citations} coded excerpt(s) cite it.`); await refresh(); }); }}>Exclude</button>)}
       </div>
       {row?.flags.filter((f) => f.severity !== "info").map((f, i) => <div key={i} className={`alert ${f.severity === "alert" ? "error" : "warning"}`} data-testid="ai-flag-note">{FLAG_WORD[f.kind] ?? f.kind}: {f.note}</div>)}
+      {d && d.turns.length > 0 && <div className="row" style={{ gap: 8, margin: "6px 0" }}>
+        <button type="button" className="btn small" data-testid="ai-transcript-download" onClick={() => {
+          const csv = transcriptCsv(d.turns, { participant: row?.participant ?? "Participant", guideLanguage });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+          a.download = `interview-${row?.participant ?? id.slice(0, 8)}-transcript.csv`;
+          a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        }}>Download transcript (CSV)</button>
+        <span className="ql-muted">The respondent's own words and, where one was made, the English translation beside them.</span>
+      </div>}
       {d && d.turns.length > 0 && <CaptionPicker source={spoken} setSource={setSpoken} target={captionLang} setTarget={setCaptionLang} busy={captions.busy} error={captions.error} />}
       {!d ? <div className="sk" style={{ height: 80 }} /> : (
         <div className="table-wrap"><table className="grid ql-segments"><tbody>
@@ -393,7 +427,8 @@ function Transcript({ id, row, api, busy, refresh, canManage }: { id: string; ro
               <td><b>{t.speaker === "moderator" ? "Moderator" : row?.participant ?? "Participant"}</b></td>
               <td>{cutHere !== null ? <>{t.text.slice(0, cutHere)}<s className="ql-muted" title="not heard: the participant spoke over it">{t.text.slice(cutHere)}</s> <span className="badge warning" data-testid="ai-interrupted">interrupted</span></> : t.text}
                 {t.originalText && <div className="ql-muted">speech-to-text heard: “{t.originalText}”</div>}
-                {t.translation && <div className="ql-muted">translation: {t.translation}</div>}
+                {t.translation && t.translation !== t.transcript?.english && <div className="ql-muted">translation: {t.translation}</div>}
+                {t.transcript && <TranscriptUnder info={t.transcript} />}
                 <CaptionUnder line={captions.lines?.find((l) => l.id === String(t.seq))} />
                 {pv && <div className="ql-muted" data-testid="ai-voice-turn">{pv.interrupted ? "spoke over the moderator" : ""}{pv.interrupted && pv.previousReplyLatencyMs !== undefined ? " · " : ""}{pv.previousReplyLatencyMs !== undefined ? `the reply before this answer started ${(pv.previousReplyLatencyMs / 1000).toFixed(1)} s after they stopped speaking` : ""}</div>}
                 {t.decision && t.decision.intent !== undefined && <div className="ql-muted" data-testid="ai-decision">{String(t.decision.intent ?? "")} · {String(t.decision.source ?? "")} · {String(t.decision.reason ?? "")}{Array.isArray(t.decision.problems) && t.decision.problems.length ? ` · replaced: ${(t.decision.problems as string[]).join("; ")}` : ""}{t.decision.interrupted ? " · after an interruption" : ""}</div>}

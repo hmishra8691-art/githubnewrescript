@@ -18,6 +18,12 @@ export interface RealtimeHooks {
   onError(message: string): void;
   /** 2026-11-08: the participant started speaking (a held, unfinished answer waits for them) */
   onUserSpeech?(): void;
+  /** 2027-01-01: the provider heard that speech end (its transcript follows, or `onUserUnread` when it cannot be read) */
+  onUserSpeechEnd?(): void;
+  /** 2027-01-01: an utterance produced no transcript (`failed`: the provider said it could not read it; else it was empty) */
+  onUserUnread?(failed: boolean): void;
+  /** 2027-01-01: the connection to the provider was lost or closed by it */
+  onClosed?(): void;
 }
 
 export class RealtimeClient {
@@ -44,6 +50,8 @@ export class RealtimeClient {
     for (const t of this.stream.getAudioTracks()) pc.addTrack(t, this.stream);
     const dc = pc.createDataChannel("oai-events");
     this.dc = dc;
+    dc.onclose = () => { if (this.dc === dc) this.hooks.onClosed?.(); };
+    pc.onconnectionstatechange = () => { if (this.pc === pc && (pc.connectionState === "failed" || pc.connectionState === "disconnected")) this.hooks.onClosed?.(); };
     dc.onmessage = (m) => { try { this.onEvent(JSON.parse(String(m.data))); } catch { /* not ours */ } };
     const opened = new Promise<void>((res, rej) => { dc.onopen = () => res(); setTimeout(() => rej(new Error("the realtime data channel did not open")), 15_000); });
     const offer = await pc.createOffer();
@@ -60,11 +68,19 @@ export class RealtimeClient {
     this.dc?.send(JSON.stringify({ type: "response.create", response: { instructions, ...(o.verbatim ? { tool_choice: "none" } : { tool_choice: "required" }) } }));
   }
 
+  /** "Stop the voice": the provider stops speaking its current response; nothing else changes */
+  hush(): void {
+    try { this.dc?.send(JSON.stringify({ type: "response.cancel" })); this.dc?.send(JSON.stringify({ type: "output_audio_buffer.clear" })); } catch { /* closed */ }
+  }
+  get isSpeaking(): boolean { return this.speaking; }
+
   close(): void {
-    try { this.dc?.close(); this.pc?.close(); } catch { /* gone */ }
+    const dc = this.dc, pc = this.pc;
+    this.dc = null; this.pc = null;
+    try { dc?.close(); pc?.close(); } catch { /* gone */ }
     this.stream?.getTracks().forEach((t) => t.stop());
     if (this.audioEl) this.audioEl.srcObject = null;
-    this.pc = null; this.dc = null; this.stream = null;
+    this.stream = null;
   }
 
   private onEvent(e: { type?: string; transcript?: string; delta?: string; name?: string; arguments?: string; error?: { message?: string } }): void {
@@ -78,8 +94,16 @@ export class RealtimeClient {
         const text = String(e.transcript ?? "").trim();
         const interrupted = this.interruptedNext; this.interruptedNext = false;
         if (text) this.hooks.onUserTranscript(text, { interrupted });
+        else this.hooks.onUserUnread?.(false);
         break;
       }
+      case "input_audio_buffer.speech_stopped":
+        this.hooks.onUserSpeechEnd?.();
+        break;
+      case "conversation.item.input_audio_transcription.failed":
+        this.interruptedNext = false;
+        this.hooks.onUserUnread?.(true);
+        break;
       case "output_audio_buffer.started": case "response.output_audio.delta": case "response.audio.delta":
         if (!this.speaking) { this.speaking = true; this.hooks.onSpeaking(true); }
         break;

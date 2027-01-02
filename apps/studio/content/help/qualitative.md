@@ -20,6 +20,10 @@ related: choose-a-method
 - **Probing** and **Max follow-ups per question** — how deep the AI moderator goes before moving on.
 - **Interview length (minutes)** — the plan's estimate from the number of themes and their depth; keep it realistic for the format.
 - **Unexpected topics** — whether the moderator may follow a relevant topic outside the guide.
+- **Pauses (voice)** and **Shortest pause before replying (voice)** — how long the moderator listens through a silence before taking a spoken answer as finished. The moderator decides from what was said, from how this respondent has paused so far, and — when unsure — by asking the model; the shortest pause is a floor under all of that, never a countdown anyone sees. A respondent who says "that's all" or presses "I'm done" is not made to wait.
+- **Spoken language** — what speech-to-text is told to expect. Choose detection when respondents may answer in whichever language they like; a respondent can also say on their own page which language they are speaking.
+- **English translation of answers** — an answer in another language is kept in the respondent's own words, and an English translation is kept beside it. It can be shown to the respondent while they speak, kept for the team only, or not made. Coding, quotes and the transcript always use the respondent's own words.
+- **Download transcript (CSV)** — on an open interview: one row per turn with the original words, the English, the language and how it is known, and anything speech-to-text could not read.
 
 ## Common mistakes
 - A guide with too many themes for the length — depth suffers. Cut themes rather than probes.

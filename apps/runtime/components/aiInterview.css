@@ -69,3 +69,12 @@
 .ai-dictate small { flex-basis: 100%; }
 .ai-trust { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: .95em; }
 .ai-trust ul { margin: 6px 0 0; padding-inline-start: 20px; display: grid; gap: 3px; }
+
+/* 2027-01-01 — two transcripts of one answer, and the moderator's voice controls */
+.ai-turn .ai-english { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .45); font-size: .93em; }
+.ai-turn .ai-english.provisional { font-style: italic; }
+.ai-turn .ai-tag { display: inline-block; margin-inline-end: 6px; padding: 0 6px; border-radius: 999px; border: 1px solid currentColor; font-size: .78em; font-style: normal; letter-spacing: .02em; opacity: .9; }
+.ai-turn .ai-turn-note { margin-top: 4px; font-size: .85em; opacity: .9; }
+.ai-turn .ai-listen-again { margin-top: 6px; }
+.ai-speech-language { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .92em; }
+.ai-speech-language select { min-height: 36px; max-width: 100%; }

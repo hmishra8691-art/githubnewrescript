@@ -1,6 +1,8 @@
 import { AiLanguagePack, type SurveyDefinition } from "@rescript/schema";
 import { estimateInterviewCostUsd, buildModeratorPlan, launchProblems, moderationOf, interviewCounts, voiceSummaryOf, guideAdherence, SERVICES, type InterviewSummary, type ModeratorFlag, type ModeratorState } from "@rescript/engine";
 import { redactText } from "@rescript/analytics";
+import { englishOfTurn, transcriptInfoOf, type TurnTranscriptInfo } from "@rescript/engine";
+import { csvRow } from "@rescript/exporters";
 
 /**
  * AI-MODERATED INTERVIEWS IN THE STUDIO — the pure half of `/api/surveys/[id]/ai-interviews/**`
@@ -82,15 +84,29 @@ export function liveView(study: StudyRow | null, sessions: SessionRow[], runtime
   };
 }
 
-export interface TurnView { seq: number; speaker: "moderator" | "participant"; text: string; originalText: string | null; translation: string | null; at: number; decision: Record<string, unknown> | null; hasAudio: boolean; hasVideo: boolean }
+export interface TurnView {
+  seq: number; speaker: "moderator" | "participant"; text: string; originalText: string | null; translation: string | null; at: number; decision: Record<string, unknown> | null; hasAudio: boolean; hasVideo: boolean;
+  /**
+   * 2027-01-01 (participant turns recorded since then): how the words arrived, the language they are in and how that
+   * is known, and the English reading with its status. `text` is always the respondent's own words; `english` is a
+   * reading of them and is redacted exactly as `text` is.
+   */
+  transcript: TurnTranscriptInfo | null;
+}
 
 /** the live transcript a member may read: e-mails, phones and the names list replaced unless they hold contact details */
 export function turnsView(rows: TurnRow[], opts: { pii: boolean; names?: string[] }): TurnView[] {
   const red = (t: string | null) => (t == null ? null : opts.pii ? t : redactText(t, { names: opts.names ?? [] }).text);
-  return [...rows].sort((a, b) => a.seq - b.seq).map((r) => ({
-    seq: r.seq, speaker: r.speaker, text: red(r.text) ?? "", originalText: red(r.original_text), translation: red(r.translation), at: r.offset_ms,
-    decision: r.decision && typeof r.decision === "object" ? (r.decision as Record<string, unknown>) : null, hasAudio: !!r.audio_media_id, hasVideo: !!r.video_media_id,
-  }));
+  return [...rows].sort((a, b) => a.seq - b.seq).map((r) => {
+    const info = r.speaker === "participant" ? transcriptInfoOf(r.decision) : null;
+    const transcript = info ? { ...info, ...(info.english ? { english: red(info.english) ?? "" } : {}) } : null;
+    /* the raw decision carries the same English: it leaves with the redacted copy, never the stored one */
+    const decision = r.decision && typeof r.decision === "object" ? { ...(r.decision as Record<string, unknown>), ...(transcript ? { transcript } : {}) } : null;
+    return {
+      seq: r.seq, speaker: r.speaker, text: red(r.text) ?? "", originalText: red(r.original_text), translation: red(r.translation), at: r.offset_ms,
+      decision, hasAudio: !!r.audio_media_id, hasVideo: !!r.video_media_id, transcript,
+    };
+  });
 }
 
 /** the study row a launch inserts — a SNAPSHOT of the guide and its AI configuration — or why it cannot launch */
@@ -127,6 +143,30 @@ export function excerptsCiting(excerpts: unknown, transcriptId: string): number 
 export function transcriptText(segments: { speaker: string; start: number; text: string }[]): string {
   const ts = (s: number) => { const t = Math.max(0, Math.round(s)); return `${String(Math.floor(t / 3600)).padStart(2, "0")}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
   return segments.map((g) => `[${ts(g.start)}] ${g.speaker}: ${g.text.replace(/\s*\n+\s*/g, " ")}`).join("\n");
+}
+
+/**
+ * 2027-01-01 — ONE INTERVIEW AS A CSV WITH BOTH TRANSCRIPTS: a row per turn — when, who, the language of the words,
+ * the words themselves (the source of truth), the English reading and whether it is the model's reading, missing or
+ * not needed, and how the words arrived. Built from the turns the viewer already sees (so it is redacted exactly as
+ * the screen is). A turn recorded before this date has the words and, when the guide was in English, its stored
+ * translation as the English (marked "earlier translation").
+ */
+export function transcriptCsv(turns: readonly TurnView[], o: { participant: string; moderator?: string; guideLanguage?: string | null }): string {
+  const ts = (ms: number) => { const t = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(t / 3600)).padStart(2, "0")}:${String(Math.floor((t % 3600) / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
+  const STATUS: Record<string, string> = { final: "translated", failed: "translation not made", not_needed: "already English", off: "translation turned off", legacy: "earlier translation", none: "" };
+  const rows: unknown[][] = [["time", "speaker", "language", "language known from", "words (original)", "English", "English status", "how answered", "corrected by respondent", "speech-to-text first heard", "unread pieces of speech", "has audio", "has video"]];
+  for (const t of turns) {
+    const mod = t.speaker === "moderator";
+    const e = mod ? { english: null, status: "none" as const } : englishOfTurn({ text: t.text, translation: t.translation, decision: t.decision }, o.guideLanguage);
+    const info = t.transcript;
+    rows.push([
+      ts(t.at), mod ? o.moderator ?? "Moderator" : o.participant, info?.language ?? "", info ? info.languageFrom : "",
+      t.text, e.english ?? "", STATUS[e.status] ?? "", mod ? "" : info ? info.source : "", info?.corrected ? "yes" : "", t.originalText ?? "", info?.unreadPieces ?? "", t.hasAudio ? "yes" : "", t.hasVideo ? "yes" : "",
+    ]);
+  }
+  /* a byte-order mark: Excel then reads Devanagari, Arabic and CJK as what they are */
+  return `\uFEFF${rows.map((r) => csvRow(r)).join("\r\n")}\r\n`;
 }
 
 /* ------------------------------------------------------------ G1: the study languages' wording (language packs) */

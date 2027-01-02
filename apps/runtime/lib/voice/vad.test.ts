@@ -91,7 +91,7 @@ test("barge-in state machine: a turn, a reply, an interruption while it plays, t
   let r = step(initialDuplex(), { type: "start" }, { type: "vad_start", at: 1000 });
   assert.equal(r.state.phase, "userSpeaking"); assert.deepEqual(r.effects, [{ type: "begin_capture" }]);
   r = step(r.state, { type: "vad_end", at: 3000 });
-  assert.deepEqual(r.effects, [{ type: "finish_capture" }, { type: "send_next" }]);
+  assert.deepEqual(r.effects, [{ type: "finish_capture", forced: false }, { type: "send_next" }]);
   r = step(r.state, { type: "sent" });
   assert.equal(r.state.phase, "processing");
   r = step(r.state, { type: "audio_start", at: 3900 });
@@ -106,7 +106,7 @@ test("barge-in state machine: a turn, a reply, an interruption while it plays, t
   assert.equal(r.state.phase, "userSpeaking"); assert.equal(r.state.playing, false);
   /* the new utterance waits for the reply in flight, then is sent */
   r = step(r.state, { type: "vad_end", at: 6000 });
-  assert.deepEqual(r.effects, [{ type: "finish_capture" }], "not sent while the earlier turn is open");
+  assert.deepEqual(r.effects, [{ type: "finish_capture", forced: false }], "not sent while the earlier turn is open");
   r = step(r.state, { type: "reply_done" });
   assert.deepEqual(r.effects, [{ type: "send_next" }]);
 });
@@ -149,4 +149,46 @@ test("2026-11-08: the pieces of a held answer join into one playable WAV", async
   assert.equal(v.getUint32(40, true), (1600 + 800) * 2);
   assert.equal(v.getUint32(24, true), 16000);
   assert.equal(joinWavs([]), null);
+});
+
+/* ------------------------------------------------------------ 2027-01-01 */
+
+test("an utterance closed at its maximum length is marked as cut: it ended on speech, not on a silence", () => {
+  const sr = 16000, n = 320;
+  const vad = new Vad({ sampleRate: sr, maxUtteranceMs: 2000 });
+  const frame = (amp: number, k: number) => { const f = new Float32Array(n); for (let i = 0; i < n; i++) f[i] = amp * Math.sin((2 * Math.PI * 220 * (k * n + i)) / sr); return f; };
+  let t = 0, k = 0; const events: { type: string; cut?: boolean }[] = [];
+  const push = (amp: number, ms: number) => { for (let e = t + ms; t < e;) { t += 20; const ev = vad.push(frame(amp, k++), t); if (ev) events.push(ev); } };
+  push(0.0005, 400); push(0.3, 3000);
+  assert.equal(events[0].type, "start");
+  assert.deepEqual({ type: events[1].type, cut: events[1].cut }, { type: "end", cut: true });
+  assert.equal(events[2]?.type, "start", "the voice is still going: the next utterance starts at once");
+  push(0.0005, 1200);
+  const last = events.at(-1)!;
+  assert.equal(last.type, "end"); assert.equal(last.cut, undefined, "an end by silence is not a cut");
+});
+
+test("a forced end of speech is not trimmed; \"Stop the voice\" stops playback without an interruption; a noise's barge-in can be replayed", () => {
+  let s = initialDuplex();
+  const step = (e: Parameters<typeof duplexStep>[1]) => { const r = duplexStep(s, e); s = r.state; return r.effects; };
+  step({ type: "start" });
+  step({ type: "vad_start", at: 0 });
+  assert.deepEqual(step({ type: "vad_end", at: 60_000, forced: true }), [{ type: "finish_capture", forced: true }, { type: "send_next" }]);
+  step({ type: "taken" }); step({ type: "sent" });
+  step({ type: "audio_start", at: 61_000 });
+  assert.equal(s.phase, "speaking");
+  /* the participant presses "Stop the voice" */
+  assert.deepEqual(step({ type: "hush" }), [{ type: "stop_playback", reason: "hush" }]);
+  assert.equal(s.playing, false);
+  assert.equal(s.phase, "processing", "the reply is still arriving; the microphone is not captured and nothing was reported as an interruption");
+  step({ type: "reply_done" });
+  assert.equal(s.phase, "listening", "they answer when they are ready");
+  assert.deepEqual(step({ type: "hush" }), [], "nothing to stop");
+  /* a barge-in that was only a noise: the turn can be spoken again; not while they are really speaking */
+  step({ type: "sent" }); step({ type: "audio_start", at: 70_000 });
+  const fx = step({ type: "vad_start", at: 71_000 });
+  assert.ok(fx.some((x) => x.type === "stop_playback" && x.reason === "barge_in"));
+  assert.deepEqual(step({ type: "replay" }), [], "not while the participant is speaking");
+  step({ type: "vad_end", at: 71_300 }); step({ type: "taken" });
+  assert.deepEqual(step({ type: "replay" }), [{ type: "replay" }]);
 });

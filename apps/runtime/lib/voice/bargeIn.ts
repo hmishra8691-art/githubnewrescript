@@ -17,6 +17,12 @@
  * HOLDING A PAUSE (2026-11-08): an utterance is a PIECE of an answer, not a turn. The page takes it (`taken`: back
  * to listening, nothing in flight), joins the pieces, and sends the answer (`sent`) only when the turn-taking
  * engine says the participant has finished (lib/voice/turnHold.ts).
+ *
+ * 2027-01-01: `vad_end` may be FORCED (the detector closed a long utterance while the voice was still going): the
+ * capture then ends on speech, not on a silence, and nothing is trimmed from it. `hush` = the participant pressed
+ * "Stop the voice": playback stops, nothing is reported as an interruption and the interview does not move — they
+ * answer when they are ready. `replay` = a barge-in turned out to be a noise: the moderator's turn is spoken again
+ * from the sentence that was cut.
  */
 
 export type DuplexPhase = "idle" | "listening" | "userSpeaking" | "processing" | "speaking" | "paused" | "ended";
@@ -36,15 +42,17 @@ export interface DuplexState {
 }
 export type DuplexEvent =
   | { type: "start" } | { type: "pause" } | { type: "resume" } | { type: "end" }
-  | { type: "vad_start"; at: number } | { type: "vad_end"; at: number }
+  | { type: "vad_start"; at: number } | { type: "vad_end"; at: number; forced?: boolean }
+  | { type: "hush" } | { type: "replay" }
   | { type: "sent" }
   /** 2026-11-08: the page took an utterance into the answer it is holding — no request is in flight for it */
   | { type: "taken" }
   | { type: "audio_start"; at: number } | { type: "audio_end"; at: number }
   | { type: "reply_done" } | { type: "reply_failed" };
 export type DuplexEffect =
-  | { type: "begin_capture" } | { type: "finish_capture" } | { type: "drop_capture" }
-  | { type: "stop_playback"; reason: "barge_in" | "discard" | "pause" | "end" }
+  | { type: "begin_capture" } | { type: "finish_capture"; forced: boolean } | { type: "drop_capture" }
+  | { type: "stop_playback"; reason: "barge_in" | "discard" | "pause" | "end" | "hush" }
+  | { type: "replay" }
   | { type: "interrupted"; during: "speaking" | "preparing" }
   | { type: "latency"; ms: number }
   | { type: "send_next" };
@@ -85,11 +93,18 @@ export function duplexStep(s: DuplexState, e: DuplexEvent, o: { ignoreMs?: numbe
     }
     case "vad_end":
       if (st.phase !== "userSpeaking") break;
-      fx.push({ type: "finish_capture" });
+      fx.push({ type: "finish_capture", forced: !!e.forced });
       st.speechEndAt = e.at; st.pending++;
       st.phase = "processing";
       if (!st.inFlight) fx.push({ type: "send_next" });
       break;
+    case "hush":
+      if (!st.playing) break;
+      fx.push({ type: "stop_playback", reason: "hush" });
+      st.playing = false; st.audioStartedAt = null; settle(); break;
+    case "replay":
+      if (st.playing || st.phase === "userSpeaking" || st.phase === "paused" || st.phase === "ended" || st.phase === "idle") break;
+      fx.push({ type: "replay" }); break;
     case "taken": st.pending = Math.max(0, st.pending - 1); settle(); break;
     case "sent": st.inFlight = true; st.pending = Math.max(0, st.pending - 1); st.discardReply = false; settle(); break;
     case "audio_start":
