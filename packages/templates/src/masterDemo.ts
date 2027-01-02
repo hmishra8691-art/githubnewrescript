@@ -908,9 +908,17 @@ export function buildMasterDemoSurvey(surveyId = "master-demo"): SurveyDefinitio
     },
     notes: "[DEMO: Adaptive question] Text and options change with the first matching condition (business users / heavy spenders).",
   });
-  single("q_swipe", "SWIPE_STATEMENT", "“I would pay more for a device that is easy to repair.”", opts([{ code: "agree", label: "Agree" }, { code: "disagree", label: "Disagree" }]), {
-    variant: "swipe.statement", settings: { swipeDirections: { right: "agree", left: "disagree" } },
-    notes: "[DEMO: Presentation variant] Same single_select response model, swipe presentation.",
+  /*
+   * 2027-01-01: this was a `single_select` carrying the swipe variant ("same response model, swipe presentation").
+   * A swipe deck's cards are a question's ROWS, and a single select has none, so the demo — and every survey copied
+   * from it — showed respondents "This swipe deck has no cards yet". Found by `questionIntegrity` (drawn as one
+   * type, stored as another). It is now what the variant is: a per-row choice, one card per statement.
+   */
+  Q({
+    id: "q_swipe", variableName: "SWIPE_STATEMENT", type: "matrix_single", variant: "swipe.tinder", text: "Swipe right if you agree, left if you disagree.",
+    rows: [{ code: "repair", label: "“I would pay more for a device that is easy to repair.”" }, { code: "update", label: "“I keep a device until it stops receiving updates.”" }],
+    options: [{ code: "disagree", label: "Disagree" }, { code: "agree", label: "Agree" }],
+    notes: "[DEMO: Presentation variant] A per-row choice drawn as a swipe deck: one card per statement, left and right are the two options.",
   });
   /*
    * A star rating STORES A NUMBER. `single_select.stars` declares baseType

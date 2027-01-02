@@ -19,3 +19,14 @@ Each question has a type that decides how it is answered and what it stores: sin
 
 ## In Intelligent Mode
 Describe it: “Add a 0–10 likelihood-to-recommend question after Q4” — Intelligent Mode proposes the question and you approve it.
+
+## Changing a grid's type
+When you change a question's type, a dialog lists what will be kept, changed and removed before anything happens. For grids:
+
+- A choice question changed into a Single-Select or Multi-Select Matrix keeps its options as the grid's scale.
+- A Single-Select or Multi-Select Matrix changed into a Numeric, Text or Constant-Sum Matrix turns each scale point into a column with the same label. A Numeric Matrix only ever has numeric columns.
+- Changed into a Dropdown Matrix, the scale becomes the list of one dropdown column.
+- A Numeric, Text or Constant-Sum Matrix changed into a Single-Select or Multi-Select Matrix turns its column labels into the scale.
+- Columns moved into a grid that does not take their type take the grid's type; the dialog says which columns and what they lose.
+
+A Single-Select or Multi-Select Matrix reads its scale from its options only. If a question carries something its type cannot use — for example a column left by an earlier type — the Properties panel says so and offers to correct it in one click, and the survey review lists it.

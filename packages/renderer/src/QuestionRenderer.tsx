@@ -1769,7 +1769,16 @@ export const MATRIX_STACK_MAX = 7;
 
 export function Matrix(p: QRProps) {
   const view = effectiveQuestion(p.q, ctxOf(p));
-  const colOpts = view.columns[0]?.options?.length ? view.columns[0].options : view.options;
+  /*
+   * WHERE THE SCALE IS (2027-01-01). This read `columns[0].options` first and `options` second — the opposite of
+   * the engine's rule (`gridScaleOptions`), which the builder's option editor, the logic builder and the lint all
+   * follow. A grid carrying both (46 in production drafts: a hidden column left by a type change, holding the three
+   * starter options) showed respondents "Option 1 · Option 2 · Option 3" across the top while the author was
+   * looking at the five labels they had typed. `options` is the scale; a first column's list is read only by a
+   * question that has no options at all. Decided on the question as stored, so a scale masked down to nothing
+   * stays nothing instead of falling back to the other list.
+   */
+  const colOpts = p.q.options?.length ? view.options : (view.columns[0]?.options ?? []);
   const vals = (p.value ?? {}) as Record<string, unknown>;
   const setRow = (row: string, v: unknown) => p.onChange({ ...vals, [row]: v });
   const type = p.q.type;

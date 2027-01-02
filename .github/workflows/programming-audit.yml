@@ -59,6 +59,11 @@ jobs:
       - name: Phone audit (reported, not required)
         continue-on-error: true
         run: RUNTIME_URL=http://localhost:3001 node scripts/mobile-survey-audit.mjs --widths 320,390,768,1280 --out mobile-audit --list
+      # 2027-01-01: every grid type, and every grid made by a type change, drawn by the built runtime at three widths —
+      # its own labels, no starter label, its own kind of control. Reported first, required once it has run here.
+      - name: Grid identity (reported, not required)
+        continue-on-error: true
+        run: RUNTIME_URL=http://localhost:3001 node scripts/grid-identity-browser-test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

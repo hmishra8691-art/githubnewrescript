@@ -149,6 +149,9 @@ test("matrix → composite: the shared scale becomes the one column it is", () =
   assert.deepEqual(m.q.columns[0].options.map((o) => o.code), ["1", "2", "3"]);
   assert.equal(m.q.columns[0].responseType, "single");
   assert.deepEqual(m.q.options, []);
+  /* 2027-01-01: a bare "composite" used to be stamped Numeric Matrix (the base type's default variant) — a numeric
+     grid whose one column is single-select. The variant now follows the columns. */
+  assert.equal(m.q.variant, "matrix.mixed", "a grid with a single-select column is not a Numeric Matrix");
   QuestionSchema.parse(m.q);
 
   /* and back again */
@@ -158,7 +161,14 @@ test("matrix → composite: the shared scale becomes the one column it is", () =
   assert.equal(back.q.rows.length, 2);
 });
 
-test("a composite with several columns does not pretend to be a scale", () => {
+test("a cell grid changed to a single-select grid: its column LABELS become the scale, and no column is left behind", () => {
+  /*
+   * 2027-01-01. This test used to assert the opposite — `options` empty and both columns kept, "a real state" —
+   * and that state is the fault respondents met: a single-select grid reads its scale from `options`, found none,
+   * fell back to the first column's own list and drew "Yes" as the whole scale, under an option editor showing
+   * nothing. What the author configured across the top of the grid was two headings; they are the scale now, and
+   * the change is reported before it is applied.
+   */
   const before = q({
     type: "composite", options: [],
     rows: [{ code: "r1", label: "Brand A" }] as any,
@@ -168,12 +178,12 @@ test("a composite with several columns does not pretend to be a scale", () => {
     ] as any,
   });
   const m = migrateQuestionType(before, { baseType: "matrix_single" });
-  assert.deepEqual(m.q.options, [], "two differently-typed columns are not a shared scale");
-  assert.equal(m.q.columns.length, 2,
-    "they are kept as the columns they are — a per-row grid reads a scale from columns[0], "
-    + "so this is a real state, and throwing away authored columns to tidy it would be the loss");
-  assert.equal(removed(m).length, 0, "nothing was lost, so nothing is reported lost");
-  assert.equal(transformed(m).length, 0, "and nothing was reinterpreted behind anyone's back");
+  assert.deepEqual(m.q.options.map((o) => [o.code, o.label]), [[1, "Awareness"], [2, "Usage"]]);
+  assert.equal(m.q.columns.length, 0, "a single-select grid keeps nothing in columns");
+  const told = m.changes.filter((c) => c.kind === "transformed" && c.field === "options");
+  assert.equal(told.length, 1, "and the person is told");
+  assert.match(told[0]!.detail, /2 columns became 2 scale points with the same labels/);
+  QuestionSchema.parse(m.q);
 });
 
 /* --------------------------------------------------------------- capabilities */

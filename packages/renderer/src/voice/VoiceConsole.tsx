@@ -102,10 +102,10 @@ type Pending =
   | { kind: "value"; q: Question; value: unknown; say: string; transcript: string; confidence: number }
   | { kind: "other"; q: Question; code: string };
 
-/** The columns a matrix question is answered with (its first column's options, else its options). */
+/** The columns a matrix question is answered with: its options, else (a question with none) its first column's list — the engine's rule, `gridScaleOptions`. */
 function gridColumns(q: Question, view: ReturnType<typeof effectiveQuestion>): Option[] {
-  const first = (view.columns[0] as { options?: Option[] } | undefined)?.options;
-  return first?.length ? first : view.options;
+  if (q.options?.length) return view.options;
+  return (view.columns[0] as { options?: Option[] } | undefined)?.options ?? [];
 }
 
 export function VoiceConsole(p: VoiceConsoleProps) {

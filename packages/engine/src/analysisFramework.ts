@@ -71,6 +71,25 @@ export function measurementOf(q: Question): MeasurementLevel {
     }
     case "single_select": case "dropdown": case "image_select": case "matrix_single": case "matrix_dropdown":
       return isOrderedScale(q) ? "ordinal" : "nominal";
+    /*
+     * A CELL GRID MEASURES WHAT ITS COLUMNS MEASURE (2027-01-01). `composite` fell through to the default below,
+     * which asks only about `options` — and a Numeric Matrix has none, so every numeric and constant-sum grid was
+     * "nominal": offered frequencies and a chi-square, never a mean. The level is read from the column types when
+     * they agree; a grid that mixes kinds keeps the old answer, because no one level describes it.
+     */
+    case "composite": case "custom_table": {
+      const types = new Set((q.columns ?? []).map((c) => String(c.responseType)));
+      const all = (...ok: string[]) => types.size > 0 && [...types].every((t) => ok.includes(t));
+      if (all("numeric", "slider")) return "ratio";
+      if (all("text", "longtext")) return "text";
+      if (all("date", "time")) return "date";
+      if (all("multi", "multi_dropdown", "checkbox")) return "multi";
+      if (all("single", "dropdown")) {
+        const lists = (q.columns ?? []).map((c) => c.options ?? []);
+        return lists.every((options) => isOrderedScale({ type: "single_select", options } as Pick<Question, "type" | "options">)) ? "ordinal" : "nominal";
+      }
+      return "nominal";
+    }
     default:
       return q.options?.length ? (isOrderedScale(q) ? "ordinal" : "nominal") : "nominal";
   }

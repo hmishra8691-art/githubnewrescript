@@ -1529,7 +1529,7 @@ function PropertiesPanelBody() {
        */}
       {stale.length > 0 && (
         <div className="alert" style={{ marginBottom: 8, fontSize: 12.5 }} data-testid="stale-fields">
-          <b>Left over from an earlier question type</b>
+          <b>{stale.some((c) => c.kind === "transformed") ? "This question's configuration does not fit its type" : "Left over from an earlier question type"}</b>
           <ul className="tc-list" style={{ marginTop: 4 }}>
             {stale.map((c, k) => <li key={k} data-field={c.field}>{c.detail}</li>)}
           </ul>
@@ -1544,9 +1544,9 @@ function PropertiesPanelBody() {
                   id: d.questions[i].variant ?? undefined,
                 }).q;
               });
-              s.toast(`${q.code} cleaned up — ${stale.length} leftover field${stale.length === 1 ? "" : "s"} removed`);
+              s.toast(stale.some((c) => c.kind === "transformed") ? `${q.code} corrected — ${stale.length} change${stale.length === 1 ? "" : "s"} applied` : `${q.code} cleaned up — ${stale.length} leftover field${stale.length === 1 ? "" : "s"} removed`);
             }}>
-            Remove {stale.length} leftover field{stale.length === 1 ? "" : "s"}
+            {stale.some((c) => c.kind === "transformed") ? `Apply ${stale.length === 1 ? "this correction" : `these ${stale.length} corrections`}` : `Remove ${stale.length} leftover field${stale.length === 1 ? "" : "s"}`}
           </button>
         </div>
       )}

@@ -39,6 +39,7 @@ import { embeddedCatalog, isNamedEmbeddedField, embeddedFieldName, coerceEmbedde
 import { gridAxes, gridScaleOptions } from "./gridAxes.js";
 import { isCategoricalGrid, normalizeGridRule } from "./gridCell.js";
 import { staleFields, shapeHasAxis } from "./questionShape.js";
+import { questionIntegrity } from "./questionIntegrity.js";
 import { carryForwardDestinations, normalizeCarryForwardInto } from "./carryForwardInto.js";
 import { honoursColumns, drawsOptionImages, honoursOrientation } from "./rendererReads.js";
 import { effectiveScale } from "./scale.js";
@@ -1077,8 +1078,19 @@ function lintQuestionLogicUnsafe(def: SurveyDefinition, q: Question, order: Reco
       questionId: q.id,
       questionCode: q.code,
       path: stale.field,
-      message: `${stale.detail}. Left over from an earlier question type: nothing reads it, but it is still in the survey JSON.`,
+      /* 2027-01-01: a "transformed" entry is configuration that does not FIT the type (a single-select column in a
+         Numeric Matrix, a grid whose scale sits on a hidden column) — it is read, and read wrongly, so it is not
+         described as harmless */
+      message: stale.kind === "transformed"
+        ? `${stale.detail}. The question's configuration does not fit its type, so the builder and the respondent's screen can disagree; the Studio offers to correct it in one click.`
+        : `${stale.detail}. Left over from an earlier question type: nothing reads it, but it is still in the survey JSON.`,
     });
+  }
+
+  /* 2027-01-01: a question drawn as one type and stored as another (questionIntegrity.ts) — the two the stale-field pass above cannot see */
+  for (const f of questionIntegrity(q)) {
+    if (f.rule !== "variant-type" && f.rule !== "variant-unknown") continue;
+    issues.push({ level: "warning", questionId: q.id, questionCode: q.code, path: "variant", message: `${f.message} ${f.correction}` });
   }
 
   lintCondition(q.displayLogic, "displayLogic", ctx);
