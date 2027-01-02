@@ -171,6 +171,24 @@ export const AiModeration = z.object({
   exploreBeyondGuide: z.boolean().default(true),
   /** how long the moderator waits through a pause before taking an answer as finished (voice) */
   patience: z.enum(["quick", "balanced", "patient"]).default("balanced"),
+  /**
+   * 2027-01-01: the shortest silence (seconds) after which the moderator may take a spoken answer as finished,
+   * whatever the words suggest. Absent = the turn-taking engine's own waits (and the respondent's measured pace).
+   * "That's all" and the respondent's "I'm done" button are never delayed by it.
+   */
+  minPauseSeconds: z.number().min(0.5).max(12).optional(),
+  /**
+   * 2027-01-01: an English reading of answers given in another language. live = shown to the respondent beside
+   * their words while they speak, and kept; record = kept for the research team only; off = none is made.
+   * Absent = live. The respondent's own words are always the transcript; the English never replaces them.
+   */
+  englishTranslation: z.enum(["live", "record", "off"]).optional(),
+  /**
+   * 2027-01-01: the language the speech-to-text service is told to expect. interview = the interview's language
+   * (the respondent can say they are speaking another); detect = nothing is assumed and the service works it out
+   * per piece of speech — for studies where respondents answer in whichever language they like. Absent = interview.
+   */
+  spokenLanguage: z.enum(["interview", "detect"]).optional(),
   /** Q3: stop probing a question once follow-ups bring nothing new (the topic is exhausted) */
   stopWhenExhausted: z.boolean().default(true),
   /** Q3: keep each section to its minutes (the guide's, or a share of the interview by its questions); a section well over moves on */

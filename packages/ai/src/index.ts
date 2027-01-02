@@ -683,7 +683,7 @@ function providerReason(status: number, model: string, detail: string): string {
  */
 export type TranscribeOutcome =
   | { ok: true; value: Transcription }
-  | { ok: false; reason: string; status?: number };
+  | { ok: false; reason: string; status?: number; /** the service answered and heard NO SPEECH in the audio — not a failure of the service */ noSpeech?: boolean };
 
 /** one place a transcription can go: the user's provider, one of the fallbacks they listed, or the installation's own */
 interface SttHop {
@@ -738,7 +738,7 @@ function ownReason(status: number, model: string, protocol: SttHop["protocol"], 
   return `Your speech-to-text provider returned ${status}.${tail}`;
 }
 
-type SttAttempt = { ok: true; value: Transcription } | { ok: false; reason: string; status?: number; /** another provider could cure this */ fallbackable: boolean };
+type SttAttempt = { ok: true; value: Transcription } | { ok: false; reason: string; status?: number; /** another provider could cure this */ fallbackable: boolean; noSpeech?: boolean };
 
 export async function transcribe(
   bytes: Uint8Array,
@@ -792,7 +792,7 @@ export async function transcribe(
   }
   const failure = last!;
   const hopped = hops.length > 1 && failure.fallbackable;
-  return { ok: false, reason: hopped ? `${failure.reason} (the fallback providers also failed)` : failure.reason, ...(failure.status ? { status: failure.status } : {}) };
+  return { ok: false, reason: hopped ? `${failure.reason} (the fallback providers also failed)` : failure.reason, ...(failure.status ? { status: failure.status } : {}), ...(failure.noSpeech ? { noSpeech: true } : {}) };
 }
 
 /** one attempt at one provider */
@@ -856,7 +856,7 @@ async function attemptHop(hop: SttHop, usedFallback: boolean, own: boolean, byte
       if (!j) return { ok: false, reason: `${label} replied in a format this installation could not read.`, fallbackable: false };
       const results = Array.isArray(j.results) ? j.results : [];
       const text = results.map((x) => (x.alternatives?.[0]?.transcript ?? "").trim()).filter(Boolean).join(" ").trim();
-      if (!text) return { ok: false, reason: `${label} heard no speech in this recording. The audio is saved — check that it is audible, then try again.`, fallbackable: false };
+      if (!text) return { ok: false, reason: `${label} heard no speech in this recording. The audio is saved — check that it is audible, then try again.`, fallbackable: false, noSpeech: true };
       const secs = (v: string | undefined) => { const t = String(v ?? "").replace(/s$/, "").trim(); const n = t ? Number(t) : NaN; return Number.isFinite(n) ? n : NaN; };
       const billed = secs(j.totalBilledTime);
       const measured = Number.isFinite(billed) && billed > 0 ? Math.max(1, Math.round(billed)) : seconds;
@@ -936,7 +936,7 @@ async function attemptHop(hop: SttHop, usedFallback: boolean, own: boolean, byte
     if (!j) return { ok: false, reason: `${label} replied in a format this installation could not read.`, fallbackable: false };
     const text = (j.text ?? "").trim();
     if (!text) {
-      return { ok: false, reason: `${label} heard no speech in this recording. The audio is saved — check that it is audible, then try again.`, fallbackable: false };
+      return { ok: false, reason: `${label} heard no speech in this recording. The audio is saved — check that it is audible, then try again.`, fallbackable: false, noSpeech: true };
     }
     const measured = Number.isFinite(j?.duration) ? Math.max(1, Math.round(j!.duration!)) : seconds;
     usage(hop.model, measured, !Number.isFinite(j?.duration));

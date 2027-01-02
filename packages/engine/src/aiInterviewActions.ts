@@ -63,6 +63,12 @@ export interface AiInterviewAction {
   maxFollowUps?: number | null;
   exploreBeyondGuide?: boolean;
   patience?: "quick" | "balanced" | "patient";
+  /** 2027-01-01: the shortest silence (seconds, 0.5–12) before a spoken answer may be taken as finished; null = the engine's own waits */
+  minPauseSeconds?: number | null;
+  /** 2027-01-01: the English reading of answers in another language — live (the respondent sees it), record (the team only), off */
+  englishTranslation?: "live" | "record" | "off";
+  /** 2027-01-01: what speech-to-text is told to expect — the interview's language, or detect it per piece of speech */
+  spokenLanguage?: "interview" | "detect";
   /** Q3 */
   stopWhenExhausted?: boolean;
   sectionTiming?: boolean;
@@ -213,6 +219,9 @@ export function coerceAiInterviewAction(op: string, o: Record<string, unknown>):
   if (typeof o.stopWhenExhausted === "boolean") a.stopWhenExhausted = o.stopWhenExhausted;
   if (typeof o.sectionTiming === "boolean") a.sectionTiming = o.sectionTiming;
   if (o.patience !== undefined) { const v = String(o.patience).toLowerCase(); if (!["quick", "balanced", "patient"].includes(v)) return `${op}: patience is quick, balanced or patient`; a.patience = v as "quick" | "balanced" | "patient"; }
+  if (o.minPauseSeconds === null) a.minPauseSeconds = null; else if (o.minPauseSeconds !== undefined) { const n = num(o.minPauseSeconds); if (n === undefined || n < 0.5 || n > 12) return `${op}: minPauseSeconds is 0.5–12 seconds`; a.minPauseSeconds = Math.round(n * 10) / 10; }
+  if (o.englishTranslation !== undefined) { const v = String(o.englishTranslation).toLowerCase(); if (!["live", "record", "off"].includes(v)) return `${op}: englishTranslation is live, record or off`; a.englishTranslation = v as "live" | "record" | "off"; }
+  if (o.spokenLanguage !== undefined) { const v = String(o.spokenLanguage).toLowerCase(); if (!["interview", "detect"].includes(v)) return `${op}: spokenLanguage is interview or detect`; a.spokenLanguage = v as "interview" | "detect"; }
   if (Object.keys(a).length === 1) return `${op} names nothing to configure`;
   return a;
 }
@@ -298,6 +307,9 @@ export function applyAiInterviewAction(def: SurveyDefinition, a: AiInterviewActi
   if (a.maxFollowUps === null) { delete next.maxFollowUps; changes.push("follow-ups: the depth's default"); } else if (a.maxFollowUps !== undefined) { next.maxFollowUps = a.maxFollowUps; changes.push(`up to ${a.maxFollowUps} follow-up${a.maxFollowUps === 1 ? "" : "s"} per question`); }
   if (a.exploreBeyondGuide !== undefined) { next.exploreBeyondGuide = a.exploreBeyondGuide; changes.push(a.exploreBeyondGuide ? "may explore unexpected topics" : "stays within the guide"); }
   if (a.patience) { next.patience = a.patience; changes.push(`${a.patience} turn-taking`); }
+  if (a.minPauseSeconds === null) { delete next.minPauseSeconds; changes.push("shortest pause: the moderator's own judgement"); } else if (a.minPauseSeconds !== undefined) { next.minPauseSeconds = a.minPauseSeconds; changes.push(`waits at least ${a.minPauseSeconds} s of silence before replying`); }
+  if (a.englishTranslation) { next.englishTranslation = a.englishTranslation; changes.push(a.englishTranslation === "live" ? "English reading shown to respondents and kept" : a.englishTranslation === "record" ? "English reading kept for the team only" : "no English reading"); }
+  if (a.spokenLanguage) { next.spokenLanguage = a.spokenLanguage; changes.push(a.spokenLanguage === "detect" ? "spoken language detected per answer" : "speech read in the interview's language"); }
   if (a.stopWhenExhausted !== undefined) { next.stopWhenExhausted = a.stopWhenExhausted; changes.push(a.stopWhenExhausted ? "stops probing an exhausted topic" : "keeps probing to the follow-up cap"); }
   if (a.sectionTiming !== undefined) { next.sectionTiming = a.sectionTiming; changes.push(a.sectionTiming ? "keeps each section to its minutes" : "no per-section timing"); }
   const parsed = AiModerationSchema.safeParse(next);

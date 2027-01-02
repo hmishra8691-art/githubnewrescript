@@ -30,7 +30,11 @@ export function conversationSupport(): ConversationSupport {
 
 export interface DuplexHooks {
   /** a piece of speech ended at a pause (the page transcribes it, holds it with `take()`, and calls `sent()` when the answer goes) */
-  onUtterance(wav: Uint8Array, info: { durationMs: number; endAt: number }): void;
+  onUtterance(wav: Uint8Array, info: { durationMs: number; endAt: number; /** wall-clock time (Date.now) of the last word */ endedAt: number }): void;
+  /** 2027-01-01: the speech that just started has ended (its audio follows in `onUtterance`, possibly later) */
+  onSpeechEnd?(endedAt: number): void;
+  /** 2027-01-01: the speech that just started will have no audio (paused or ended mid-word) */
+  onCaptureDropped?(): void;
   onPhase(p: DuplexPhase): void;
   /** end of the participant's speech → the first audio of the reply */
   onLatency(ms: number): void;
@@ -51,7 +55,9 @@ export class DuplexController {
   private ring: FrameRing | null = null;
   private capture: Float32Array[] | null = null;
   private captureStart = 0;
-  private queue: { wav: Uint8Array; durationMs: number; endAt: number }[] = [];
+  private queue: { wav: Uint8Array; durationMs: number; endAt: number; endedAt: number }[] = [];
+  /** the sentence a barge-in cut (spoken again if the barge-in was only a noise) */
+  private cut: number | null = null;
   /* playback */
   private chunks = new Map<number, Chunk>();
   private nextIndex = 0;
@@ -104,7 +110,7 @@ export class DuplexController {
   /** a turn request went out (the utterance's, or a nudge's) */
   /** 2026-11-08: the utterance just delivered is held as part of the answer in progress (nothing is sent yet) */
   take(): void { this.dispatch({ type: "taken" }); }
-  sent(): void { this.chunks.clear(); this.nextIndex = 0; this.heard = 0; this.replyOpen = true; this.discarding = false; this.dispatch({ type: "sent" }); }
+  sent(): void { this.cut = null; this.chunks.clear(); this.nextIndex = 0; this.heard = 0; this.replyOpen = true; this.discarding = false; this.dispatch({ type: "sent" }); }
   speakChunk(i: number, text: string): void { if (!this.chunks.has(i)) this.chunks.set(i, { i, text }); this.pump(); }
   audioChunk(i: number, audio: { mime: string; b64: string } | null): void { const c = this.chunks.get(i) ?? { i, text: "" }; c.audio = audio; this.chunks.set(i, c); this.pump(); }
   /** the turn's response is complete (no more chunks will come) */
@@ -113,6 +119,16 @@ export class DuplexController {
     this.dispatch({ type: ok ? "reply_done" : "reply_failed" });
     this.pump();
   }
+  /** "Stop the voice": the moderator stops speaking; the turn stays on the page and the interview waits for the answer */
+  hush(): void { this.dispatch({ type: "hush" }); }
+  /** the speech that cut the moderator off was only a noise: say the turn again from the sentence that was cut */
+  replayCut(): boolean {
+    if (this.cut === null || !this.chunks.has(this.cut)) return false;
+    this.dispatch({ type: "replay" });
+    return this.st.playing;
+  }
+  /** is the moderator's voice playing now */
+  get speaking(): boolean { return this.st.playing; }
   /** how much of the current / last reply the participant heard */
   get heardChars(): number { return this.heard; }
 
@@ -156,8 +172,9 @@ export class DuplexController {
     }
   }
 
-  private stopPlayback(reason: "barge_in" | "discard" | "pause" | "end"): void {
+  private stopPlayback(reason: "barge_in" | "discard" | "pause" | "end" | "hush"): void {
     const cur = this.current;
+    if (reason === "barge_in") this.cut = cur ? cur.chunk.i : null;
     let partial = 0;
     if (cur?.el) {
       const d = Number.isFinite(cur.el.duration) && cur.el.duration > 0 ? cur.el.duration : 0;
@@ -167,9 +184,9 @@ export class DuplexController {
     }
     if (cur?.utter) { cur.utter.onend = null; window.speechSynthesis?.cancel(); }
     this.current = null;
-    if (reason === "barge_in" || reason === "discard") { this.heard += partial; this.discarding = true; }
+    if (reason === "barge_in" || reason === "discard" || reason === "hush") { this.heard += partial; this.discarding = true; }
     this.vad?.setBias(0);
-    if (reason === "barge_in" || reason === "pause" || reason === "end") { if (this.st.playing) this.st = { ...this.st, playing: false }; }
+    if (reason === "barge_in" || reason === "pause" || reason === "end" || reason === "hush") { if (this.st.playing) this.st = { ...this.st, playing: false }; }
   }
 
   /* ---------------------------------------------------------------- the microphone */
@@ -178,10 +195,10 @@ export class DuplexController {
     if (!this.vad || !this.ring) return;
     const t = performance.now();
     if (this.capture) this.capture.push(frame); else this.ring.push(frame);
-    if (this.capture && this.ctx && (t - this.captureStart) > 110_000) this.dispatch({ type: "vad_end", at: t });
+    if (this.capture && this.ctx && (t - this.captureStart) > 110_000) this.dispatch({ type: "vad_end", at: t, forced: true });
     const ev = this.vad.push(frame, t);
     if (ev?.type === "start") this.dispatch({ type: "vad_start", at: ev.at });
-    else if (ev?.type === "end") this.dispatch({ type: "vad_end", at: ev.at });
+    else if (ev?.type === "end") this.dispatch({ type: "vad_end", at: ev.at, forced: !!ev.cut });
   }
 
   private dispatch(e: DuplexEvent): void {
@@ -195,20 +212,38 @@ export class DuplexController {
   private apply(fx: DuplexEffect): void {
     switch (fx.type) {
       case "begin_capture": this.capture = this.ring?.take() ?? []; this.captureStart = performance.now(); break;
-      case "drop_capture": this.capture = null; break;
+      case "drop_capture": this.capture = null; this.hooks.onCaptureDropped?.(); break;
+      case "replay": {
+        /* back to the sentence the noise cut: it and everything after it are still here */
+        const from = this.cut; this.cut = null;
+        if (from === null) break;
+        this.discarding = false; this.nextIndex = from;
+        let heard = 0; for (const [i, c] of this.chunks) if (i < from) heard += c.text.length + 1;
+        this.heard = heard;
+        this.pump();
+        break;
+      }
       case "finish_capture": {
         const frames = this.capture ?? [];
         this.capture = null;
-        if (!this.ctx || !frames.length) break;
+        /*
+         * 2027-01-01 — ROOT CAUSE of words missing from long answers: an utterance closed at its maximum length ends
+         * ON SPEECH, but the hang-over's "silence" was trimmed from it all the same — 0.8 s of words gone at every
+         * minute of an unbroken answer. A forced end is not trimmed, and its last word is now, not a hang-over ago.
+         */
+        const tail = fx.forced ? 0 : this.o.hangoverMs;
+        const endedAt = Date.now() - tail;
+        if (!this.ctx || !frames.length) { this.hooks.onCaptureDropped?.(); this.dispatch({ type: "taken" }); break; }
+        this.hooks.onSpeechEnd?.(endedAt);
         const sr = this.ctx.sampleRate;
         const pcm = concatFrames(frames);
         /* trim the hang-over's silence (keep 200 ms after the last voiced frame) */
-        const keep = Math.min(pcm.length, Math.max(0, pcm.length - Math.round(sr * Math.max(0, (this.o.hangoverMs - 200) / 1000))));
+        const keep = Math.min(pcm.length, Math.max(0, pcm.length - Math.round(sr * Math.max(0, (tail - 200) / 1000))));
         const wav = encodeWav(resample(pcm.subarray(0, keep), sr, 16000), 16000);
-        this.queue.push({ wav, durationMs: Math.round((keep / sr) * 1000), endAt: performance.now() });
+        this.queue.push({ wav, durationMs: Math.round((keep / sr) * 1000), endAt: performance.now(), endedAt });
         break;
       }
-      case "send_next": { const u = this.queue.shift(); if (u) this.hooks.onUtterance(u.wav, { durationMs: u.durationMs, endAt: u.endAt }); break; }
+      case "send_next": { const u = this.queue.shift(); if (u) this.hooks.onUtterance(u.wav, { durationMs: u.durationMs, endAt: u.endAt, endedAt: u.endedAt }); break; }
       case "stop_playback": this.stopPlayback(fx.reason); break;
       case "interrupted": this.hooks.onInterrupted({ heardChars: fx.during === "speaking" ? this.heard : 0, during: fx.during }); break;
       case "latency": this.hooks.onLatency(fx.ms); break;

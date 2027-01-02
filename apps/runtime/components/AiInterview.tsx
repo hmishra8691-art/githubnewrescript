@@ -3,14 +3,14 @@ import React from "react";
 import "./aiInterview.css";
 import { RecordingUploader } from "@rescript/storage/uploader";
 import {
-  BUILTIN_INTERVIEW_LANGUAGES, endOfTurn, formatMessage, interviewExtraMessages, isRtlLanguage, nativeLanguageName, parseAcceptLanguage, participantMessages, pickInterviewLanguage, realtimeVerbatimInstructions,
+  BUILTIN_INTERVIEW_LANGUAGES, formatMessage, interviewExtraMessages, interviewVoiceMessages, isRtlLanguage, nativeLanguageName, parseAcceptLanguage, participantMessages, pickInterviewLanguage, realtimeVerbatimInstructions,
   type LocalizedPublicText, type ParticipantMessages,
 } from "@rescript/engine";
 import { readNdjson } from "@/lib/aiInterview/ndjson";
 import { conversationSupport, DuplexController } from "@/lib/voice/duplex";
 import type { DuplexPhase } from "@/lib/voice/bargeIn";
 import { RealtimeClient } from "@/lib/voice/realtimeClient";
-import { TurnHold, type HoldView, type Verdict } from "@/lib/voice/turnHold";
+import { TurnHold, type CommitInfo, type HoldView, type Verdict } from "@/lib/voice/turnHold";
 import { joinWavs } from "@/lib/voice/wav";
 
 /**
@@ -46,16 +46,30 @@ import { joinWavs } from "@/lib/voice/wav";
  *   privacy      what the platform actually does with the answers, before consent (masked contact details, recording
  *                only when ticked, the transcript), in the participant's language.
  *
- * Test seam (fake provider only, honoured by the server): `window.__aiInterviewScript = [reply | "fail", …]`
- * — each request takes the next as the stand-in model's reply.
+ *   two transcripts (2027-01-01) the respondent's own words are the answer; an English reading is shown beside them (held
+ *                pieces: provisional, marked "not sent yet"; sent turns: the reading the server made of the whole
+ *                answer). The respondent can say which language they are speaking, or have it detected; they can edit
+ *                the held words before they go ("Edit my words"), and the speech-to-text original is kept beside the
+ *                correction. See packages/engine/src/aiInterviewTranscript.ts.
+ *   never lost   (2027-01-01) a piece the speech-to-text service could not read is retried once, then counted and said
+ *                ("part of what you said…") — never dropped in silence; an answer that could not be sent goes into the
+ *                box to send again; words not sent yet survive a reload of the page (kept in this browser until sent).
+ *   the voice    (2027-01-01) "Stop the voice" stops the moderator speaking without moving the interview on — the turn
+ *                stays on the page and the respondent answers when ready; "Listen again" replays it (tap-to-talk voice).
+ *                A noise that cut the moderator off is not an interruption: the turn is spoken again from that sentence.
+ *
+ * Test seams (fake provider only, honoured by the server): `window.__aiInterviewScript = [reply | "fail", …]`
+ * — each request takes the next as the stand-in model's reply; `window.__aiSpeechScript = [{ text, language } |
+ * { fail: true } | { noSpeech: true }, …]` — what the speech-to-text service "heard" for each piece of audio.
  */
 
 type Mode = "text" | "voice" | "video";
 type Choice = "text" | "voice" | "conversation" | "realtime" | "video";
 type Style = "turn_based" | "conversation" | "realtime";
 interface Stimulus { name: string; kind: "image" | "video" | "text" | "concept" | "screen_share"; url?: string; text?: string; alt?: string }
-interface Turn { seq: number; speaker: "moderator" | "participant"; text: string; stimuli?: Stimulus[] }
-interface Info { title: string; persona: string; modes: Mode[]; languages: string[]; targetMinutes: number; consent: { statement: string; recordingDisclosure?: string; dataUse?: string }; recordingConsent: "optional" | "required"; screener: { id: string; text: string; kind: "single" | "multi" | "number"; options: string[] }[]; incentive?: string; silenceSeconds: number; voiceStyles?: Style[]; format?: "voice" | "chat" | "hybrid"; dictation?: boolean; patience?: "quick" | "balanced" | "patient"; purpose?: string; invitedBecause?: string }
+interface Turn { seq: number; speaker: "moderator" | "participant"; text: string; stimuli?: Stimulus[]; language?: string; english?: string; englishStatus?: string; unread?: number }
+interface SpokenInfo { language: string | null; from: "detected" | "chosen" | "interview"; unread: number }
+interface Info { minPauseMs?: number; english?: "live" | "record" | "off"; spokenLanguage?: "interview" | "detect"; title: string; persona: string; modes: Mode[]; languages: string[]; targetMinutes: number; consent: { statement: string; recordingDisclosure?: string; dataUse?: string }; recordingConsent: "optional" | "required"; screener: { id: string; text: string; kind: "single" | "multi" | "number"; options: string[] }[]; incentive?: string; silenceSeconds: number; voiceStyles?: Style[]; format?: "voice" | "chat" | "hybrid"; dictation?: boolean; patience?: "quick" | "balanced" | "patient"; purpose?: string; invitedBecause?: string }
 interface Interview { participant: string; mode: Mode; language: string; status: string; done: boolean; turns: Turn[]; redirect: string | null; lastSeq: number; silenceSeconds: number; recording: boolean; note?: string; code?: string | null; voice?: Style }
 interface I18n { guideLanguage: string; texts: Record<string, LocalizedPublicText>; builtin: string[] }
 type EventSink = (e: Record<string, unknown>) => void;
@@ -66,6 +80,38 @@ const safeSet = (k: string, v: string | null) => { try { if (v === null) window.
 const takeScript = (): unknown => { const w = window as unknown as { __aiInterviewScript?: unknown[] }; return Array.isArray(w.__aiInterviewScript) && w.__aiInterviewScript.length ? w.__aiInterviewScript.shift() : undefined; };
 /* test seam (fake provider only): the turn-taking model's verdicts, e.g. ["continuing", "complete"] */
 const takeListenScript = (): unknown => { const w = window as unknown as { __aiListenScript?: unknown[] }; return Array.isArray(w.__aiListenScript) && w.__aiListenScript.length ? { state: w.__aiListenScript.shift() } : undefined; };
+/* test seam (fake provider only): what the speech-to-text service heard for the next piece of audio */
+const takeSpeechScript = (): string | null => { const w = window as unknown as { __aiSpeechScript?: unknown[] }; return Array.isArray(w.__aiSpeechScript) && w.__aiSpeechScript.length ? encodeURIComponent(JSON.stringify(w.__aiSpeechScript.shift())) : null; };
+/** words not sent yet, kept in this browser so a reload does not lose them (removed when they are sent) */
+const unsentKey = (token: string) => `rescript.aiInterview.unsent.${token}`;
+/** the provider's own silence before it reports the end of speech (lib/aiInterview/realtime.ts: silence_duration_ms) */
+const REALTIME_SILENCE_MS = 1100;
+
+interface Heard { text: string; language: string | null; from: SpokenInfo["from"]; /** ok = words; empty = the service heard no speech; unread = speech it could not read; off = no speech-to-text here */ outcome: "ok" | "empty" | "unread" | "off"; status: number }
+/**
+ * ONE PIECE OF AUDIO → WORDS (2027-01-01). A request that did not get through, or a service error, is tried ONCE more
+ * (the audio is still in hand); what still fails is reported as `unread` so the caller can say so — before this, such
+ * a piece was dropped without a word. No speech-to-text at all (501 / 402) is `off`: the page turns to typing.
+ */
+async function hear(blob: Blob, o: { token: string; durationMs: number; speechLanguage: string }): Promise<Heard> {
+  const once = async (): Promise<{ status: number; j: Record<string, unknown> | null }> => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 40_000);
+    try {
+      const fake = takeSpeechScript();
+      const res = await fetch("/api/ai-interview/transcribe", { method: "POST", signal: ctrl.signal, headers: { "content-type": blob.type || "audio/webm", "x-session-token": o.token, "x-duration-ms": String(Math.min(o.durationMs, 120_000)), ...(o.speechLanguage ? { "x-speech-language": o.speechLanguage } : {}), ...(fake ? { "x-fake-speech": fake } : {}) }, body: blob });
+      return { status: res.status, j: await res.json().catch(() => null) };
+    } catch { return { status: 0, j: null }; } finally { clearTimeout(timer); }
+  };
+  let r = await once();
+  if (r.status === 0 || r.status >= 500 && r.status !== 501) r = await once();
+  const from = (r.j?.languageFrom === "detected" || r.j?.languageFrom === "chosen" ? r.j.languageFrom : "interview") as SpokenInfo["from"];
+  const language = typeof r.j?.language === "string" && r.j.language ? r.j.language : null;
+  if (r.status === 200) { const text = String(r.j?.text ?? "").trim(); return { text, language, from, outcome: text ? "ok" : "empty", status: 200 }; }
+  if (r.status === 501 || r.status === 402) return { text: "", language: null, from: "interview", outcome: "off", status: r.status };
+  return { text: "", language: null, from: "interview", outcome: "unread", status: r.status };
+}
+
 const pickMime = (video: boolean) => { const MR = (window as unknown as { MediaRecorder?: { isTypeSupported?: (t: string) => boolean } }).MediaRecorder; const list = video ? ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"] : ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]; return list.find((t) => MR?.isTypeSupported?.(t)) ?? ""; };
 /* G1: a server error's code → the participant's language */
 const ERROR_KEY: Record<string, keyof ParticipantMessages> = { consent_required: "errConsent", recording_consent: "errRecording", closed: "notTaking", unknown_link: "notActive" };
@@ -100,6 +146,19 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
   const [rec, setRec] = React.useState<"idle" | "recording" | "transcribing">("idle");
   const [mediaIds, setMediaIds] = React.useState<{ audio?: string; video?: string }>({});
   const [voiceNote, setVoiceNote] = React.useState<string | null>(null);
+  /* 2027-01-01: the language the respondent says they are speaking ("" = the study's default, "auto" = detect), the moderator's voice playing, what is known of the words in the box */
+  const [speechLang, setSpeechLang] = React.useState("");
+  const speechLangRef = React.useRef(""); speechLangRef.current = speechLang;
+  const [voicePlaying, setVoicePlaying] = React.useState(false);
+  const voiceRef = React.useRef<{ el: HTMLAudioElement | null; url: string | null } | null>(null);
+  const [rtSpeaking, setRtSpeaking] = React.useState(false);
+  const spokenInfo = React.useRef<SpokenInfo | null>(null);
+  const pace = React.useRef<number[]>([]);
+  const bargeCut = React.useRef(false);
+  const rtEnd = React.useRef(0);
+  const rtLanguage = React.useRef("");
+  const rtSpoken = React.useRef<SpokenInfo | null>(null);
+  const lastFrom = React.useRef<SpokenInfo["from"]>("interview");
   /* G1: the hands-free conversation and the realtime voice */
   const [conv, setConv] = React.useState<{ phase: DuplexPhase; latencyMs: number | null; interruptions: number; on: boolean }>({ phase: "idle", latencyMs: null, interruptions: 0, on: false });
   const [fallback, setFallback] = React.useState<{ reason: string; to: Style } | null>(null);
@@ -121,13 +180,14 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
   const pieceWavs = React.useRef<Uint8Array[]>([]);
   const pieceChain = React.useRef<Promise<void>>(Promise.resolve());
   const typingPaused = React.useRef(false);
-  const rtHold = React.useRef<{ text: string; timer: ReturnType<typeof setTimeout> | null } | null>(null);
 
   /* G1: the page's language — the chosen interview language, else the one picked from the study and the browser */
   const lang = (phase === "chat" && iv?.language) || form.language || forcedLanguage || "en";
   const t = React.useMemo(() => participantMessages(lang, i18n?.texts?.[lang]?.ui), [lang, i18n]);
   const local = i18n?.texts?.[lang] ?? {};
   const x = React.useMemo(() => interviewExtraMessages(lang, i18n?.texts?.[lang]?.ui as Record<string, string> | undefined), [lang, i18n]);
+  const v = React.useMemo(() => interviewVoiceMessages(lang, i18n?.texts?.[lang]?.ui as Record<string, string> | undefined), [lang, i18n]);
+  const vRef = React.useRef(v); vRef.current = v;
   /** the question the participant is answering now (the moderator's last words) */
   const lastQuestion = () => [...(ivRef.current?.turns ?? [])].reverse().find((y) => y.speaker === "moderator")?.text ?? "";
   const dir = isRtlLanguage(lang) ? "rtl" : "ltr";
@@ -139,7 +199,10 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
       const saved = safeGet(storeKey(token));
       if (saved) {
         const r = await fetch(`/api/ai-interview/session?token=${encodeURIComponent(saved)}`).then(async (x) => ({ status: x.status, body: await x.json().catch(() => null) })).catch(() => ({ status: 0, body: null }));
-        if (!gone && r.status === 200 && r.body?.interview) { setInfo(r.body.info); if (r.body.i18n) setI18n(r.body.i18n); setIv(r.body.interview); setSessionToken(saved); setPhase("chat"); return; }
+        if (!gone && r.status === 200 && r.body?.interview) { setInfo(r.body.info); if (r.body.i18n) setI18n(r.body.i18n); setIv(r.body.interview); setSessionToken(saved); setPhase("chat");
+          /* 2027-01-01: words said or typed and not yet sent when the page went away — back in the box, never lost */
+          try { const u = JSON.parse(safeGet(unsentKey(token)) ?? "null") as { text?: string; spoken?: SpokenInfo | null } | null; if (u?.text && !(r.body.interview as Interview).done) { setDraft(u.text); if (u.spoken) { setOriginal(u.text); spokenInfo.current = u.spoken; } setVoiceNote(interviewVoiceMessages((r.body.interview as Interview).language).restored); } } catch { /* nothing kept */ }
+          return; }
         if (r.status === 404 || r.status === 400) safeSet(storeKey(token), null);
       }
       const q = new URLSearchParams({ token, ...(test ? { test } : {}) });
@@ -164,16 +227,40 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
 
   /* keep the newest turn in view, and speak new moderator turns in turn-based voice */
   React.useEffect(() => { logRef.current?.scrollTo?.({ top: logRef.current.scrollHeight }); }, [iv?.turns.length, live]);
-  const speak = React.useCallback(async (turn: Turn, mode: Mode, language: string) => {
-    if (muted || mode === "text" || !sessionToken || turn.seq <= spokenSeq.current) return;
-    spokenSeq.current = turn.seq;
+  /** "Stop the voice" (tap-to-talk voice): the moderator stops speaking; the turn stays on the page and nothing else changes */
+  const stopVoice = React.useCallback(() => {
+    const cur = voiceRef.current; voiceRef.current = null;
+    if (cur?.el) { cur.el.onended = null; cur.el.pause(); }
+    if (cur?.url) URL.revokeObjectURL(cur.url);
+    try { window.speechSynthesis?.cancel(); } catch { /* no synthesis */ }
+    setVoicePlaying(false);
+  }, []);
+  const speak = React.useCallback(async (turn: Turn, mode: Mode, language: string, again = false) => {
+    if (mode === "text" || !sessionToken) return;
+    if (!again && (muted || turn.seq <= spokenSeq.current)) return;
+    spokenSeq.current = Math.max(spokenSeq.current, turn.seq);
+    stopVoice();
+    const ended = () => { if (voiceRef.current === mine) { voiceRef.current = null; setVoicePlaying(false); lastActivity.current = Date.now(); } };
+    const mine: { el: HTMLAudioElement | null; url: string | null } = { el: null, url: null };
+    voiceRef.current = mine; setVoicePlaying(true);
     try {
       const r = await fetch("/api/ai-interview/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionToken, seq: turn.seq }) });
-      if (r.status === 200) { const url = URL.createObjectURL(await r.blob()); const a = new Audio(url); a.onended = () => URL.revokeObjectURL(url); await a.play().catch(() => {}); return; }
+      if (voiceRef.current !== mine) return; /* stopped while it was being fetched */
+      if (r.status === 200) {
+        const url = URL.createObjectURL(await r.blob());
+        if (voiceRef.current !== mine) { URL.revokeObjectURL(url); return; }
+        const a = new Audio(url); mine.el = a; mine.url = url;
+        const over = () => { URL.revokeObjectURL(url); ended(); };
+        a.onended = over; a.onerror = over;
+        await a.play().catch(() => ended());
+        return;
+      }
     } catch { /* the browser's voice below */ }
+    if (voiceRef.current !== mine) return;
     const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
-    if (synth && typeof window.SpeechSynthesisUtterance === "function") { const u = new SpeechSynthesisUtterance(turn.text); u.lang = language; synth.cancel(); synth.speak(u); }
-  }, [muted, sessionToken]);
+    if (synth && typeof window.SpeechSynthesisUtterance === "function") { const u = new SpeechSynthesisUtterance(turn.text); u.lang = language; u.onend = ended; u.onerror = ended; synth.cancel(); synth.speak(u); }
+    else ended();
+  }, [muted, sessionToken, stopVoice]);
   const handsFree = !!iv && iv.mode === "voice" && ((iv.voice === "conversation" && fallback?.to !== "turn_based") || (iv.voice === "realtime" && !fallback));
   React.useEffect(() => {
     if (!iv || iv.mode === "text" || handsFree || conv.on) return;
@@ -181,13 +268,23 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
     if (last) void speak(last, iv.mode, iv.language);
   }, [iv, speak, handsFree, conv.on]);
   React.useEffect(() => { if (duplexRef.current) duplexRef.current.muted = muted; }, [muted]);
-  React.useEffect(() => () => { duplexRef.current?.stop(); rtRef.current?.client.close(); }, []);
+  React.useEffect(() => () => { duplexRef.current?.stop(); rtRef.current?.client.close(); holdRef.current?.reset(); }, []);
+  React.useEffect(() => { if (muted) stopVoice(); }, [muted, stopVoice]);
+  /* 2027-01-01: what has been said or typed and not sent is kept in this browser until it is (a reload does not lose it) */
+  React.useEffect(() => {
+    if (phase !== "chat" || !iv) return;
+    const text = (draft.trim() || hold?.text || "").slice(0, 8000);
+    if (iv.done || !text) { safeSet(unsentKey(token), null); return; }
+    const spoken = draft.trim() ? (original !== null ? spokenInfo.current ?? { language: null, from: "interview" as const, unread: 0 } : null) : { language: hold?.parts.find((p) => p.language)?.language ?? null, from: lastFrom.current, unread: hold?.unread ?? 0 };
+    safeSet(unsentKey(token), JSON.stringify({ text, spoken }));
+  }, [draft, hold, iv, phase, original, token]);
 
   /* silence: a nudge after the study's seconds with no typing, speaking or sending */
   React.useEffect(() => {
     if (phase !== "chat" || !iv || iv.done) return;
     const tm = setInterval(() => {
-      if (busy || rec !== "idle" || draft.trim() || holdRef.current?.holding) return;
+      /* 2027-01-01: nobody is nudged while they are speaking, while their words are being read, or while the moderator's voice plays */
+      if (busy || rec !== "idle" || draft.trim() || holdRef.current?.active || voicePlaying || rtSpeaking) { lastActivity.current = Date.now(); return; }
       if (conv.on && conv.phase !== "listening") { lastActivity.current = Date.now(); return; }
       if (Date.now() - lastActivity.current > (iv.silenceSeconds || 120) * 1000) { lastActivity.current = Date.now(); void send({ kind: "silence" }); }
     }, 1000);
@@ -202,7 +299,9 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
       onUtterance: (wav, inf) => { void onUtterance(wav, inf); },
       onPhase: (p) => { lastActivity.current = Date.now(); if (p === "userSpeaking") holdRef.current?.speechStart(); setConv((c) => ({ ...c, phase: p })); },
       onLatency: (ms) => { pendingVoice.current.latencyMs = ms; setConv((c) => ({ ...c, latencyMs: ms })); },
-      onInterrupted: (x) => { pendingVoice.current.interrupted = { heardChars: x.heardChars }; setConv((c) => ({ ...c, interruptions: c.interruptions + 1 })); },
+      onInterrupted: (x) => { if (x.during === "speaking") bargeCut.current = true; pendingVoice.current.interrupted = { heardChars: x.heardChars }; setConv((c) => ({ ...c, interruptions: c.interruptions + 1 })); },
+      onSpeechEnd: (endedAt) => holdRef.current?.speechEnd(endedAt),
+      onCaptureDropped: () => holdRef.current?.speechAborted(),
     }, { language });
     try { await d.start(); }
     catch { const f = { reason: "no_mic", to: "turn_based" as Style }; setFallback(f); pendingVoice.current.fallback = f; d.stop(); return false; }
@@ -211,6 +310,8 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
     holdRef.current?.reset();
     holdRef.current = new TurnHold({
       patience: info?.patience,
+      ...(info?.minPauseMs ? { minPauseMs: info.minPauseMs } : {}),
+      pace: pace.current,
       question: lastQuestion,
       consult: async (answer): Promise<Verdict> => { const tok = tokenRef.current; if (!tok) return "unclear"; const r = await call("/api/ai-interview/listen", { sessionToken: tok, answer, script: takeListenScript() }); const v = String(r.body?.state ?? ""); return v === "complete" || v === "continuing" ? v : "unclear"; },
       commit: (text, inf) => { void commitHeld(text, inf); },
@@ -228,26 +329,54 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
    * A PIECE OF SPEECH, NOT A TURN (2026-11-08). The detector cut the speech at a pause: transcribe the piece now
    * (in order, while they may already be talking again) and hold it; TurnHold decides when the answer is finished.
    */
-  const onUtterance = (wav: Uint8Array, inf: { durationMs: number; endAt: number }) => {
+  /** the provisional English reading of a held piece, beside the words while the respondent goes on talking (never awaited by the turn) */
+  const readEnglish = (hold: TurnHold | null, id: number, text: string, language: string | null) => {
+    const tok = tokenRef.current;
+    if (!hold || !id || !tok || info?.english !== "live") return;
+    void call("/api/ai-interview/translate", { sessionToken: tok, text, ...(language ? { language } : {}) }).then((r) => {
+      if (r.status === 200 && r.body?.status === "ok" && typeof r.body.english === "string") hold.setEnglish(id, r.body.english);
+      else if (r.status === 200 && r.body?.status === "unavailable") hold.setEnglish(id, null);
+    });
+  };
+  const onUtterance = (wav: Uint8Array, inf: { durationMs: number; endAt: number; endedAt: number }) => {
     const d = duplexRef.current;
     if (!d) return;
     d.take();
-    /* the detector reports the end a hang-over after the last word: the silence so far is about that long */
-    const endAt = Date.now() - 800;
+    /* 2027-01-01: the moment of the last word, as the detector measured it (it was "now minus 0.8 s", whenever this ran) */
+    const endAt = inf.endedAt;
     lastActivity.current = Date.now();
     pieceChain.current = pieceChain.current.then(async () => {
-      const tok = tokenRef.current, cur = ivRef.current;
-      if (!tok || !cur || cur.done) return;
-      const res = await fetch("/api/ai-interview/transcribe", { method: "POST", headers: { "content-type": "audio/wav", "x-session-token": tok, "x-duration-ms": String(Math.min(inf.durationMs, 120_000)) }, body: new Blob([new Uint8Array(wav)], { type: "audio/wav" }) }).catch(() => null);
-      const j = res ? await res.json().catch(() => null) : null;
-      const text = res?.status === 200 && j?.text ? String(j.text).trim() : "";
-      if (text) { setVoiceNote(null); pieceWavs.current.push(wav); }
-      else if (!holdRef.current?.holding) setVoiceNote(res && [501, 502, 402].includes(res.status) ? t.voiceUnavailable : t.notHeard);
-      holdRef.current?.piece(text, inf.durationMs, endAt);
-    }).catch(() => {});
+      const tok = tokenRef.current, cur = ivRef.current, hold = holdRef.current;
+      if (!tok || !cur || cur.done) { hold?.speechAborted(); return; }
+      const heard = await hear(new Blob([new Uint8Array(wav)], { type: "audio/wav" }), { token: tok, durationMs: inf.durationMs, speechLanguage: speechLangRef.current });
+      if (holdRef.current !== hold) return; /* the conversation was restarted meanwhile */
+      /* the respondent took over by typing while this piece was being read: its words join what is in the box */
+      if (typingPaused.current) { if (heard.outcome === "ok") setDraft((cur0) => `${cur0} ${heard.text}`.trim()); else if (heard.outcome === "unread") setVoiceNote(vRef.current.partMissed); return; }
+      if (heard.outcome === "ok") {
+        setVoiceNote(null); pieceWavs.current.push(wav); bargeCut.current = false; lastFrom.current = heard.from;
+        const id = hold?.piece(heard.text, inf.durationMs, endAt, { language: heard.language }) ?? 0;
+        readEnglish(hold, id, heard.text, heard.language);
+        return;
+      }
+      if (heard.outcome === "unread") {
+        /* it was speech and it could not be read: it stays in the recording, the turn says a part is missing, and so does the page */
+        pieceWavs.current.push(wav); bargeCut.current = false;
+        setVoiceNote(vRef.current.partMissed);
+        hold?.piece("", inf.durationMs, endAt, { unread: true });
+        return;
+      }
+      hold?.piece("", inf.durationMs, endAt);
+      if (heard.outcome === "off") { if (!hold?.holding) setVoiceNote(t.voiceUnavailable); return; }
+      /* no words in it. If that sound cut the moderator off, it was not an interruption: say the turn again from there */
+      if (bargeCut.current && !hold?.active) {
+        bargeCut.current = false;
+        if (duplexRef.current?.replayCut()) { delete pendingVoice.current.interrupted; setConv((c) => ({ ...c, interruptions: Math.max(0, c.interruptions - 1) })); return; }
+      }
+      if (!hold?.holding) setVoiceNote(t.notHeard);
+    }).catch(() => { holdRef.current?.speechAborted(); });
   };
   /** the held answer is finished: one turn, with the consented recording of all its pieces */
-  const commitHeld = async (text: string, inf: { durationMs: number }) => {
+  const commitHeld = async (text: string, inf: CommitInfo) => {
     const d = duplexRef.current, tok = tokenRef.current, cur = ivRef.current;
     if (!d || !tok || !cur || cur.done) return;
     const wavs = pieceWavs.current; pieceWavs.current = [];
@@ -259,16 +388,24 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
       const upload = (async () => { try { const up = new RecordingUploader({ endpoints: { begin: "/api/ai-interview/media/ticket", parts: "/api/ai-interview/media/parts", complete: "/api/ai-interview/media/confirm" }, mimeType: "audio/wav", estimatedBytes: blob.size, beginExtra: { sessionToken: tok, kind: "audio", durationSeconds: Math.max(1, Math.round(inf.durationMs / 1000)) }, completeExtra: { sessionToken: tok }, onState: () => {} }); await up.begin(); up.push(blob); const done = await up.finish(Math.round(inf.durationMs / 1000)); if (done.ok) mediaId = done.mediaId; } catch { /* the words are the answer */ } })();
       await Promise.race([upload, new Promise((r) => setTimeout(r, 1500))]);
     }
-    const ok = await send({ kind: "answer", text }, { original: text, durationMs: inf.durationMs, sentByDuplex: true, ...(mediaId ? { audioMediaId: mediaId } : {}) }, d);
-    if (!ok) d.replyDone(false);
+    const spoken: SpokenInfo = { language: inf.language, from: lastFrom.current, unread: inf.unread };
+    const ok = await send({ kind: "answer", text }, { original: text, durationMs: inf.durationMs, sentByDuplex: true, spoken, ...(mediaId ? { audioMediaId: mediaId } : {}) }, d);
+    if (!ok) {
+      d.replyDone(false);
+      /* 2027-01-01: it could not be sent — the words go into the box to send again (they used to vanish with the error) */
+      spokenInfo.current = spoken; setDraft(text); setOriginal(text); setVoiceNote(vRef.current.keptForYou);
+    }
   };
   /** hybrid: the participant starts typing while the conversation listens — the microphone pauses and what they said so far moves into the box */
   const beginTyping = (value: string): string => {
     const d = duplexRef.current;
     if (!d || typingPaused.current || !conv.on) return value;
-    if (d.phase === "listening" || d.phase === "userSpeaking") { d.pause(); typingPaused.current = true; }
+    if (d.phase === "listening" || d.phase === "userSpeaking" || d.phase === "processing") { d.pause(); typingPaused.current = true; }
+    const snap = holdRef.current?.snapshot();
     const held = holdRef.current?.reset() ?? "";
     pieceWavs.current = [];
+    /* 2027-01-01: what speech-to-text heard stays on record beside the respondent's correction */
+    if (held) { setOriginal(held); spokenInfo.current = { language: snap?.language ?? null, from: lastFrom.current, unread: snap?.unread ?? 0 }; }
     return held ? `${held} ${value}`.trim() : value;
   };
   const resumeAfterTyping = () => { if (typingPaused.current) { typingPaused.current = false; duplexRef.current?.resume(); } };
@@ -277,36 +414,68 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
   const startRealtime = async (tok: string, opening: Interview): Promise<boolean> => {
     if (!RealtimeClient.supported()) return false;
     setRtState("connecting");
-    const s = await call("/api/ai-interview/realtime/session", { sessionToken: tok });
+    rtLanguage.current = speechLangRef.current && speechLangRef.current !== "auto" ? speechLangRef.current : "";
+    const s = await call("/api/ai-interview/realtime/session", { sessionToken: tok, ...(speechLangRef.current ? { speechLanguage: speechLangRef.current } : {}) });
     if (s.status !== 200 || !s.body?.clientSecret) { setRtState("off"); return false; }
     const client = new RealtimeClient({
-      /* 2026-11-08: an unfinished realtime utterance ("because…", "um") is held and joined with the next one */
+      /*
+       * 2027-01-01 — ROOT CAUSE of the realtime voice answering mid-answer: an utterance whose words looked complete
+       * was sent the instant its transcript arrived (a wait of 0 after the provider's fixed 1.1 s of silence) — a
+       * breath between two sentences ended the turn; and a transcript that arrived while the respondent was already
+       * speaking again started a timer that fired in the middle of their sentence. The realtime voice now holds the
+       * answer exactly as the hands-free conversation does (lib/voice/turnHold.ts): the same engine, the same
+       * measured pace, the same "is it finished?" question to the model, nothing decided while they are speaking.
+       */
+      onUserSpeech: () => { lastActivity.current = Date.now(); holdRef.current?.speechStart(); },
+      onUserSpeechEnd: () => { lastActivity.current = Date.now(); rtEnd.current = Date.now() - REALTIME_SILENCE_MS; holdRef.current?.speechEnd(rtEnd.current); },
       onUserTranscript: (text) => {
-        const h = rtHold.current ?? { text: "", timer: null };
-        if (h.timer) clearTimeout(h.timer);
-        h.text = h.text ? `${h.text} ${text}` : text;
-        rtHold.current = h;
-        const dcs = endOfTurn({ answer: h.text, question: lastQuestion(), patience: info?.patience });
-        const wait = dcs.signal === "thinking" || dcs.signal === "incomplete" ? Math.max(0, dcs.waitMs - 1100) : 0;
-        h.timer = setTimeout(() => { const all = h.text; rtHold.current = null; void realtimeTurn(all); }, wait);
+        lastActivity.current = Date.now(); setVoiceNote(null);
+        const chosen = rtLanguage.current;
+        if (chosen) lastFrom.current = "chosen";
+        const id = holdRef.current?.piece(text, 0, rtEnd.current || Date.now(), { language: chosen || null }) ?? 0;
+        readEnglish(holdRef.current, id, text, chosen || null);
       },
-      onUserSpeech: () => { const h = rtHold.current; if (h?.timer) { clearTimeout(h.timer); h.timer = null; } },
+      onUserUnread: (failed) => { if (failed) setVoiceNote(vRef.current.partMissed); holdRef.current?.piece("", 0, rtEnd.current || Date.now(), { unread: failed }); },
       onResponseDone: (transcript, fnCall) => { void realtimeSpoken(transcript, fnCall); },
-      onSpeaking: () => { lastActivity.current = Date.now(); },
+      onSpeaking: (on) => { lastActivity.current = Date.now(); setRtSpeaking(on); },
       onError: () => { /* recorded by the turns; the participant can still type */ },
+      /* 2027-01-01: the connection went — what was said and not yet sent goes into the box; the page says the voice stopped */
+      onClosed: () => {
+        if (!rtRef.current || ivRef.current?.done) return;
+        const snap = holdRef.current?.snapshot();
+        const held = holdRef.current?.reset() ?? "";
+        if (held) { spokenInfo.current = { language: snap?.language ?? null, from: lastFrom.current, unread: snap?.unread ?? 0 }; setDraft((cur0) => `${cur0} ${held}`.trim()); setOriginal(held); setVoiceNote(vRef.current.keptForYou); }
+        rtRef.current.client.close(); rtRef.current = null; setRtState("off"); setRtSpeaking(false);
+        const f = { reason: "realtime", to: "turn_based" as Style }; setFallback(f); pendingVoice.current.fallback = f;
+      },
     });
     try { await client.connect({ clientSecret: String(s.body.clientSecret), callUrl: String(s.body.callUrl), model: String(s.body.model) }); }
     catch { client.close(); setRtState("off"); return false; }
     rtRef.current = { client, expectVerbatim: true, lastVerbatim: null, pending: null };
+    holdRef.current?.reset();
+    holdRef.current = new TurnHold({
+      patience: info?.patience,
+      ...(info?.minPauseMs ? { minPauseMs: info.minPauseMs } : {}),
+      pace: pace.current,
+      question: lastQuestion,
+      consult: async (answer): Promise<Verdict> => { const tk = tokenRef.current; if (!tk) return "unclear"; const r = await call("/api/ai-interview/listen", { sessionToken: tk, answer, script: takeListenScript() }); const st = String(r.body?.state ?? ""); return st === "complete" || st === "continuing" ? st : "unclear"; },
+      commit: (text, inf) => { void realtimeTurn(text, { language: inf.language, from: lastFrom.current, unread: inf.unread }); },
+      onView: (hv) => setHold(hv.holding ? hv : null),
+    });
     setRtState("on");
     const first = [...opening.turns].reverse().find((x) => x.speaker === "moderator");
     if (first) client.respond(realtimeVerbatimInstructions(first.text), { verbatim: true });
     return true;
   };
-  const realtimeTurn = async (text: string) => {
+  const realtimeTurn = async (text: string, spoken: SpokenInfo) => {
     const rt = rtRef.current, tok = tokenRef.current, cur = ivRef.current;
     if (!rt || !tok || !cur || cur.done) return;
-    const r = await call("/api/ai-interview/turn", { sessionToken: tok, afterSeq: cur.lastSeq, input: { kind: "answer", text, meta: { spoken: true } }, original: text, realtime: { prepare: true, ...(rt.lastVerbatim ? { lastVerbatim: rt.lastVerbatim } : {}) } });
+    rtSpoken.current = spoken;
+    let r = await call("/api/ai-interview/turn", { sessionToken: tok, afterSeq: cur.lastSeq, input: { kind: "answer", text, meta: { spoken: true } }, original: text, spoken, realtime: { prepare: true, ...(rt.lastVerbatim ? { lastVerbatim: rt.lastVerbatim } : {}) } });
+    /* a dropped connection: once more from the same position (the server replays what it already took) */
+    if (r.status === 0) r = await call("/api/ai-interview/turn", { sessionToken: tok, afterSeq: cur.lastSeq, input: { kind: "answer", text, meta: { spoken: true } }, original: text, spoken, realtime: { prepare: true, ...(rt.lastVerbatim ? { lastVerbatim: rt.lastVerbatim } : {}) } });
+    /* 2027-01-01: the answer did not reach the interview — it goes into the box to send again, never into thin air */
+    if (r.status !== 200) { spokenInfo.current = spoken; setDraft((cur0) => `${cur0} ${text}`.trim()); setOriginal(text); setVoiceNote(vRef.current.keptForYou); return; }
     rt.lastVerbatim = null;
     const out = r.body?.realtime as { action?: string; instructions?: string } | undefined;
     if (r.body?.interview) setIv(r.body.interview as Interview);
@@ -319,7 +488,8 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
     if (rt.expectVerbatim) { rt.lastVerbatim = transcript; return; }
     const text = rt.pending; rt.pending = null;
     if (!text) return;
-    const r = await call("/api/ai-interview/turn", { sessionToken: tok, afterSeq: cur.lastSeq, input: { kind: "answer", text, meta: { spoken: true } }, original: text, realtime: { transcript, call: fnCall } });
+    const r = await call("/api/ai-interview/turn", { sessionToken: tok, afterSeq: cur.lastSeq, input: { kind: "answer", text, meta: { spoken: true } }, original: text, ...(rtSpoken.current ? { spoken: rtSpoken.current } : {}), realtime: { transcript, call: fnCall } });
+    if (r.status !== 200) { spokenInfo.current = rtSpoken.current; setDraft((cur0) => `${cur0} ${text}`.trim()); setOriginal(text); setVoiceNote(vRef.current.keptForYou); return; }
     if (r.body?.interview) setIv(r.body.interview as Interview);
     const out = r.body?.realtime as { action?: string; instructions?: string } | undefined;
     if (out?.action === "say" && out.instructions) { rt.expectVerbatim = true; rt.client.respond(out.instructions, { verbatim: true }); }
@@ -361,7 +531,7 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
     setTimeout(() => inputRef.current?.focus(), 50);
   };
 
-  const send = async (input: { kind: "answer" | "silence" | "stop"; text?: string }, extra: { original?: string; durationMs?: number; audioMediaId?: string; sentByDuplex?: boolean } = {}, duplex: DuplexController | null = duplexRef.current): Promise<boolean> => {
+  const send = async (input: { kind: "answer" | "silence" | "stop"; text?: string }, extra: { original?: string; durationMs?: number; audioMediaId?: string; sentByDuplex?: boolean; spoken?: SpokenInfo } = {}, duplex: DuplexController | null = duplexRef.current): Promise<boolean> => {
     const cur = ivRef.current, tok = tokenRef.current;
     if (!cur || !tok || busyRef.current) return false;
     busyRef.current = true; setBusy(true); setError(null);
@@ -375,7 +545,7 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
     const pv = pendingVoice.current; pendingVoice.current = {};
     const d = duplex;
     const voice = (cur.mode !== "text" || d) && (d || pv.fallback || pv.interrupted || pv.latencyMs !== undefined) ? { ...(d ? { speak: true } : {}), ...(pv.interrupted ? { interrupted: pv.interrupted } : {}), ...(pv.latencyMs !== undefined ? { latencyMs: pv.latencyMs } : {}), ...(pv.fallback ? { style: pv.fallback.to, fallback: pv.fallback.reason } : {}) } : undefined;
-    const body = { sessionToken: tok, afterSeq: cur.lastSeq, input: { ...input, ...(meta ? { meta } : {}) }, ...(orig !== null && orig !== undefined && input.kind === "answer" ? { original: orig } : {}), ...(extra.durationMs ? { durationMs: extra.durationMs } : {}), ...(extra.audioMediaId ?? mediaIds.audio ? { audioMediaId: extra.audioMediaId ?? mediaIds.audio } : {}), ...(mediaIds.video ? { videoMediaId: mediaIds.video } : {}), ...(voice ? { voice } : {}), script: takeScript() };
+    const body = { sessionToken: tok, afterSeq: cur.lastSeq, input: { ...input, ...(meta ? { meta } : {}) }, ...(orig !== null && orig !== undefined && input.kind === "answer" ? { original: orig, ...(extra.spoken ?? spokenInfo.current ? { spoken: extra.spoken ?? spokenInfo.current } : {}) } : {}), ...(extra.durationMs ? { durationMs: extra.durationMs } : {}), ...(extra.audioMediaId ?? mediaIds.audio ? { audioMediaId: extra.audioMediaId ?? mediaIds.audio } : {}), ...(mediaIds.video ? { videoMediaId: mediaIds.video } : {}), ...(voice ? { voice } : {}), script: takeScript() };
     /* the player expects this reply's sentences (an utterance already told it; a typed answer, a nudge or Stop tells it here) */
     if (d && !extra.sentByDuplex) { resumeAfterTyping(); holdRef.current?.reset(); pieceWavs.current = []; d.sent(); }
     const onEvent = d ? speechEvents(d) : undefined;
@@ -392,7 +562,9 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
     const next = r.body.interview as Interview;
     setIv(next); ivRef.current = next;
     if (d) { spokenSeq.current = next.lastSeq; d.replyDone(true); }
-    if (input.kind === "answer") { setDraft(""); setOriginal(null); setMediaIds({}); typing.current = { start: null, pasted: false }; }
+    if (input.kind === "answer") { setDraft(""); setOriginal(null); setMediaIds({}); typing.current = { start: null, pasted: false }; spokenInfo.current = null; setVoiceNote(null); }
+    /* 2027-01-01: in a realtime interview a nudge or a closing line is written by the rules — the voice says it too (it was text only) */
+    if (rtRef.current && input.kind !== "answer") { const last = [...next.turns].reverse().find((y) => y.speaker === "moderator"); if (last) { rtRef.current.expectVerbatim = true; rtRef.current.client.respond(realtimeVerbatimInstructions(last.text), { verbatim: true }); } }
     lastActivity.current = Date.now();
     if (next.done) { holdRef.current?.reset(); safeSet(storeKey(token), null); setTimeout(() => { if (duplexRef.current && duplexRef.current.phase !== "speaking") { duplexRef.current.stop(); } rtRef.current?.client.close(); }, 15_000); }
     setTimeout(() => inputRef.current?.focus(), 30);
@@ -447,14 +619,23 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
     const durationMs = Date.now() - r.started;
     const texts: string[] = [];
     let note: string | null = null;
+    /*
+     * 2027-01-01 — every piece is read (one that fails is tried once more). ROOT CAUSE of words missing from a long
+     * tap-to-talk answer: a piece whose request did not get through was skipped without a word, and a service error
+     * on one piece threw away every piece after it. Now the pieces that were read are all kept, the missing ones are
+     * counted on the turn, and the page says a part is missing so the respondent can add it before sending.
+     */
+    const byLanguage = new Map<string, number>();
+    let unread = 0, from: SpokenInfo["from"] = "interview";
     for (const blob of r.chunks) {
-      const res = await fetch("/api/ai-interview/transcribe", { method: "POST", headers: { "content-type": blob.type || "audio/webm", "x-session-token": sessionToken, "x-duration-ms": String(Math.min(durationMs, 60_000)) }, body: blob }).catch(() => null);
-      const j = res ? await res.json().catch(() => null) : null;
-      if (res?.status === 200 && j?.text) texts.push(String(j.text));
-      else if (res && [501, 502, 402].includes(res.status)) { note = res.status === 502 ? t.sttFailed : t.voiceUnavailable; break; }
+      const heard = await hear(blob, { token: sessionToken, durationMs: Math.min(durationMs, 60_000), speechLanguage: speechLangRef.current });
+      if (heard.outcome === "ok") { texts.push(heard.text); from = heard.from; if (heard.language) byLanguage.set(heard.language, (byLanguage.get(heard.language) ?? 0) + heard.text.length); }
+      else if (heard.outcome === "off") { note = t.voiceUnavailable; break; }
+      else if (heard.outcome === "unread") { unread++; note = texts.length || r.chunks.length > 1 ? v.partMissed : t.sttFailed; }
     }
     const said = texts.join(" ").trim();
     setDraft(said); setOriginal(said || null);
+    spokenInfo.current = said ? { language: [...byLanguage.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null, from, unread } : null;
     setVoiceNote(note ?? (said ? null : t.notHeard));
     /* the consented recording, stored privately in the background; the turn names it when it is ready */
     if (iv.recording && r.storeChunks.length) {
@@ -567,13 +748,27 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
           {iv.turns.map((x) => (
             <div key={x.seq} className={`ai-turn ${x.speaker}`} data-testid={`ai-turn-${x.speaker}`} data-seq={x.seq}>
               <span className="ai-sr">{x.speaker === "moderator" ? `${info.persona}: ` : `${t.you}: `}</span>
-              <p dir="auto">{x.text}</p>
+              <p dir="auto" data-testid={x.speaker === "participant" ? "ai-turn-words" : undefined} lang={x.language || undefined}>{x.text}</p>
+              {/* 2027-01-01: the English reading beside the respondent's own words (never instead of them) */}
+              {x.speaker === "participant" && x.english && <p className="ai-english" data-testid="ai-turn-english" lang="en" dir="ltr"><span className="ai-tag">{v.inEnglish}</span>{x.english}</p>}
+              {x.speaker === "participant" && !x.english && x.englishStatus === "failed" && <p className="ai-turn-note" data-testid="ai-turn-english-failed">{v.englishFailed}</p>}
+              {x.speaker === "moderator" && turnBasedVoice && !iv.done && x.seq === lastModeratorSeq && !voicePlaying && rec === "idle" && <button type="button" className="ai-btn small ai-listen-again" data-testid="ai-listen-again" onClick={() => void speak(x, iv.mode, iv.language, true)}>🔊 {v.listenAgain}</button>}
               {x.stimuli?.map((s, i) => s.kind === "screen_share"
                 ? <ScreenShareTask key={i} s={s} active={!iv.done && x.seq === lastModeratorSeq} recording={iv.recording} sessionToken={sessionToken} onStored={(id) => setMediaIds((m) => ({ ...m, video: id }))} />
                 : <StimulusView key={i} s={s} />)}
             </div>
           ))}
-          {hold && <div className="ai-turn participant pending" data-testid="ai-held" data-signal={hold.signal ?? ""}><span className="ai-sr">{`${t.you}: `}</span><p dir="auto">{hold.text}</p></div>}
+          {hold && (() => {
+            /* the answer in progress: the words as they were said, marked as not sent; the English so far, marked provisional */
+            const english = info.english === "live" ? hold.parts.filter((p) => typeof p.english === "string").map((p) => p.english).join(" ") : "";
+            return (
+              <div className="ai-turn participant pending" data-testid="ai-held" data-signal={hold.signal ?? ""} data-open={hold.open ? "1" : "0"} data-unread={hold.unread}>
+                <span className="ai-sr">{`${t.you}: `}</span>
+                <p dir="auto" data-testid="ai-held-words"><span className="ai-tag" data-testid="ai-held-tag">{v.notSentYet}</span>{hold.text}</p>
+                {english && <p className="ai-english provisional" data-testid="ai-held-english" lang="en" dir="ltr"><span className="ai-tag">{v.inEnglish}</span>{english}</p>}
+              </div>
+            );
+          })()}
           {live !== null && <div className="ai-turn moderator pending" data-testid="ai-live"><p dir="auto">{live || "…"}</p></div>}
           {iv.note && <div className="ai-turn moderator" data-testid="ai-note"><p>{iv.status === "ended" ? t.endedByTeam : iv.note}</p></div>}
         </div>
@@ -592,7 +787,9 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
                 <span className={`ai-dot ${conv.phase}`} aria-hidden="true" />
                 <span role="status" data-testid="ai-conv-status">{hold && conv.phase === "listening" ? x.stillListening : convWord[conv.phase]}</span>
                 <span className="ai-grow" />
+                {conv.phase === "speaking" && <button type="button" className="ai-btn small" data-testid="ai-stop-voice" onClick={() => { duplexRef.current?.hush(); setVoiceNote(v.answerWhenReady); }}>{v.stopVoice}</button>}
                 {hold && <button type="button" className="ai-btn small primary" data-testid="ai-done-speaking" onClick={() => holdRef.current?.commitNow()}>{x.imDone}</button>}
+                {hold && conv.phase !== "paused" && <button type="button" className="ai-btn small" data-testid="ai-edit-words" onClick={() => { setDraft(beginTyping(draft)); setTimeout(() => inputRef.current?.focus(), 30); }}>{v.editWords}</button>}
                 {(info.format === "hybrid" || iv.mode === "text") && conv.phase !== "paused" && <button type="button" className="ai-btn small" data-testid="ai-type-instead" onClick={() => { setDraft(beginTyping(draft)); setTimeout(() => inputRef.current?.focus(), 30); }}>{x.typeInstead}</button>}
                 <button type="button" className="ai-btn small" data-testid="ai-conv-pause" onClick={() => { const d = duplexRef.current; if (!d) return; if (d.phase === "paused") { typingPaused.current = false; d.resume(); } else d.pause(); }}>{conv.phase === "paused" ? (typingPaused.current ? x.talkInstead : t.resume) : t.pause}</button>
               </div>
@@ -603,9 +800,17 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
             {!conv.on && iv.mode === "text" && info.format === "hybrid" && (
               <div className="ai-voice"><button type="button" className="ai-btn" data-testid="ai-talk-instead" onClick={() => void startDuplex(iv.language)}>🎙 {x.talkInstead}</button></div>
             )}
-            {showRealtime && <div className="ai-conv" data-testid="ai-realtime" data-state={rtState}><span className={`ai-dot ${rtState === "on" ? "listening" : "processing"}`} aria-hidden="true" /><span role="status">{rtState === "on" ? t.listening : t.realtimeConnecting}</span></div>}
+            {showRealtime && (
+              <div className="ai-conv" data-testid="ai-realtime" data-state={rtState}>
+                <span className={`ai-dot ${rtState === "on" ? "listening" : "processing"}`} aria-hidden="true" /><span role="status">{rtState !== "on" ? t.realtimeConnecting : hold ? x.stillListening : t.listening}</span>
+                <span className="ai-grow" />
+                {rtSpeaking && <button type="button" className="ai-btn small" data-testid="ai-stop-voice" onClick={() => { rtRef.current?.client.hush(); setVoiceNote(v.answerWhenReady); }}>{v.stopVoice}</button>}
+                {hold && <button type="button" className="ai-btn small primary" data-testid="ai-done-speaking" onClick={() => holdRef.current?.commitNow()}>{x.imDone}</button>}
+              </div>
+            )}
             {turnBasedVoice && (
               <div className="ai-voice">
+                {voicePlaying && rec !== "recording" && <button type="button" className="ai-btn" data-testid="ai-stop-voice" onClick={() => { stopVoice(); setVoiceNote(v.answerWhenReady); }}>{v.stopVoice}</button>}
                 {rec === "recording"
                   ? <button type="button" className="ai-btn danger" data-testid="ai-rec-stop" onClick={() => void stopRecording()}>{t.stopAndCheck}</button>
                   : <button type="button" className="ai-btn" data-testid="ai-rec-start" onClick={() => void startRecording()} disabled={busy || rec === "transcribing"}>{rec === "transcribing" ? t.transcribing : t.speak}</button>}
@@ -618,6 +823,16 @@ export function AiInterview({ token, test, pid, params, acceptLanguage, forcedLa
                   : <button type="button" className="ai-btn" data-testid="ai-dictate" aria-label={x.dictate} onClick={() => void startRecording()} disabled={busy || rec === "transcribing"}>🎙 {rec === "transcribing" ? t.transcribing : x.dictate}</button>}
                 {(rec !== "idle" || original !== null) && <small className="ai-muted" data-testid="ai-dictate-note">{x.dictationNote}</small>}
               </div>
+            )}
+            {/* 2027-01-01: the language the respondent is speaking — what speech-to-text is told to expect */}
+            {(voice || dictation || conv.on) && !showRealtime && (
+              <label className="ai-speech-language ai-muted"><span>{v.speakingIn}</span>
+                <select className="ai-input" data-testid="ai-speech-language" value={speechLang} onChange={(e) => setSpeechLang(e.target.value)} disabled={rec !== "idle"}>
+                  <option value="">{info.spokenLanguage === "detect" ? v.detectLanguage : nativeLanguageName(iv.language)}</option>
+                  {info.spokenLanguage !== "detect" && <option value="auto">{v.detectLanguage}</option>}
+                  {[...new Set([...(info.spokenLanguage === "detect" ? [iv.language] : []), ...info.languages, ...BUILTIN_INTERVIEW_LANGUAGES])].filter((l) => l && (info.spokenLanguage === "detect" || l.toLowerCase().split(/[-_]/)[0] !== iv.language.toLowerCase().split(/[-_]/)[0])).map((l) => <option key={l} value={l}>{nativeLanguageName(l)}</option>)}
+                </select>
+              </label>
             )}
             {voiceNote && <span className="ai-muted" role="status" data-testid="ai-voice-note">{voiceNote}</span>}
             <label className="ai-sr" htmlFor="ai-input">{turnBasedVoice ? t.answerLabelVoice : t.answerLabel}</label>

@@ -1,5 +1,5 @@
 import type { AiLanguagePack, SurveyDefinition } from "@rescript/schema";
-import type { InterviewSummary } from "@rescript/engine";
+import { transcriptInfoOf, type InterviewSummary } from "@rescript/engine";
 import { runtimeBaseUrl } from "@/lib/runtime-url";
 import type { LiveView, TurnView } from "@/lib/aiInterviews/view";
 
@@ -85,7 +85,7 @@ export function sandboxAiInterviewApi(getDef: () => SurveyDefinition): AiIntervi
     },
     async translations(packs) { await call(base, post({ action: "translations", observerKey: key(), translations: packs })); return this.load(); },
     async status(action) { normalise(await call<Record<string, unknown>>(base, post({ action, observerKey: key() }))); return this.load(); },
-    async interview(id) { const r = await call<{ id: string; turns: (TurnView & { decision: Record<string, unknown> | null })[] }>(`${base}/${id}?key=${encodeURIComponent(key())}`); return { id: r.id, turns: r.turns.map((t) => ({ ...t, hasAudio: false, hasVideo: false })), pii: true }; },
+    async interview(id) { const r = await call<{ id: string; turns: (TurnView & { decision: Record<string, unknown> | null })[] }>(`${base}/${id}?key=${encodeURIComponent(key())}`); return { id: r.id, turns: r.turns.map((t) => ({ ...t, hasAudio: false, hasVideo: false, transcript: t.speaker === "participant" ? transcriptInfoOf(t.decision) : null })), pii: true }; },
     async act(id, action, reason) { await call(`${base}/${id}`, post({ action, observerKey: key(), ...(reason ? { reason } : {}) })); return {}; },
     async observer(id, send) { return (await call<{ notes: ObserverNote[] }>(`${base}/${id}/observer${send ? "" : `?key=${encodeURIComponent(key())}`}`, send ? post({ ...send, observerKey: key() }) : undefined)).notes; },
   };

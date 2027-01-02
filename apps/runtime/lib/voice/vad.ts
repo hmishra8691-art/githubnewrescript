@@ -35,7 +35,8 @@ export interface VadOptions {
   /** how fast the noise floor follows quiet frames (0–1 per frame) */
   adapt?: number;
 }
-export type VadEvent = { type: "start"; at: number } | { type: "end"; at: number; durationMs: number };
+/** `cut`: the utterance was closed at its maximum length while the voice was still going — no silence follows it */
+export type VadEvent = { type: "start"; at: number } | { type: "end"; at: number; durationMs: number; cut?: boolean };
 
 export function frameFeatures(frame: Float32Array): { db: number; zcr: number } {
   let sum = 0, cross = 0;
@@ -103,7 +104,7 @@ export class Vad {
     }
     if (voiced) {
       this.lastVoiced = t; this.quietMs = 0;
-      if (t - this.speechStart >= this.o.maxUtteranceMs) { this.speaking = false; return { type: "end", at: t, durationMs: t - this.speechStart }; }
+      if (t - this.speechStart >= this.o.maxUtteranceMs) { this.speaking = false; return { type: "end", at: t, durationMs: t - this.speechStart, cut: true }; }
       return null;
     }
     this.quietMs += ms;

@@ -36,6 +36,13 @@ export interface TurnTakingInput {
   /** how many speech pieces the answer has */
   pieces?: number;
   patience?: TurnPatience;
+  /**
+   * 2027-01-01 — THIS RESPONDENT'S OWN PACE: the silences (ms) after which they went on talking earlier in this
+   * interview. Someone who pauses three seconds between sentences is not finished after two.
+   */
+  resumedGapsMs?: readonly number[];
+  /** 2027-01-01 — the study's own floor: the moderator never takes an answer as finished on a shorter silence (ms) */
+  minPauseMs?: number;
 }
 export interface TurnTakingDecision {
   /** commit = send the answer now; wait = keep listening for `waitMs` of silence first */
@@ -117,10 +124,37 @@ export function expectsOpenAnswer(question: string | undefined): boolean {
 }
 
 /**
+ * THE RESPONDENT'S PACE (2027-01-01). ROOT CAUSE this answers: every wait below was chosen from the words alone, so
+ * a slow or deliberate speaker — whose ordinary pause between two sentences is longer than the wait for "a complete
+ * sentence" — was cut off at every full stop, however often they had just shown that they go on after such a pause.
+ * The floor is the pause they are known to resume from: the 80th percentile of their resumed silences, plus a
+ * quarter. It needs two observations, it is measured (nothing is assumed about anyone), and it is bounded by
+ * MAX_HOLD_MS like every wait.
+ */
+export function paceFloorMs(resumedGapsMs: readonly number[] | undefined): number {
+  const g = (resumedGapsMs ?? []).filter((x) => Number.isFinite(x) && x > 0).map((x) => Math.min(MAX_HOLD_MS, x)).sort((a, b) => a - b);
+  if (g.length < 2) return 0;
+  const p80 = g[Math.min(g.length - 1, Math.ceil(g.length * 0.8) - 1)];
+  return Math.min(MAX_HOLD_MS, Math.round(p80 * 1.25));
+}
+
+/**
  * How long to keep listening after the participant's last word. Pure and deterministic; the caller adds speech
  * activity (a new start cancels the wait) and, when `consultAi`, the model's view.
  */
 export function endOfTurn(input: TurnTakingInput): TurnTakingDecision {
+  const d = wordsDecision(input);
+  /* "that's all" is the participant's own word that they have finished: no floor delays it */
+  if (d.action === "commit" || d.signal === "done") return d;
+  const studyFloor = Number.isFinite(input.minPauseMs) ? Math.max(0, Math.min(MAX_HOLD_MS, Math.round(input.minPauseMs as number))) : 0;
+  const pace = paceFloorMs(input.resumedGapsMs);
+  const floor = Math.max(studyFloor, pace);
+  if (floor <= d.waitMs) return d;
+  return { ...d, waitMs: floor, reason: `${d.reason}; ${pace >= studyFloor ? "this respondent has gone on after pauses of that length" : "the study's shortest pause"}` };
+}
+
+/** the wait the words alone ask for */
+function wordsDecision(input: TurnTakingInput): TurnTakingDecision {
   const k = PATIENCE[input.patience ?? "balanced"];
   const answer = String(input.answer ?? "").trim();
   const n = words(answer).length;

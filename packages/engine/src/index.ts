@@ -250,6 +250,8 @@ export * from "./aiInterviewLanguages.js";
 export * from "./aiInterviewLocalize.js";
 export * from "./aiInterviewVoice.js";
 export * from "./aiInterviewTurnTaking.js";
+export * from "./aiInterviewTranscript.js";
+export * from "./aiInterviewMessagesVoice.js";
 export * from "./aiInterviewMessagesExtra.js";
 export * from "./qualPlanning.js";
 export * from "./studyMethodology.js";

@@ -8,6 +8,7 @@ import { outcomeForInterview, type FlagKind, type NotifyEmitInput } from "@rescr
 import type { AiInterviewStore, SessionRec, StudyRec } from "./types.ts";
 import { observerQuestionProblems } from "@rescript/engine";
 import { realtimeReplyFrom, realtimeTurnInstructions, realtimeVerbatimInstructions, spokeVerbatim } from "@rescript/engine";
+import { englishRequest, languageTag, needsEnglish, readEnglish, shortLanguage, transcriptInfoOf, type EnglishStatus, type TurnTranscriptInfo } from "@rescript/engine";
 import { lastModeratorTurn, localizedPlan, modeAndStyle, offeredStyles, replySpeaker, setVoice, studyI18n, type SpeakSink, type StudyI18n, type VoiceStyle } from "./voice.ts";
 
 /**
@@ -86,14 +87,26 @@ export function planFor(study: StudyRec, language?: string | null): ModeratorPla
   return localizedPlan(plan, study, language);
 }
 
-export interface TurnView { seq: number; speaker: "moderator" | "participant"; text: string; stimuli?: AiStimulus[]; at: number }
+export interface TurnView {
+  seq: number; speaker: "moderator" | "participant"; text: string; stimuli?: AiStimulus[]; at: number;
+  /** 2027-01-01 (participant turns): the language the words are in; their English reading when the study shows it; pieces of speech that could not be read */
+  language?: string; english?: string; englishStatus?: EnglishStatus; unread?: number;
+}
 export interface InterviewView { participant: string; mode: SessionRec["mode"]; language: string; status: SessionRec["status"]; done: boolean; turns: TurnView[]; redirect: string | null; lastSeq: number; silenceSeconds: number; recording: boolean; note?: string; /** G1: the voice style (turn_based / conversation / realtime) */ voice?: VoiceStyle; /** G3: the panel's completion code to show (MTurk / Prolific / Connect style) */ code?: string | null }
 export const ENDED_NOTE = "The research team has ended this interview. Thank you very much for your time.";
 
 const shown = (plan: ModeratorPlan, names: unknown): AiStimulus[] => (Array.isArray(names) ? names : []).map((n) => plan.steps.flatMap((s) => s.stimuli).find((s) => s.name === n)).filter((s): s is AiStimulus => !!s).map(displayableStimulus).filter((s): s is AiStimulus => !!s);
-function turnView(plan: ModeratorPlan, t: InterviewTurnRecord): TurnView {
+/** does this study show respondents the English reading of their own answers */
+const showsEnglish = (study: StudyRec) => (moderationOf(study.guide).englishTranslation ?? "live") === "live";
+function turnView(plan: ModeratorPlan, t: InterviewTurnRecord, showEnglish = false): TurnView {
   const stim = t.speaker === "moderator" ? shown(plan, (t.decision as unknown as { stimuli?: unknown } | null)?.stimuli) : [];
-  return { seq: t.seq, speaker: t.speaker, text: t.text, ...(stim.length ? { stimuli: stim } : {}), at: t.offsetMs };
+  const info = t.speaker === "participant" ? transcriptInfoOf(t.decision) : null;
+  return {
+    seq: t.seq, speaker: t.speaker, text: t.text, ...(stim.length ? { stimuli: stim } : {}), at: t.offsetMs,
+    ...(info?.language ? { language: info.language } : {}),
+    ...(info && showEnglish && (info.english || info.englishStatus === "failed") ? { ...(info.english ? { english: info.english } : {}), englishStatus: info.englishStatus } : {}),
+    ...(info?.unreadPieces ? { unread: info.unreadPieces } : {}),
+  };
 }
 
 /* ------------------------------------------------------------ the study's public face */
@@ -213,7 +226,7 @@ function view(plan: ModeratorPlan, study: StudyRec, session: SessionRec, turns: 
   const cfg = moderationOf(study.guide);
   return {
     participant: `P${session.participantNumber}`, mode: session.mode, language: session.language, status: session.status, done,
-    turns: [...turns].sort((a, b) => a.seq - b.seq).map((t) => turnView(plan, t)),
+    turns: [...turns].sort((a, b) => a.seq - b.seq).map((t) => turnView(plan, t, showsEnglish(study))),
     redirect: done && (session.status === "completed") ? redirectFor(cfg.redirectUrl, { pid: session.externalRef }) : null,
     lastSeq: turns.reduce((n, t) => Math.max(n, t.seq), 0), silenceSeconds, recording: !!session.consent.recording,
     ...(session.status === "ended" ? { note: ENDED_NOTE } : {}),
@@ -247,6 +260,11 @@ export interface TurnBody {
   audioMediaId?: string | null;
   videoMediaId?: string | null;
   durationMs?: number | null;
+  /**
+   * 2027-01-01 — a spoken answer: the language its words are in (`from`: the speech-to-text service detected it, or
+   * the respondent chose it), and how many pieces of speech the service could not read (they are not in the text)
+   */
+  spoken?: { language?: unknown; from?: unknown; unread?: unknown } | null;
   /** TEST SEAM (fake provider only): the stand-in model's reply for this turn, or "fail" */
   script?: unknown;
   /**
@@ -272,7 +290,7 @@ export async function turn(deps: Deps, body: TurnBody, opts: { onSay?: SayStream
   const silence = moderationOf(study.guide).silenceSeconds;
   const after = Number.isInteger(body.afterSeq) && body.afterSeq >= 0 ? body.afterSeq : -1;
   const existing = await deps.store.turns(session.id);
-  const replay = async () => { const added = existing.filter((t) => t.seq > after).sort((a, b) => a.seq - b.seq).map((t) => turnView(plan, t)); return { interview: await withPanel(deps, session, view(plan, study, session, existing, silence)), added, replayed: true }; };
+  const replay = async () => { const added = existing.filter((t) => t.seq > after).sort((a, b) => a.seq - b.seq).map((t) => turnView(plan, t, showsEnglish(study))); return { interview: await withPanel(deps, session, view(plan, study, session, existing, silence)), added, replayed: true }; };
   /* finished (or ended by the research team: the view carries the note), or a resend of an answer already taken */
   if (session.status !== "in_progress" || after < session.state.seq) return replay();
   const kind = body.input?.kind === "silence" || body.input?.kind === "stop" ? body.input.kind : "answer";
@@ -293,6 +311,20 @@ export async function turn(deps: Deps, body: TurnBody, opts: { onSay?: SayStream
   const rt = session.mode === "voice" && session.state.voice?.style === "realtime" && body.realtime ? body.realtime : null;
   if (rt?.prepare && prepared.kind === "model") return { interview: await withPanel(deps, session, view(plan, study, session, existing, silence)), added: [], replayed: false, realtime: { action: "respond", instructions: realtimeTurnInstructions(plan, prepared) } };
   const rtRaw = rt && !rt.prepare && prepared.kind === "model" ? realtimeReplyFrom(String(rt.transcript ?? "").slice(0, 4000), rt.call ? { name: String(rt.call.name ?? ""), arguments: rt.call.arguments } : null) : null;
+  /*
+   * 2027-01-01 — THE ENGLISH READING of an answer given in another language, made WHILE the moderator's reply is
+   * written (no time is added to the turn). When the guide is in English and the moderator's own call is about to
+   * translate the answer anyway, that translation is the reading and no second call is made.
+   */
+  const cfg = moderationOf(study.guide);
+  const wasSpoken = kind === "answer" && body.original != null;
+  const saidTag = wasSpoken ? languageTag(body.spoken?.language) : "";
+  const turnLanguage = saidTag || shortLanguage(session.language);
+  const englishMode = cfg.englishTranslation ?? "live";
+  const wantsEnglish = kind === "answer" && englishMode !== "off" && needsEnglish(text, turnLanguage);
+  const guideIsEnglish = shortLanguage(plan.guideLanguage) === "en";
+  const moderatorTranslates = prepared.kind === "model" && !rt && guideIsEnglish && session.state.language !== plan.guideLanguage;
+  const englishCall = wantsEnglish && !moderatorTranslates ? englishReading(deps, study, session, text, turnLanguage) : null;
   const { state, reply, translation, spoken } = rtRaw ? { ...finishTurn(plan, prepared as Extract<typeof prepared, { kind: "model" }>, rtRaw, { now }), spoken: undefined as string | undefined } : await resolve(deps, plan, study, session, prepared, opts.onSay, body.script, opts.onSpeak);
   let rtOut: RealtimeTurnOut | undefined;
   if (rt) {
@@ -315,18 +347,34 @@ export async function turn(deps: Deps, body: TurnBody, opts: { onSay?: SayStream
   }
   const offset = Math.max(0, now - session.startedAt);
   const newTurns: InterviewTurnRecord[] = [];
+  let transcript: TurnTranscriptInfo | null = null;
+  if (kind === "answer") {
+    let english: { english: string | null; costUsd: number } | null = null;
+    if (wantsEnglish) english = translation && guideIsEnglish ? { english: translation, costUsd: 0 } : await (englishCall ?? englishReading(deps, study, session, text, turnLanguage));
+    if (english?.costUsd) state.costUsd += english.costUsd;
+    const unread = Math.max(0, Math.min(99, Math.round(Number(body.spoken?.unread) || 0)));
+    transcript = {
+      source: wasSpoken ? "speech" : "typed",
+      language: turnLanguage || null,
+      languageFrom: saidTag ? (body.spoken?.from === "detected" ? "detected" : "chosen") : "interview",
+      ...(wasSpoken && String(body.original).trim() !== text ? { corrected: true } : {}),
+      ...(unread ? { unreadPieces: unread } : {}),
+      ...(english?.english ? { english: english.english } : {}),
+      englishStatus: englishMode === "off" ? "off" : !wantsEnglish ? "not_needed" : english?.english ? "final" : "failed",
+    };
+  }
   if (kind === "answer") {
     const media = await Promise.all([body.audioMediaId, body.videoMediaId].map(async (m) => (m && session.consent.recording && await deps.store.mediaOwned(m, session.id) ? m : null)));
     newTurns.push({
       /* the engine numbers the answer and then the reply: the answer is the reply's seq - 1 */
       seq: state.seq - 1,
-      speaker: "participant", text, language: session.language,
+      speaker: "participant", text, language: saidTag || session.language,
       ...(body.original != null && String(body.original).trim() !== text ? { originalText: String(body.original).slice(0, 8000) } : {}),
       ...(translation ? { translation } : {}),
       ...(media[0] ? { audioMediaId: media[0] } : {}), ...(media[1] ? { videoMediaId: media[1] } : {}),
       offsetMs: Math.max(0, offset - Math.max(0, Number(body.durationMs) || 0)), ...(Number(body.durationMs) > 0 ? { durationMs: Math.round(Number(body.durationMs)) } : {}),
       /* G1: the participant's voice turn — what they cut short, the previous reply's latency */
-      ...(interrupted || (Number.isFinite(latency) && latency >= 0) ? { decision: { voice: { ...(interrupted && cutTurn ? { interrupted: { seq: cutTurn.seq, heardChars: interrupted.heardChars, of: cutTurn.text.length } } : {}), ...(Number.isFinite(latency) && latency >= 0 ? { previousReplyLatencyMs: Math.round(latency) } : {}) } } as never } : {}),
+      ...(interrupted || (Number.isFinite(latency) && latency >= 0) || transcript ? { decision: { ...(transcript ? { transcript } : {}), ...(!(interrupted || (Number.isFinite(latency) && latency >= 0)) ? {} : { voice: { ...(interrupted && cutTurn ? { interrupted: { seq: cutTurn.seq, heardChars: interrupted.heardChars, of: cutTurn.text.length } } : {}), ...(Number.isFinite(latency) && latency >= 0 ? { previousReplyLatencyMs: Math.round(latency) } : {}) } }) } as never } : {}),
     });
   }
   const mod: InterviewTurnRecord = { seq: state.seq, speaker: "moderator", text: spokenFirst ? `${spokenFirst} ${reply.say}` : reply.say, language: session.language, decision: { ...reply.decision, stimuli: reply.stimuli.map((s) => s.name) } as never, offsetMs: offset };
@@ -337,7 +385,7 @@ export async function turn(deps: Deps, body: TurnBody, opts: { onSay?: SayStream
   if (v === null) {
     const fresh = await deps.store.sessionByHash(await deps.hash(body.sessionToken));
     const turns = await deps.store.turns(session.id);
-    return { interview: view(plan, study, fresh ?? session, turns, silence), added: turns.filter((t) => t.seq > after).map((t) => turnView(plan, t)), replayed: true };
+    return { interview: view(plan, study, fresh ?? session, turns, silence), added: turns.filter((t) => t.seq > after).map((t) => turnView(plan, t, showsEnglish(study))), replayed: true };
   }
   const after2: SessionRec = { ...session, state, status, version: v, flags: state.flags };
   if (observerQuestion) {
@@ -379,6 +427,41 @@ export async function listen(deps: Deps, body: { sessionToken: string; answer?: 
     if ("failed" in r) return { state: "unclear", source: "rules" };
     return { state: readListen(r.value), source: "model" };
   } catch { return { state: "unclear", source: "rules" }; }
+}
+
+/** how long a turn waits for the English reading before recording it as not made (the answer is never held back for it) */
+const ENGLISH_BUDGET_MS = 9000;
+/** the model's English reading of an answer: the words, or null when none could be made; never throws */
+async function englishReading(deps: Deps, study: StudyRec, session: SessionRec, text: string, language: string): Promise<{ english: string | null; costUsd: number }> {
+  if (!deps.model || session.state.modelOff) return { english: null, costUsd: 0 };
+  const call = (async () => {
+    try {
+      const r = await deps.model!(englishRequest(text, language), { session, study, fake: () => ({ english: `[English] ${text}` }) });
+      if ("failed" in r) return { english: null, costUsd: 0 };
+      return { english: readEnglish(r.value), costUsd: Math.max(0, Number(r.costUsd) || 0) };
+    } catch { return { english: null, costUsd: 0 }; }
+  })();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const late = new Promise<{ english: null; costUsd: number }>((res) => { timer = setTimeout(() => res({ english: null, costUsd: 0 }), ENGLISH_BUDGET_MS); });
+  try { return await Promise.race([call, late]); } finally { if (timer) clearTimeout(timer); }
+}
+
+/**
+ * POST /api/ai-interview/translate — the PROVISIONAL English reading of a piece of speech the page is still holding
+ * (2027-01-01), so the respondent sees it beside their words while they talk. Nothing is written: the reading that
+ * is kept is made from the whole answer when the turn is recorded. Refused when the study does not show it.
+ */
+export async function provisionalEnglish(deps: Deps, body: { sessionToken: string; text?: unknown; language?: unknown }): Promise<{ status: "ok" | "not_needed" | "unavailable"; english?: string }> {
+  const { session, study } = await sessionOf(deps, body.sessionToken);
+  if (session.status !== "in_progress") throw new AiInterviewError("This interview has finished.", 409, "finished");
+  if (!showsEnglish(study)) throw new AiInterviewError("This study does not show an English reading.", 409, "english_off");
+  const text = String(body.text ?? "").slice(0, 4000).trim();
+  const language = languageTag(body.language) || shortLanguage(session.language);
+  if (!text || !needsEnglish(text, language)) return { status: "not_needed" };
+  const plan = planFor(study, session.language);
+  if (session.state.costUsd >= plan.costCapUsd * 0.9) return { status: "unavailable" };
+  const out = await englishReading(deps, study, session, text, language);
+  return out.english ? { status: "ok", english: out.english } : { status: "unavailable" };
 }
 
 export async function toQual(deps: Deps, plan: ModeratorPlan, study: StudyRec, session: SessionRec, turns: InterviewTurnRecord[]) {

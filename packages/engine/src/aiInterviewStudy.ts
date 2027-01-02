@@ -1,5 +1,6 @@
 import type { AiModeration, AiScreenerQuestion, AiStimulus, QualStudy } from "@rescript/schema";
 import { dictationAllowed, interviewFormatOf } from "@rescript/schema";
+import { transcriptInfoOf } from "./aiInterviewTranscript.js";
 import { buildModeratorPlan, moderationOf, type DecisionRecord, type ModeratorFlag, type ModeratorPlan } from "./aiModerator.js";
 
 /**
@@ -94,6 +95,12 @@ export interface PublicStudyView {
   format?: "voice" | "chat" | "hybrid";
   dictation?: boolean;
   patience?: "quick" | "balanced" | "patient";
+  /** 2027-01-01: the study's shortest pause before an answer is taken as finished (ms), when it set one */
+  minPauseMs?: number;
+  /** 2027-01-01: is an English reading made of answers in another language, and does the respondent see it */
+  english?: "live" | "record" | "off";
+  /** 2027-01-01: what the speech-to-text service is told to expect unless the respondent says otherwise */
+  spokenLanguage?: "interview" | "detect";
   /** 2026-11-08: from the approved research brief — why the research is done and why this respondent was invited */
   purpose?: string;
   invitedBecause?: string;
@@ -118,6 +125,9 @@ export function publicStudyView(study: QualStudy, opts: { title?: string } = {})
     format: interviewFormatOf(cfg),
     dictation: dictationAllowed(cfg),
     patience: cfg.patience ?? "balanced",
+    ...(cfg.minPauseSeconds ? { minPauseMs: Math.round(cfg.minPauseSeconds * 1000) } : {}),
+    english: cfg.englishTranslation ?? "live",
+    spokenLanguage: cfg.spokenLanguage ?? "interview",
     ...(study.brief?.purpose ? { purpose: study.brief.purpose } : {}),
     ...(study.brief?.invitedBecause ? { invitedBecause: study.brief.invitedBecause } : {}),
   };
@@ -209,7 +219,7 @@ export interface QualTranscriptShape {
   segments: { id: string; index: number; speaker: string; start: number; end?: number; text: string }[];
   speakers: Record<string, { role: "moderator" | "participant"; group?: string }>;
   char_count: number;
-  meta: { warnings: string[]; origin: "ai_interview"; studyId: string; interviewId: string; mode: string; participant: string; segment: string | null; translations: Record<string, string>; media: Record<string, { audio?: string; video?: string }>; flags: ModeratorFlag[]; turns: number; durationSeconds: number; moderator: string; covered: string[] };
+  meta: { warnings: string[]; origin: "ai_interview"; studyId: string; interviewId: string; mode: string; participant: string; segment: string | null; translations: Record<string, string>; media: Record<string, { audio?: string; video?: string }>; flags: ModeratorFlag[]; turns: number; durationSeconds: number; moderator: string; covered: string[]; /** 2027-01-01: the English reading of a segment, and the language its words are in, when the interview recorded them */ english?: Record<string, string>; spoken?: Record<string, string> };
 }
 
 /**
@@ -221,10 +231,15 @@ export function transcriptForQual(turns: readonly InterviewTurnRecord[], o: { st
   const ordered = [...turns].sort((a, b) => a.seq - b.seq).filter((t) => t.text.trim());
   const MOD = "Moderator";
   const translations: Record<string, string> = {};
+  const english: Record<string, string> = {};
+  const spoken: Record<string, string> = {};
   const media: Record<string, { audio?: string; video?: string }> = {};
   const segments = ordered.map((t, i) => {
     const id = `t${i + 1}`;
     if (t.translation) translations[id] = t.translation;
+    const info = t.speaker === "participant" ? transcriptInfoOf(t.decision) : null;
+    if (info?.english) english[id] = info.english;
+    if (info?.language) spoken[id] = info.language;
     if (t.audioMediaId || t.videoMediaId) media[id] = { ...(t.audioMediaId ? { audio: t.audioMediaId } : {}), ...(t.videoMediaId ? { video: t.videoMediaId } : {}) };
     const start = Math.round(t.offsetMs / 100) / 10;
     return { id, index: i, speaker: t.speaker === "moderator" ? MOD : o.participantLabel, start, ...(t.durationMs ? { end: Math.round((t.offsetMs + t.durationMs) / 100) / 10 } : {}), text: t.text.trim() };
@@ -232,6 +247,7 @@ export function transcriptForQual(turns: readonly InterviewTurnRecord[], o: { st
   const last = ordered[ordered.length - 1];
   const warnings = [
     "AI-moderated interview: the moderator's turns were written by an AI following the guide.",
+    ...(Object.keys(english).length && !Object.keys(translations).length ? ["Some answers were given in another language: the segments are the participant's own words; an English reading is kept beside them and is not the transcript."] : []),
     ...(Object.keys(translations).length ? ["The participant answered in another language: their own words are the segments; translations are kept beside them."] : []),
     ...(o.flags.filter((f) => f.severity !== "info").map((f) => `Flag — ${f.kind.replace("_", " ")}: ${f.note}`)),
   ];
@@ -243,7 +259,7 @@ export function transcriptForQual(turns: readonly InterviewTurnRecord[], o: { st
     segments,
     speakers: { [MOD]: { role: "moderator" }, [o.participantLabel]: { role: "participant", ...(o.segment ? { group: o.segment } : {}) } },
     char_count: segments.reduce((n, s) => n + s.text.length, 0),
-    meta: { warnings, origin: "ai_interview", studyId: o.studyId, interviewId: o.interviewId, mode: o.mode, participant: o.participantLabel, segment: o.segment, translations, media, flags: o.flags, turns: ordered.length, durationSeconds: last ? Math.round((last.offsetMs + (last.durationMs ?? 0)) / 1000) : 0, moderator: o.moderatorName, covered: o.covered },
+    meta: { warnings, origin: "ai_interview", studyId: o.studyId, interviewId: o.interviewId, mode: o.mode, participant: o.participantLabel, segment: o.segment, translations, ...(Object.keys(english).length ? { english } : {}), ...(Object.keys(spoken).length ? { spoken } : {}), media, flags: o.flags, turns: ordered.length, durationSeconds: last ? Math.round((last.offsetMs + (last.durationMs ?? 0)) / 1000) : 0, moderator: o.moderatorName, covered: o.covered },
   };
 }
 

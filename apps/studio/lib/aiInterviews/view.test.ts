@@ -82,3 +82,34 @@ test("a transcript written by an AI interview reads as one in the workspace, wit
   assert.equal(ws.transcripts[0].source, "ai_interview");
   assert.deepEqual(ws.transcripts[0].segments.map((s) => [s.role, s.group ?? null]), [["moderator", null], ["participant", "Payers"]]);
 });
+
+/* ------------------------------------------------------------ 2027-01-01: two transcripts of one answer */
+
+test("a turn's English reading is redacted exactly as its words are — in the view and in the raw decision that travels with it", async () => {
+  const { transcriptCsv } = await import("./view.ts");
+  const row = (over: Partial<TurnRow>): TurnRow => ({ seq: 1, speaker: "participant", text: "", original_text: null, translation: null, language: null, offset_ms: 0, duration_ms: null, decision: null, audio_media_id: null, video_media_id: null, ...over } as TurnRow);
+  const turns: TurnRow[] = [
+    row({ seq: 1, speaker: "moderator", text: "Why did you change your bank?", decision: { intent: "ask" } }),
+    row({ seq: 2, text: "मैं Anna Smith हूँ, मेल anna@example.com पर भेजें", language: "hi", offset_ms: 65_000, audio_media_id: "m1",
+      decision: { transcript: { source: "speech", language: "hi", languageFrom: "detected", english: "I am Anna Smith, mail me at anna@example.com", englishStatus: "final", unreadPieces: 1 } } }),
+    row({ seq: 3, text: "=SUM(A1:A9) was my old balance", offset_ms: 90_000, translation: "ignored: the guide is not English", decision: null }),
+  ];
+  const red = turnsView(turns, { pii: false, names: ["Anna Smith"] });
+  assert.ok(red[1].transcript && !/anna@example\.com|Anna Smith/.test(red[1].transcript.english ?? ""), "the English is redacted");
+  assert.ok(!/anna@example\.com|Anna Smith/.test(JSON.stringify(red[1].decision)), "and no unredacted copy leaves in the decision");
+  assert.equal(red[1].transcript!.language, "hi"); assert.equal(red[1].transcript!.unreadPieces, 1);
+  assert.equal(red[0].transcript, null); assert.equal(red[2].transcript, null, "a turn recorded before has no record, and none is invented");
+  const full = turnsView(turns, { pii: true });
+  assert.equal(full[1].transcript!.english, "I am Anna Smith, mail me at anna@example.com");
+
+  const csv = transcriptCsv(full, { participant: "P1", guideLanguage: "hi" });
+  assert.ok(csv.startsWith("\uFEFF"), "a byte-order mark so Excel reads Devanagari");
+  const lines = csv.slice(1).trim().split("\r\n");
+  assert.equal(lines.length, 4);
+  assert.match(lines[0], /^time,speaker,language,language known from,words \(original\),English,English status/);
+  assert.match(lines[2], /^00:01:05,P1,hi,detected,"मैं Anna Smith हूँ, मेल anna@example\.com पर भेजें","I am Anna Smith, mail me at anna@example\.com",translated,speech,,,1,yes,$/);
+  assert.ok(lines[3].includes("\t=SUM(A1:A9)"), "a respondent's words cannot run as a spreadsheet formula");
+  assert.ok(!lines[3].includes("ignored"), "a translation into a non-English guide is not passed off as English");
+  const legacy = transcriptCsv(turnsView([row({ seq: 1, text: "नमस्ते", translation: "Hello" })], { pii: true }), { participant: "P1", guideLanguage: "en" });
+  assert.match(legacy, /नमस्ते,Hello,earlier translation/);
+});
