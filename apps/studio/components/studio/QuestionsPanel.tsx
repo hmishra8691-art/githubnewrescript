@@ -792,9 +792,25 @@ function ColumnEditor({ q, onChange, allowedTypes }: {
               onChange={(label) => set(i, { label })} />
             {/* one allowed type is not a choice — say what it is instead of
                 offering a dropdown that can only be re-picked */}
-            {types.length === 1 ? (
+            {/*
+              * THE COLUMN'S OWN TYPE, ALWAYS (2027-01-01). With one allowed type this printed `types[0]` — what the
+              * GRID allows — whatever the column actually was, so a Numeric Matrix whose first column was a row of
+              * radio buttons said "numeric" here while the respondent saw a single-select grid. A column whose type
+              * the grid does not allow is now shown as what it is, marked, with the way to correct it beside it.
+              */}
+            {types.length === 1 && c.responseType === types[0] ? (
               <span className="chip" data-testid="column-type-fixed" style={{ width: 140, justifyContent: "center" }}>
                 {types[0]}
+              </span>
+            ) : !types.includes(c.responseType as (typeof types)[number]) ? (
+              <span className="row" style={{ gap: 6 }}>
+                <span className="chip warn" data-testid="column-type-mismatch" title={`This grid takes ${types.join(" / ")} columns; this one is ${c.responseType}.`} style={{ justifyContent: "center" }}>
+                  {c.responseType} — not a {types.join(" / ")} column
+                </span>
+                <button className="btn small" data-testid="column-type-fix"
+                  onClick={() => set(i, { ...withTypeDefaults(c, types[0] as ResponseType), ...(["single", "multi", "dropdown", "multi_dropdown"].includes(types[0]) ? {} : { options: [] }) })}>
+                  Make it {types[0]}
+                </button>
               </span>
             ) : (
               <select className="select" style={{ width: 140 }} value={c.responseType} data-testid="column-type"

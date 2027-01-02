@@ -1,4 +1,5 @@
 import type { AnalysisPlan, PlannedTest, Question, SurveyDefinition } from "@rescript/schema";
+import { gridScaleOptions } from "./gridAxes.js";
 import { expectedSample, isCategorical, isScaleLike, measurementOf } from "./analysisFramework.js";
 import { structuredHypotheses, type StructuredHypothesis } from "./hypotheses.js";
 import { rowColumn } from "./derivedNames.js";
@@ -67,7 +68,7 @@ export function itemVariables(def: SurveyDefinition, q: Question): string[] {
 }
 /** the number of answer categories an item has (a grid row reads its columns' scale) */
 function categoriesOf(q: Question): number {
-  if (GRID.has(q.type)) return (q.columns?.[0]?.options?.length ? q.columns[0].options : q.options)?.length ?? 0;
+  if (GRID.has(q.type)) return gridScaleOptions(q).length;
   return q.options?.length ?? 0;
 }
 

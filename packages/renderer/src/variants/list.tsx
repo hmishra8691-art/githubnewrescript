@@ -266,7 +266,7 @@ export function Spreadsheet(p: QRProps) {
   });
   const [removed, setRemoved] = React.useState<Set<string>>(() => new Set());
   const rows = allRows.slice(0, addable ? shown : allRows.length).filter((r) => !removed.has(String(r.code)) || filledRow(String(r.code)));
-  const columns = view.columns.length ? view.columns : fallbackSheetColumns(p);
+  const columns = (p.q.columns ?? []).length ? view.columns : fallbackSheetColumns(p);   // stand-ins only for a sheet that HAS no columns (see SumMatrix)
   const cells = (p.value ?? {}) as Record<string, Record<string, unknown>>;
   const wrap = React.useRef<HTMLDivElement>(null);
 

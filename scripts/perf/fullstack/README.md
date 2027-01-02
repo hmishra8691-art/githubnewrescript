@@ -36,3 +36,6 @@ Results of 30 December 2026: `docs/LOAD-TEST-2026-12-30.md`.
   and forward, the end page; then the stored answers are read back. Creates its own workspace on each run.
 - `asset-upload-e2e.mjs` — an image into the Studio's library through the real routes and the Assets panel
   (Studio on :3000, `seed.json` from `seed.mjs`).
+- `grid-respondent-e2e.mjs` — six grids with labels of their own (two made by the type picker's function out of
+  other types) answered through a live link on a 1280 px screen and a 390 px touch screen; then the stored answers,
+  the data dictionary, the SPSS variable types and the CSV are read. Runtime on :3001 (any storage).

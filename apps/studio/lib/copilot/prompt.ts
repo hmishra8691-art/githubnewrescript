@@ -539,6 +539,8 @@ export function copilotUserPrompt(input: {
   deterministicFindings?: string[];
   /** 2027-01-01: the computed phone-and-upload facts for this survey (mobileGuide.mobileBlock) — sent when the request is about phones or uploads */
   mobile?: string;
+  /** 2027-01-01: the engine's check of every question's type, columns and labels (integrityGuide.integrityBlock) — sent when the request is about a grid's labels or a question's type */
+  integrity?: string;
   selected?: string | null;
   /** S2b: the selected question's variant id — an interactive variant sends the variant catalogue guide */
   selectedVariant?: string | null;
@@ -610,6 +612,7 @@ export function copilotUserPrompt(input: {
   if (input.research) parts.push(`RESEARCH MATERIAL (only the passages this request needs; cite by id):\n${input.research}`);
   if (input.deterministicFindings?.length) parts.push(`THE ENGINE'S OWN CHECKS ALREADY FOUND (do not repeat these; add what only a reader of meaning would find — research alignment, hypothesis coverage, wording, bias, sequencing, analysis limits):\n${input.deterministicFindings.map((f) => `- ${f}`).join("\n")}`);
   if (input.mobile) parts.push(input.mobile);
+  if (input.integrity) parts.push(input.integrity);
   if (input.selected) parts.push(`Selected in the Studio: ${input.selected}`);
   /* the plan stage writes no actions: the action guides (up to ~40k characters for a brief that names everything) are for the items, not the plan */
   if (!input.planOnly) {

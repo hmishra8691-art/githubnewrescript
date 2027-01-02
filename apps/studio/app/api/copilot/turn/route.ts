@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { surveyDb } from "@/lib/db";
 import { mobileBlock, mobileIntent, uploadHealthOf, type UploadHealth } from "@/lib/copilot/mobileGuide";
+import { integrityBlock, integrityIntent } from "@/lib/copilot/integrityGuide";
 import { createHash } from "node:crypto";
 import { SurveyDefinition } from "@rescript/schema";
 import { aiConfigured, aiProviderName, completeJson, embedTexts, aiEmbeddingsModelName, isAiReplyError, isProviderError, capacityNotice, ProviderError, type ProviderErrorKind, type ProviderEvent } from "@rescript/ai";
@@ -457,12 +458,15 @@ async function turn(req: NextRequest, authed: Awaited<ReturnType<typeof requireU
     }
     mobile = mobileBlock(def, health);
   }
+  /* the same for a request about a grid's labels or a question's type: the engine's own check, not the model's reading */
+  const integrity = integrityIntent(message) ? integrityBlock(def) : undefined;
   /* the prompt in full, and — for the rare provider that says it is too long for the model's context window — in compact form: no research passages, no memory of earlier turns. `planOnly`: the plan stage's, without the action guides */
   const promptFor = (compact: boolean, planOnly = false, guides?: GuideFlags) => copilotUserPrompt({
     message, outline, surveyLanguage: surveyLanguageOf(def), mode,
     memory: compact ? undefined : sanitizeMemory(body.memory), research: compact ? undefined : research || undefined,
     deterministicFindings: deterministic?.findings.slice(0, 40).map((f) => `${f.severity}: ${f.message}`),
     ...(mobile ? { mobile } : {}),
+    ...(integrity ? { integrity } : {}),
     selected: selectedId ? def.questions.find((q) => q.id === selectedId)?.code ?? null : null,
     /* S2b: the selected question's variant — an interactive one sends the variant catalogue guide */
     selectedVariant: selectedId ? def.questions.find((q) => q.id === selectedId)?.variant ?? null : null,

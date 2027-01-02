@@ -1,4 +1,5 @@
 import { fixedAlternativesOf } from "./conjointFixed.js";
+import { gridScaleOptions } from "./gridAxes.js";
 import { kitColumns } from "./componentKit.js";
 import { isVideoRecording } from "./videoRecording.js";
 import { maxdiffOptOutsOf, MAXDIFF_OPT_OUT_MEANING } from "./maxdiffOptOut.js";
@@ -265,7 +266,8 @@ export function questionVariables(
     }
     case "matrix_single":
     case "matrix_dropdown": {
-      const colOpts = q.columns[0]?.options?.length ? q.columns[0].options : q.options;
+      /* the one rule (gridAxes.gridScaleOptions): `options` is the scale; a first column's list only when there are none */
+      const colOpts = gridScaleOptions(q);
       const labels: Record<string, string> = {};
       for (const o of colOpts) labels[String(o.code)] = valueLabel(o.label);
       const scaleValues = exportValuesOf(colOpts);
@@ -290,7 +292,8 @@ export function questionVariables(
       break;
     }
     case "matrix_multi": {
-      const colOpts = q.columns[0]?.options?.length ? q.columns[0].options : q.options;
+      /* the one rule (gridAxes.gridScaleOptions): `options` is the scale; a first column's list only when there are none */
+      const colOpts = gridScaleOptions(q);
       for (const row of rows) {
         for (const opt of colOpts) {
           push({

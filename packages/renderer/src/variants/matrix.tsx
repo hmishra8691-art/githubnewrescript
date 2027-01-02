@@ -136,7 +136,9 @@ export function fallbackSumColumns(p: QRProps): QuestionColumn[] {
 export function SumMatrix(p: QRProps) {
   const view = effectiveQuestion(p.q, ctxOf(p));
   const rows = view.rows;
-  const columns = view.columns.length ? view.columns : fallbackSumColumns(p);
+  /* the stand-in columns are for a grid that HAS none; a grid whose own columns are all hidden by logic shows none,
+     not "Column 1 · Column 2 · Column 3" in their place (2027-01-01) */
+  const columns = (p.q.columns ?? []).length ? view.columns : fallbackSumColumns(p);
   const cells = (p.value ?? {}) as Record<string, Record<string, unknown>>;
   const target = p.q.settings.sumTarget ?? 100;
   const unit = p.q.settings.sumUnit ?? "";

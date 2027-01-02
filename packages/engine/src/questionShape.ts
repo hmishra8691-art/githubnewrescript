@@ -43,7 +43,7 @@
  * below is generous rather than minimal.
  */
 
-import type { Question, ResponseModel, QuestionVariantDef } from "@rescript/schema";
+import type { Question, Option, ResponseModel, QuestionVariantDef } from "@rescript/schema";
 import {
   effectiveResponseModel, responseModelOf, allowedValidationKinds,
   resolveVariant, variantForLegacyType,
@@ -396,6 +396,8 @@ interface ResolvedTarget {
   responseModel?: ResponseModel;
   /** the variant was guessed for a question that had none — see below */
   invented: boolean;
+  /** nobody named the variant and the current one does not fit: it is the base type's default, a guess about the TARGET */
+  guessed: boolean;
 }
 
 function resolveTarget(
@@ -431,6 +433,7 @@ function resolveTarget(
      * the wrong one would delete a `maxSelections` the question is using.
      */
     invented: !exact && !kept && !from.variant,
+    guessed: !exact && !kept,
     /* an explicitly passed list still wins: a caller describing a variant this
        registry has never heard of knows more about it than the registry does */
     capabilities: ("capabilities" in to && to.capabilities) || variant?.capabilities,
@@ -475,6 +478,75 @@ function scaleAsColumn(q: Question, model: ResponseModel): any {
     options: (q.options ?? []).map((o) => ({ ...o })),
     validation: [],
   };
+}
+
+/* ------------------------------------------------ a scale and the columns of a grid */
+
+/** column types whose cells are a choice from a list — the only ones that can hold a scale as their options */
+const CHOICE_COLUMN_TYPES = ["single", "multi", "dropdown", "multi_dropdown"] as const;
+const isChoiceColumnType = (t: unknown): boolean => (CHOICE_COLUMN_TYPES as readonly string[]).includes(String(t));
+/** what a multi-answer scale would rather be, then what a single-answer one would */
+const CHOICE_PREFERENCE: Record<"one" | "many", readonly string[]> = {
+  one: ["single", "dropdown", "multi", "multi_dropdown"],
+  many: ["multi", "multi_dropdown", "single", "dropdown"],
+};
+const plainText = (s: unknown): string => String(s ?? "").replace(/<[^>]*>/g, "").trim();
+
+/**
+ * A SCALE BECOMING THE COLUMNS OF A CELL GRID — WHICH COLUMNS DEPENDS ON THE GRID (2027-01-01).
+ *
+ * This used to be one rule for every target: the whole scale became ONE column of type "single". Right for a
+ * grid that may hold a choice column. For a Numeric Matrix it produced a numeric grid whose first column was a
+ * row of radio buttons — seven of them in production drafts on the day this was written — under a column-type
+ * chip in the Studio that said "numeric", because the chip printed the one type the grid allows rather than the
+ * type the column had.
+ *
+ * So the target's `columnTypes` decides:
+ *   · it allows a choice type (or allows everything)  → one column of that type holding the scale, as before;
+ *   · it allows only value types (numeric, text, …)   → EACH SCALE POINT BECOMES A COLUMN of that type, under
+ *     its own label: "Terrible … Superb" rated per brand becomes a number per brand under the same five headings.
+ */
+function scaleAsColumns(q: Question, fromModel: ResponseModel, allowed: readonly string[] | undefined, fromType: string): { columns: any[]; said: string } {
+  const options = (q.options ?? []) as Option[];
+  const n = options.length;
+  /* the type the question HAD: `q.type` is already the target's by the time this runs */
+  const many = fromType === "matrix_multi" || fromType === "multi_select" || fromType === "multi_dropdown";
+  const choice = !allowed?.length ? scaleAsColumn(q, fromModel).responseType : CHOICE_PREFERENCE[many ? "many" : "one"].find((t) => allowed.includes(t));
+  if (choice) {
+    return { columns: [{ ...scaleAsColumn(q, fromModel), responseType: choice }], said: `the ${n}-point scale became one column holding the same ${n} points` };
+  }
+  const type = allowed![0]!;
+  const stem = q.variableName || q.code || "C";
+  const seen = new Set<string>();
+  const columns = options.map((o, i) => {
+    let id = `c_${String(o.code).replace(/[^A-Za-z0-9_]/g, "_") || i + 1}`;
+    while (seen.has(id)) id = `${id}_${i + 1}`;
+    seen.add(id);
+    return { id, label: o.label, responseType: type, variableStem: `${stem}_C${i + 1}`, options: [], validation: [], readOnly: false };
+  });
+  return { columns, said: `the ${n} scale points became ${n} ${type} columns with the same labels (a ${type} grid has no choice column to hold a scale)` };
+}
+
+/**
+ * Columns a cell grid already has, made to fit the types the target grid allows. A Dropdown Matrix changed to a
+ * Numeric Matrix kept its dropdown column, and the respondent met a dropdown in a numeric grid. The column stays —
+ * its label, id and variable stem are the author's — and takes the grid's type; what only the old type could read
+ * (a choice list on a number column, a range on a text column) goes with it, and is reported.
+ */
+function conformColumns(columns: any[], allowed: readonly string[] | undefined): { columns: any[]; said: string[] } {
+  if (!allowed?.length) return { columns, said: [] };
+  const said: string[] = [];
+  const next = columns.map((c) => {
+    if (allowed.includes(String(c.responseType))) return c;
+    const to = (isChoiceColumnType(c.responseType) && allowed.find(isChoiceColumnType)) || allowed[0]!;
+    const out: any = { ...c, responseType: to };
+    const lost: string[] = [];
+    if (!isChoiceColumnType(to) && (c.options?.length ?? 0) > 0) { lost.push(`its ${c.options.length} choices`); out.options = []; }
+    if (to !== "numeric" && to !== "slider") for (const k of ["min", "max", "step"]) if (out[k] != null) { lost.push(k); delete out[k]; }
+    said.push(`column “${plainText(c.label) || c.id}” was ${c.responseType} and is now ${to}${lost.length ? ` (removed: ${lost.join(", ")})` : ""}`);
+    return out;
+  });
+  return { columns: next, said };
 }
 
 /**
@@ -545,35 +617,53 @@ export function migrateQuestionType(
   const moved = new Map<QuestionAxis, QuestionAxis>();
   const spent = new Set<QuestionAxis>();
 
+  /*
+   * A SINGLE- OR MULTI-SELECT GRID KEEPS ITS SCALE IN `options`, AND NOWHERE ELSE (2027-01-01).
+   *
+   * `per_row` lists `columns` among its axes because three legacy grid types read a column's label. The loop below
+   * therefore treated "columns" as wanted by EVERY per-row grid, and a choice question changed into a Single-Select
+   * Matrix had its options moved into a hidden column of type "single" and `options` emptied. The author then
+   * typed the scale they wanted into the option editor; the respondent's grid read `columns[0].options` first and
+   * drew the three starter options ("Option 1 … Option 3") instead. 46 grids in production drafts were in that
+   * state. For these grids the scale stays where every reader but one already looked for it.
+   */
+  const categoricalTarget = toModel === "per_row" && (target.baseType === "matrix_single" || target.baseType === "matrix_multi");
+  /*
+   * A BARE "composite" IS NOT A NUMERIC MATRIX. The registry's default variant for the base type `composite` is
+   * Numeric Matrix, so every caller that changed a type without naming a variant — and the clean-up button, on a
+   * cell grid written before variants existed — stamped "Numeric Matrix" on a grid whatever its columns were: the
+   * other road to a numeric grid with a single-select column. When the variant is only the base type's default,
+   * the columns are not judged against it, and the variant is chosen from the columns once they are settled.
+   */
+  const variantFromColumns = toModel === "cells" && target.guessed && target.baseType === "composite";
+  const allowedColumns = toModel === "cells" && !variantFromColumns ? target.variant?.columnTypes : undefined;
+
   for (const axis of wanted) {
+    if (axis === "columns" && categoricalTarget) continue;   // folded into the scale after the loop
     /*
-     * The scale of a per-row grid IS the one column a cell grid needs, so it
-     * becomes one — but only when the question has no columns of its own.
-     * A per-row grid that already keeps its scale on `columns[0].options`
-     * simply keeps that column.
+     * The scale of a per-row grid becomes the column(s) of a cell grid — but
+     * only when the question has no columns of its own.
      */
     if (axis === "columns" && toModel !== fromModel && !has("columns") && fromModel === "per_row"
       && present.includes("options") && !spent.has("options")) {
       spent.add("options");
       moved.set("options", "columns");
-      const n = (q.options ?? []).length;
-      q.columns = [scaleAsColumn(q, fromModel)] as any;
+      const made = scaleAsColumns(q, fromModel, allowedColumns, input.type);
+      q.columns = made.columns as any;
       q.options = [];
-      add("transformed", "columns",
-        `the ${n}-point scale became one column holding the same ${n} points`);
+      add("transformed", "columns", made.said);
       continue;
     }
     if (fromSpec.axes.includes(axis)) { if (has(axis)) kept.push(AXIS_LABEL[axis]); continue; }
 
-    /* the matrix scale ⇄ the one column of a cell grid */
+    /* the matrix scale ⇄ the column(s) of a cell grid */
     if (axis === "columns" && present.includes("options") && !spent.has("options")) {
       spent.add("options");
       moved.set("options", "columns");
-      const n = (q.options ?? []).length;
-      q.columns = [scaleAsColumn(q, fromModel)] as any;
+      const made = scaleAsColumns(q, fromModel, allowedColumns, input.type);
+      q.columns = made.columns as any;
       q.options = [];
-      add("transformed", "columns",
-        `the ${n}-point scale became one column holding the same ${n} points`);
+      add("transformed", "columns", made.said);
       continue;
     }
     if (axis === "options" && present.includes("columns") && !spent.has("columns")) {
@@ -599,6 +689,56 @@ export function migrateQuestionType(
     (q as any)[donor] = [];
     add("transformed", axis,
       `${items.length} ${label(donor)} became ${items.length} ${label(axis)} — the codes and labels are unchanged`);
+  }
+
+  /* the columns a single- / multi-select grid arrives with are its scale, or nothing */
+  if (categoricalTarget && ((q.columns as any[] | undefined)?.length ?? 0) > 0) {
+    const cols = q.columns as any[];
+    if (!(q.options ?? []).length) {
+      const only = cols.length === 1 && cols[0].options?.length ? cols[0] : null;
+      if (only) {
+        q.options = only.options.map((o: any) => ({ ...o }));
+        add("transformed", "options", `the single column's ${only.options.length} points became the shared scale`);
+      } else {
+        /* several columns, or one with no list: their LABELS are what the author configured across the top */
+        q.options = cols.map((c, i) => ({ code: i + 1, label: c.label, flags: [] })) as any;
+        add("transformed", "options", `${cols.length} column${cols.length === 1 ? "" : "s"} became ${cols.length} scale point${cols.length === 1 ? "" : "s"} with the same label${cols.length === 1 ? "" : "s"} (their cell types, ranges and validation do not apply to a choice grid)`);
+      }
+      moved.set("columns", "options");
+    } else {
+      add("removed", "columns", `${cols.length} column${cols.length === 1 ? "" : "s"} — this grid's scale is its ${q.options!.length} options`);
+    }
+    q.columns = [];
+  }
+  /* a rating per row (stars, a slider with a short whole-number range) becoming a choice per row: the range IS the scale */
+  if (categoricalTarget && !(q.options ?? []).length && !q.carryForward) {
+    const lo = Number(input.settings?.minValue), hi = Number(input.settings?.maxValue), step = Number(input.settings?.step ?? 1) || 1;
+    if (input.settings?.minValue != null && input.settings?.maxValue != null && Number.isInteger(lo) && Number.isInteger(hi) && Number.isInteger(step) && hi > lo && (hi - lo) / step <= 20) {
+      const values: number[] = []; for (let v = lo; v <= hi; v += step) values.push(v);
+      q.options = values.map((v) => ({ code: v, label: String(v), flags: [] })) as any;
+      add("transformed", "options", `the range ${lo}–${hi} became a ${values.length}-point scale (${values[0]} … ${values[values.length - 1]})`);
+    }
+  }
+  /* a cell grid's columns take the types the grid allows */
+  if (toModel === "cells" && ((q.columns as any[] | undefined)?.length ?? 0) > 0) {
+    const fit = conformColumns(q.columns as any[], allowedColumns);
+    q.columns = fit.columns as any;
+    for (const line of fit.said) add("transformed", "columns", line);
+  }
+  /* one value per row (a slider or star grid, a legacy numeric / text grid) becoming a cell grid: that value is its one column */
+  if (toModel === "cells" && !((q.columns as any[] | undefined)?.length) && fromModel === "per_row" && (input.type === "matrix_numeric" || input.type === "matrix_text")) {
+    const wanted = input.type === "matrix_numeric" ? "numeric" : "text";
+    const type = !allowedColumns?.length || allowedColumns.includes(wanted) ? wanted : allowedColumns[0]!;
+    const lo = input.settings?.minValue, hi = input.settings?.maxValue;
+    q.columns = [{ id: "c1", label: type === "numeric" ? "Value" : "Answer", responseType: type, variableStem: `${q.variableName || q.code || "C"}_C1`, options: [], validation: [], readOnly: false,
+      ...(type === "numeric" && typeof lo === "number" ? { min: lo } : {}), ...(type === "numeric" && typeof hi === "number" ? { max: hi } : {}) }] as any;
+    add("transformed", "columns", `the one value per row became one ${type} column${type === "numeric" && typeof lo === "number" && typeof hi === "number" ? ` (${lo}–${hi})` : ""}`);
+  }
+  if (variantFromColumns) {
+    const types = new Set(((q.columns as any[] | undefined) ?? []).map((c) => String(c.responseType)));
+    const all = (...ok: string[]) => types.size > 0 && [...types].every((t) => ok.includes(t));
+    const id = all("numeric") ? "matrix.numeric" : all("text", "longtext") ? "matrix.text" : all("dropdown", "multi_dropdown") ? "matrix.dropdown" : types.size ? "matrix.mixed" : (input.variant && resolveVariant(input.variant)?.baseType === "composite" ? input.variant : "matrix.numeric");
+    if (resolveVariant(id)) q.variant = id;
   }
 
   for (const axis of QUESTION_AXES) {

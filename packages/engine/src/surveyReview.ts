@@ -1,4 +1,5 @@
 import type { Question, SurveyDefinition } from "@rescript/schema";
+import { surveyIntegrity } from "./questionIntegrity.js";
 import { looksLikeOtherSpecify } from "./otherSpecify.js";
 import { runQualityCheck } from "./qualityCheck.js";
 import { diagnoseQuestion } from "./diagnose.js";
@@ -129,6 +130,12 @@ export function reviewSurvey(def: SurveyDefinition): SurveyReview {
     if (html.filter((i) => i.blocking).length) add({ severity: "critical", category: "localization", message: `${rep.name}: ${html.filter((i) => i.blocking).length} translation${html.filter((i) => i.blocking).length === 1 ? " has" : "s have"} unbalanced HTML.`, questionIds: ids(html) });
     if (same.length) add({ severity: "suggestion", category: "localization", message: `${rep.name}: ${same.length} translation${same.length === 1 ? " is" : "s are"} identical to the source — still in the original language?`, questionIds: ids(same) });
     if (incons.length) add({ severity: "suggestion", category: "localization", message: `${rep.name}: ${incons.map((i) => i.message).slice(0, 3).join(" ")}${incons.length > 3 ? ` (+${incons.length - 3} more)` : ""}`, questionIds: ids(incons), suggestion: "Add the term to the glossary so every occurrence uses one wording." });
+  }
+
+  /* ---------------------------------------------------------- is each question what it says it is (questionIntegrity.ts) */
+  for (const f of surveyIntegrity(def).findings) {
+    if (f.severity === "info") continue;
+    add({ severity: f.severity === "error" ? "critical" : "warning", category: "structure", message: `${f.message} Expected: ${f.expected}. Found: ${f.actual}.`, questionIds: [f.questionId], suggestion: f.correction });
   }
 
   /* ---------------------------------------------------------- warnings */
